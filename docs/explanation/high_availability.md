@@ -28,6 +28,8 @@ Within those bounds, surviving voters keep accepting writes, radio traffic, and 
 
 Network-wide resources (subscribers, profiles, policies, slices, data networks, network rules, IP leases, users, API tokens, single sign-on settings, the operator configuration) replicate across the cluster. If a node dies, the survivors hold the same state, automatically elect a new leader, and keep accepting writes.
 
+Secrets replicate encrypted. Every node uses the same [encryption key](encryption_at_rest.md): a joining node receives the key file from the leader, or holds the same HSM key. A node that cannot use the key is [locked](encryption_at_rest.md#locked-nodes): it keeps replicating, but never becomes the leader.
+
 Per-node configuration (local data-plane and routing settings) does not replicate. Configure those settings on every node.
 
 Runtime state tied to a specific connection or session also does not replicate: SCTP associations with radios, UE contexts, active sessions and their User Plane state, GTP-U tunnels, and active BGP adjacencies.
@@ -88,13 +90,13 @@ Every inter-node connection is mutually authenticated over TLS. Each node owns a
 
 ## Disaster recovery
 
-HA clusters recover from total loss through an offline, backup-driven path. An operator stops every node, seeds one node from a backup archive, and starts it. The remaining voters then rejoin with fresh join tokens. The step-by-step procedure lives in [Backup and Restore](../how_to/backup_and_restore.md).
+HA clusters recover from total loss through an offline, backup-driven path. An operator stops every node, seeds one node from a backup archive and the encryption key, and starts it. The remaining voters then rejoin with fresh join tokens. The step-by-step procedure lives in [Backup and Restore](../how_to/backup_and_restore.md).
 
 ## Rolling upgrades
 
 Upgrades proceed one node at a time: drain the node, refresh its binary, then resume.
 
-Skip-version upgrades (`vN → vN+2`) and downgrades are not supported.
+Skip-version upgrades (`vN → vN+2`) and downgrades are not supported. The [encryption migration](encryption_at_rest.md#upgrading-an-existing-install) starts once every node runs the new release.
 
 ## Further reading
 

@@ -40,11 +40,12 @@ GET /api/v1/openapi.yaml  # Unauthenticated
 - 403 - Forbidden.
 - 404 - Not found.
 - 409 - Conflict.
+- 421 - Misdirected request. The node is not the cluster leader.
 - 429 - Too many requests.
 - 500 - Internal server error.
 - 501 - Not implemented.
 - 502 - Bad gateway.
-- 503 - Service unavailable.
+- 503 - Service unavailable. When the node's [encryption keys](../../explanation/encryption_at_rest.md#locked-nodes) are locked, with `Retry-After: 5`.
 - 504 - Gateway timeout.
 
 ## Client

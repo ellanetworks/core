@@ -17,5 +17,8 @@ This reference document provides guidelines for operating Ella Core in a product
 - **Use the fastest attach mode the interfaces allow**: set `datapath.attach-mode` to `xdp-native` where the driver supports it.
 - **Set logging level to info**: Configure system logging level to `info`.
 - **Disable telemetry**: Disable telemetry in the configuration file.
+- **Keep the encryption key apart from the data**: Store the [encryption key](../explanation/encryption_at_rest.md) on another mount than the database, in a Kubernetes Secret, or on an [HSM](../how_to/use_an_hsm.md).
+- **Keep an offline copy of the encryption key**: Store it apart from the backups. See [Backup and Restore](../how_to/backup_and_restore.md#back-up-the-encryption-key).
+- **Encrypt the disk**: Ella Core encrypts secrets, not the whole database.
 - **Back up the database**: Back up the database file on a **daily** basis. Retain backups for at least **7 days**.
 - **Monitor metrics and logs**: Operate an external Observability stack to collect and visualize metrics and logs exposed by Ella Core.

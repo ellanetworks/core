@@ -106,6 +106,7 @@ This path returns whether the node is ready to receive traffic, and the result o
 | `drain`       | Clustering is disabled, or the node is not draining or drained. |
 | `database`    | The database answers. |
 | `leader`      | The node leads, or heard from the leader within twice the election timeout. |
+| `encryption`  | The node unlocked its [encryption keys](../../explanation/encryption_at_rest.md#locked-nodes). |
 | `cluster`     | Clustering is disabled, or the node leads and the cluster is healthy. Only with `cluster=true`. |
 
 ### Response Fields

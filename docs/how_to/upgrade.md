@@ -36,7 +36,8 @@ Create a backup with [Backup and Restore](backup_and_restore.md#backup).
             curl -L https://github.com/ellanetworks/core/releases/download/<target-version>/ella-core-<target-version>-linux-amd64.tar.gz | tar xz --strip-components=1 ella-core-<target-version>-linux-amd64/core
             ```
 
-        3. Start Ella Core:
+        3. When upgrading from a release without encryption at rest, to keep the encryption key on an HSM, follow steps 1 to 5 of [Use an HSM](use_an_hsm.md), and start Ella Core as in its step 6 instead of the next step.
+        4. Start Ella Core:
 
             ```bash
             sudo ./core --config core.yaml
@@ -57,6 +58,12 @@ Create a backup with [Backup and Restore](backup_and_restore.md#backup).
         ```
 
     === "Kubernetes"
+
+        If the `ella-core-encryption` Secret does not exist, create it:
+
+        ```bash
+        kubectl -n ella create secret generic ella-core-encryption --from-literal=key="$(openssl rand -base64 32)"
+        ```
 
         Upgrade the chart:
 
@@ -88,6 +95,12 @@ Create a backup with [Backup and Restore](backup_and_restore.md#backup).
         5. Click **Resume** next to the node. Wait until its **Drain State** is `active`.
 
     === "Kubernetes"
+
+        If the `ella-core-encryption` Secret does not exist, create it:
+
+        ```bash
+        kubectl -n ella create secret generic ella-core-encryption --from-literal=key="$(openssl rand -base64 32)"
+        ```
 
         Upgrade the chart. The pods keep running the current release until you restart them:
 
@@ -131,7 +144,14 @@ Create a backup with [Backup and Restore](backup_and_restore.md#backup).
     - Every node is **Healthy** and its **Drain State** is `active`.
     - **Schema** shows a single version.
 
+## 5. Back up the encryption key
+
+Back up the encryption key with [Backup and Restore](backup_and_restore.md#back-up-the-encryption-key).
+
 ## Roll back
+
+!!! warning
+    A release with [encryption at rest](../explanation/encryption_at_rest.md#upgrading-an-existing-install) cannot be rolled back to a release without it, except by restoring the backup taken before the upgrade. Do not delete the encryption key.
 
 === "Standalone"
 

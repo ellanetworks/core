@@ -28,3 +28,9 @@ This path restores the database from a provided backup file. The backup file mus
     }
 }
 ```
+
+### Response Codes
+
+| Code  | Description |
+| ----- | ----------- |
+| `409` | Clustering is enabled, or this node does not have the [encryption key](../../explanation/encryption_at_rest.md#backups) of the backup, or its encryption keys are locked. |

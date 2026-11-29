@@ -8,7 +8,7 @@ This section describes the RESTful API for managing cluster membership. These en
 
 ## List Cluster Members
 
-This path returns the list of cluster members.
+This path returns the list of cluster members. `locked` is `true` when the member cannot unlock its [encryption keys](../../explanation/encryption_at_rest.md#locked-nodes).
 
 | Method | Path                       |
 | ------ | -------------------------- |
@@ -32,7 +32,8 @@ None
             "binaryVersion": "v1.23.0",
             "suffrage": "voter",
             "isLeader": true,
-            "drainState": "active"
+            "drainState": "active",
+            "locked": false
         },
         {
             "nodeId": "0199c4f1-8b02-7d44-a1e7-5c6d7e8f9a0b",
@@ -43,7 +44,8 @@ None
             "binaryVersion": "v1.23.0",
             "suffrage": "voter",
             "isLeader": false,
-            "drainState": "active"
+            "drainState": "active",
+            "locked": false
         }
     ]
 }

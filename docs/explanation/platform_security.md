@@ -31,7 +31,9 @@ Every request is authorized against a role-based permission system with three bu
 - **User passwords** are stored as one-way hashes. Verification uses constant-time comparison.
 - **API token secrets** are stored as one-way hashes. The raw token is returned only once at creation time and is never retrievable afterward.
 - **Session tokens** are cryptographically random values. Only a one-way hash is persisted.
-- **JWT signing secret** is a cryptographically random value generated once and stored in the database. Rotating it invalidates all previously issued tokens and sessions.
+- **JWT signing secret** is a cryptographically random value generated once and stored encrypted in the database. Rotating it invalidates all previously issued tokens and sessions.
+- **Subscriber credentials, operator code, home network private keys, the single sign-on client secret, SEPP keys, the cluster join key and BGP passwords** are encrypted at rest, under a key held in a file or on an HSM. See [Encryption at Rest](encryption_at_rest.md).
+- **TLS private keys** are files on disk. Ella Core refuses to start when other users can read them.
 
 ## Transport Security
 
@@ -39,7 +41,7 @@ Ella Core uses TLS to secure its API and web interface.
 
 The TLS configuration is defined in the [configuration file](../reference/config_file.md). The snap installation generates a self-signed certificate (valid for 365 days) by default. Users can replace the certificate and key files at any time.
 
-For production deployments, replace the self-signed certificate with one issued by a trusted Certificate Authority (CA) and restrict access to the private key.
+For production deployments, replace the self-signed certificate with one issued by a trusted Certificate Authority (CA).
 
 Ella Core supports TLS `1.2` and `1.3`.
 
