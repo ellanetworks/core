@@ -141,7 +141,7 @@ func (s *MCPTTServer) record(req *sip.Request) {
 	s.changed = make(chan struct{})
 }
 
-func (s *MCPTTServer) prepare(req *sip.Request) error {
+func (s *MCPTTServer) prepare(_ context.Context, req *sip.Request) error {
 	target := req.URI
 
 	switch route, err := req.Header.TopRoute(); {
@@ -162,7 +162,7 @@ func (s *MCPTTServer) prepare(req *sip.Request) error {
 	return nil
 }
 
-func (s *MCPTTServer) onRequest(r *ua.Request) {
+func (s *MCPTTServer) onRequest(_ context.Context, r *ua.Request) {
 	req := r.Message()
 	s.record(req)
 
@@ -176,17 +176,17 @@ func (s *MCPTTServer) onRequest(r *ua.Request) {
 	}
 }
 
-func (s *MCPTTServer) onInvite(r *ua.Request) ua.Handler {
+func (s *MCPTTServer) onInvite(_ context.Context, r *ua.Request) ua.Handler {
 	s.record(r.Message())
 
 	h := ua.Handler{
 		Request: s.inDialog,
-		Received: func(_ *ua.Session, m sip.Message) {
+		Received: func(_ context.Context, _ *ua.Session, m sip.Message) {
 			if req, ok := m.(*sip.Request); ok {
 				s.record(req)
 			}
 		},
-		Cancelled: func(_ *ua.Session, _ *ua.Request, cancel *sip.Request) { s.record(cancel) },
+		Cancelled: func(_ context.Context, _ *ua.Session, _ *ua.Request, cancel *sip.Request) { s.record(cancel) },
 	}
 
 	r.Session().SetHandler(h)
@@ -210,7 +210,7 @@ func (s *MCPTTServer) onInvite(r *ua.Request) ua.Handler {
 	return h
 }
 
-func (s *MCPTTServer) inDialog(session *ua.Session, r *ua.Request) {
+func (s *MCPTTServer) inDialog(_ context.Context, session *ua.Session, r *ua.Request) {
 	req := r.Message()
 
 	if r.Refresh() {

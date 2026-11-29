@@ -203,7 +203,7 @@ func (c *MCPTTClient) Call(ctx context.Context, target, priority string) (*MCPTT
 
 	req.SetBody(sdp.ContentType, call.media.sdp())
 
-	if _, err := c.u.Agent().Invite(req, call.handler()); err != nil {
+	if _, err := c.u.Agent().Invite(ctx, req, call.handler()); err != nil {
 		call.release()
 		return nil, fmt.Errorf("send the MCPTT INVITE: %w", err)
 	}
@@ -236,7 +236,7 @@ func sdpSessionID(callID string) uint64 {
 
 func (c *MCPTTCall) handler() ua.Handler {
 	return ua.Handler{
-		Established: func(s *ua.Session, m sip.Message) {
+		Established: func(_ context.Context, s *ua.Session, m sip.Message) {
 			c.mu.Lock()
 			c.session = s
 
@@ -247,8 +247,8 @@ func (c *MCPTTCall) handler() ua.Handler {
 			c.mu.Unlock()
 			c.settle()
 		},
-		Offer: func(_ *ua.Session, o *ua.Offer) { o.Reject() },
-		Request: func(_ *ua.Session, r *ua.Request) {
+		Offer: func(ctx context.Context, _ *ua.Session, o *ua.Offer) { o.Reject(ctx) },
+		Request: func(_ context.Context, _ *ua.Session, r *ua.Request) {
 			if r.Refresh() {
 				_ = r.AnswerUnchanged(ua.Change{})
 				return
@@ -256,8 +256,8 @@ func (c *MCPTTCall) handler() ua.Handler {
 
 			_ = r.Reject(488)
 		},
-		Ended: func(*ua.Session, ua.End) { c.end() },
-		Failed: func(_ *ua.Outgoing, res *sip.Response, err error) {
+		Ended: func(context.Context, *ua.Session, ua.End) { c.end() },
+		Failed: func(_ context.Context, _ *ua.Outgoing, res *sip.Response, err error) {
 			c.mu.Lock()
 
 			switch {
@@ -313,7 +313,7 @@ func (c *MCPTTCall) Reprioritize(ctx context.Context, priority string) (*sip.Res
 		Bodies: []sip.BodyPart{ua.SDP(offer)},
 	}
 
-	if err := s.Reinvite(change, func(res *sip.Response, err error) { done <- outcome{res, err} }); err != nil {
+	if err := s.Reinvite(ctx, change, func(res *sip.Response, err error) { done <- outcome{res, err} }); err != nil {
 		return nil, fmt.Errorf("send the re-INVITE: %w", err)
 	}
 
@@ -343,7 +343,7 @@ func (c *MCPTTCall) Bye(ctx context.Context) error {
 
 	done := make(chan error, 1)
 
-	if err := s.Bye(ua.Change{}, func(_ *sip.Response, err error) { done <- err }); err != nil {
+	if err := s.Bye(ctx, ua.Change{}, func(_ *sip.Response, err error) { done <- err }); err != nil {
 		return fmt.Errorf("send the BYE: %w", err)
 	}
 
