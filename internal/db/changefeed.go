@@ -40,6 +40,7 @@ const (
 	TopicOIDC                   Topic = "oidc"
 	TopicRadioEventSettings     Topic = "radio_event_settings"
 	TopicEncryption             Topic = "encryption"
+	TopicEncryptionKeys         Topic = "encryption_keys"
 )
 
 // Changefeed is an in-process publish/subscribe broker. One per

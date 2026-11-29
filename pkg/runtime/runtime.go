@@ -241,6 +241,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	defer stopEncryptionWakeup()
 
 	keyManager.Attach(dbInstance, encryptionWakeup)
+	keyManager.OnKeysChanged(func() { dbInstance.Changefeed().Publish(db.TopicEncryptionKeys, 0) })
 	keymanager.RegisterMetrics(keyManager)
 	server.SetClusterKeys(keyManager)
 

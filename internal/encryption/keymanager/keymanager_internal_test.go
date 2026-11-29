@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -683,5 +684,47 @@ func TestProbeWarnsWhenTheConfiguredKeyIsNotTheOneInUse(t *testing.T) {
 
 	if err := m.probeKey(); err == nil || !strings.Contains(err.Error(), "locks at its next restart") {
 		t.Fatalf("probe with another key = %v", err)
+	}
+}
+
+func TestKeyChangesAreAnnounced(t *testing.T) {
+	key := fileKey(t, "announce")
+	store := newStore(initialized(t, key))
+	m := newManager(t, store, config.Encryption{Key: key})
+
+	var changes atomic.Int32
+
+	m.OnKeysChanged(func() { changes.Add(1) })
+
+	if err := m.Unlock(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := changes.Load(); got != 1 {
+		t.Fatalf("unlocking announced %d changes, want 1", got)
+	}
+
+	if err := m.Unlock(t.Context()); err != nil || changes.Load() != 1 {
+		t.Fatalf("an unchanged reload announced a change: %v, %d", err, changes.Load())
+	}
+
+	store.setKeys(initialized(t, fileKey(t, "other")))
+
+	if err := m.Unlock(t.Context()); err == nil {
+		t.Fatal("another cluster's keys unlocked")
+	}
+
+	if got := changes.Load(); got != 2 {
+		t.Fatalf("locking announced %d changes in all, want 2", got)
+	}
+
+	if err := m.Unlock(t.Context()); err == nil || changes.Load() != 2 {
+		t.Fatalf("staying locked announced a change: %v, %d", err, changes.Load())
+	}
+}
+
+func TestUnlockWithoutADatabaseFails(t *testing.T) {
+	if err := New(config.Encryption{}, t.TempDir()).Unlock(t.Context()); !errors.Is(err, errNotAttached) {
+		t.Fatalf("unlock = %v, want %v", err, errNotAttached)
 	}
 }

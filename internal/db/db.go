@@ -89,6 +89,7 @@ type Database struct {
 	diverged  divergedNodes
 
 	clusterKeys ClusterKeys
+	encryption  encryptionState
 }
 
 // conn returns the current *sql.DB handle.
@@ -693,6 +694,7 @@ func (db *Database) refreshAppliedSchema(ctx context.Context) error {
 	}
 
 	db.appliedSchemaCache.Store(int64(v))
+	db.encryption.invalidate()
 
 	return nil
 }

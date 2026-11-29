@@ -77,6 +77,13 @@ func writeError(ctx context.Context, w http.ResponseWriter, status int, message 
 		w.Header().Set("Retry-After", "10")
 	}
 
+	if errors.Is(err, db.ErrStaleDataKey) {
+		status = http.StatusServiceUnavailable
+		message = "The encryption keys changed during the request"
+
+		w.Header().Set("Retry-After", "1")
+	}
+
 	if status >= http.StatusInternalServerError && errors.Is(err, encryption.ErrLocked) {
 		status = http.StatusServiceUnavailable
 		message = "The encryption keys are locked"

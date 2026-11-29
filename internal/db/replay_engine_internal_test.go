@@ -34,6 +34,7 @@ var replayExclusions = map[string]string{
 	"TestFSMAppliesInterleavedMigrationAndCommandEntries":       "reuses the index of a migration entry for a command entry to check that entries at or below lastApplied are skipped",
 	"TestReaderPoolServesReadsWhileWriterIsHeld":                "writes network_slices with direct SQL",
 	"TestMigrationV32KeepsSubscribersAndLetsThemHoldCiphertext": "runs migration 32 and writes subscribers with direct SQL",
+	"TestCiphertextIsBoundToItsRow":                             "moves ciphertext between rows with direct SQL",
 	"TestRegisterUE_RewritesRestoredRegistration":               "rewrites ue_registrations with direct SQL to simulate a restore",
 	"TestEncryptionKeysReadTheKeyring":                          "writes the encryption tables with direct SQL",
 	"TestGoldenCommandLog":                                      "applies the golden log's migration entries outside ApplyEntries, as the FSM does; the golden replay tests check its determinism",

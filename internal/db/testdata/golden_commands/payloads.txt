@@ -90,6 +90,12 @@ op CreateHomeNetworkKey schema 31
   KeyIdentifier int
   Scheme string
   PrivateKey string
+op CreateHomeNetworkKeyEncrypted schema 32
+  ID string
+  KeyIdentifier int
+  Scheme string
+  PrivateKey string
+  sealedPrivateKey bytes
 op CreateIMSApplicationServer schema 31
   id string
   name string
@@ -262,6 +268,18 @@ op CreateSubscriber schema 31
   Description string
   Msisdn string
   RoamingPartnerID string
+op CreateSubscriberEncrypted schema 32
+  ID string
+  Imsi string
+  SequenceNumber string
+  PermanentKey string
+  Opc string
+  ProfileID string
+  Description string
+  Msisdn string
+  RoamingPartnerID string
+  sealedPermanentKey bytes
+  sealedOpc bytes
 op CreateUser schema 31
   ID string
   Email string
@@ -389,6 +407,10 @@ op InitClusterJoinHMACKey schema 31
 op InitSEPPCA schema 31
   CertPEM string
   KeyPEM string
+op InitSEPPCAEncrypted schema 32
+  CertPEM string
+  KeyPEM string
+  sealedKeyPEM bytes
 op InitializeEncryption schema 32
   fingerprint string
   keyType string
@@ -396,6 +418,8 @@ op InitializeEncryption schema 32
   wrappedRoot bytes
   keyringID bytes
   keyring bytes
+  jwtSecret bytes
+  joinHMACKey bytes
 op InitializeOperator schema 31
   ID int
   Mcc string
@@ -409,6 +433,20 @@ op InitializeOperator schema 31
   AmfRegionID int
   AmfSetID int
   ClusterID string
+op InitializeOperatorEncrypted schema 32
+  ID int
+  Mcc string
+  Mnc string
+  OperatorCode string
+  SupportedTACs string
+  Ciphering string
+  Integrity string
+  SpnFullName string
+  SpnShortName string
+  AmfRegionID int
+  AmfSetID int
+  ClusterID string
+  sealedOperatorCode bytes
 op LinkOIDCIdentity schema 31
   issuer string
   clientID string
@@ -452,6 +490,13 @@ op PutGeneratedSEPPIdentity schema 31
   Source string
   CertChainPEM string
   KeyPEM string
+op PutGeneratedSEPPIdentityEncrypted schema 32
+  SEPPID int
+  FQDN string
+  Source string
+  CertChainPEM string
+  KeyPEM string
+  sealedKeyPEM bytes
 op PutIPSMGWRegistration schema 31
   imsi string
   number string
@@ -463,6 +508,13 @@ op PutSEPPIdentity schema 31
   Source string
   CertChainPEM string
   KeyPEM string
+op PutSEPPIdentityEncrypted schema 32
+  SEPPID int
+  FQDN string
+  Source string
+  CertChainPEM string
+  KeyPEM string
+  sealedKeyPEM bytes
 op RecordSMSWaiting schema 31
   imsi string
   service_centre string
@@ -504,6 +556,10 @@ op ReplacePCSCFAddresses schema 31
 op ReplaceSEPPCA schema 31
   CertPEM string
   KeyPEM string
+op ReplaceSEPPCAEncrypted schema 32
+  CertPEM string
+  KeyPEM string
+  sealedKeyPEM bytes
 op RotateJWTSecret schema 31
   value bytes
 op SetDefaultPolicy schema 31
@@ -671,6 +727,21 @@ op UpdateOIDC schema 31
   groupsClaim string
   groupRoles[].group string
   groupRoles[].roleID int
+op UpdateOIDCEncrypted schema 32
+  enabled bool
+  externalURL string
+  issuer string
+  clientID string
+  clientSecret string
+  displayName string
+  scopes[] string
+  sessionLifetime int64
+  trustUnverifiedEmail bool
+  caCertificate string
+  groupsClaim string
+  groupRoles[].group string
+  groupRoles[].roleID int
+  sealedClientSecret bytes
 op UpdateOperatorAMFIdentity schema 31
   ID int
   Mcc string
@@ -710,6 +781,20 @@ op UpdateOperatorCode schema 31
   AmfRegionID int
   AmfSetID int
   ClusterID string
+op UpdateOperatorCodeEncrypted schema 32
+  ID int
+  Mcc string
+  Mnc string
+  OperatorCode string
+  SupportedTACs string
+  Ciphering string
+  Integrity string
+  SpnFullName string
+  SpnShortName string
+  AmfRegionID int
+  AmfSetID int
+  ClusterID string
+  sealedOperatorCode bytes
 op UpdateOperatorID schema 31
   ID int
   Mcc string

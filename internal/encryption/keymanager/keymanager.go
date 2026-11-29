@@ -32,7 +32,10 @@ const (
 	transferRetry      = 5 * time.Second
 )
 
-var errNoKeyFile = errors.New("no encryption key file")
+var (
+	errNoKeyFile   = errors.New("no encryption key file")
+	errNotAttached = errors.New("the key manager has no database")
+)
 
 type Store interface {
 	RaftID() string
@@ -69,6 +72,7 @@ type Manager struct {
 	status     Status
 	configured bool
 	rejected   error
+	onChange   func()
 
 	available atomic.Bool
 }
@@ -84,6 +88,37 @@ func (m *Manager) Attach(store Store, wakeup <-chan struct{}) {
 
 func (m *Manager) Keys() *encryption.Keys {
 	return &m.keys
+}
+
+func (m *Manager) OnKeysChanged(f func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.onChange = f
+}
+
+func (m *Manager) keysChanged() {
+	m.mu.Lock()
+	f := m.onChange
+	m.mu.Unlock()
+
+	if f != nil {
+		f()
+	}
+}
+
+func (m *Manager) lockKeys() {
+	unlocked := m.keys.Unlocked()
+	m.keys.Lock()
+
+	if unlocked {
+		m.keysChanged()
+	}
+}
+
+func (m *Manager) installKeys(k *encryption.Keyring) {
+	m.keys.Install(k)
+	m.keysChanged()
 }
 
 func (m *Manager) Status() Status {
@@ -109,6 +144,10 @@ func (m *Manager) Poke() {
 }
 
 func (m *Manager) Unlock(ctx context.Context) error {
+	if m.store == nil {
+		return errNotAttached
+	}
+
 	m.unlockMu.Lock()
 	defer m.unlockMu.Unlock()
 
@@ -186,7 +225,7 @@ func (m *Manager) unlockLocked(ctx context.Context) error {
 	}
 
 	if !st.Initialized() {
-		m.keys.Lock()
+		m.lockKeys()
 		m.installed = [sha256.Size]byte{}
 		m.set(Status{}, nil)
 
@@ -230,7 +269,13 @@ func (m *Manager) advance(st db.EncryptionKeys) bool {
 		return false
 	}
 
-	return m.keys.Advance(st.KeyringID, st.ActiveTerm, st.Terms, st.Upgrades) == nil
+	if err := m.keys.Advance(st.KeyringID, st.ActiveTerm, st.Terms, st.Upgrades); err != nil {
+		return false
+	}
+
+	m.keysChanged()
+
+	return true
 }
 
 func (m *Manager) unlockWithKey(ctx context.Context, st db.EncryptionKeys, digest [sha256.Size]byte) error {
@@ -269,7 +314,7 @@ func (m *Manager) unlockWithKey(ctx context.Context, st db.EncryptionKeys, diges
 
 	wasLocked := !m.keys.Unlocked()
 
-	m.keys.Install(keyring)
+	m.installKeys(keyring)
 	m.installed = digest
 	m.setConfigured(source == 0)
 	m.set(Status{Initialized: true, Fingerprint: fingerprint, ActiveTerm: st.ActiveTerm}, nil)
@@ -307,7 +352,7 @@ func (m *Manager) fail(st db.EncryptionKeys, fingerprint string, err error) erro
 }
 
 func (m *Manager) lock(st db.EncryptionKeys, fingerprint string, err error) {
-	m.keys.Lock()
+	m.lockKeys()
 	m.installed = [sha256.Size]byte{}
 	m.set(Status{
 		Initialized: st.Initialized(), Locked: true, Fingerprint: fingerprint, ActiveTerm: st.ActiveTerm,

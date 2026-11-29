@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/ellanetworks/core/internal/encryption"
 )
 
 const (
@@ -46,6 +48,12 @@ type OIDC struct {
 	CACertificate        string        `json:"caCertificate"`
 	GroupsClaim          string        `json:"groupsClaim"`
 	GroupRoles           []GroupRole   `json:"groupRoles"`
+	ClientSecretLocked   bool          `json:"-"`
+}
+
+type oidcPayload struct {
+	OIDC
+	SealedClientSecret []byte `json:"sealedClientSecret,omitempty"`
 }
 
 type GroupRole struct {
@@ -65,25 +73,42 @@ func (db *Database) GetOIDC(ctx context.Context) (_ OIDC, err error) {
 	ctx, finish := startDBQuery(ctx, OIDCSettingsTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	return db.readOIDC(ctx)
+	o, secret, err := db.readOIDC(ctx)
+	if err != nil {
+		return OIDC{}, err
+	}
+
+	plaintext, _, err := db.openText(ctx, secret, clientSecretColumn.at(""), omitUndecryptable)
+
+	switch {
+	case errors.Is(err, encryption.ErrLocked):
+		o.ClientSecretLocked = true
+	case err != nil:
+		return OIDC{}, err
+	default:
+		o.ClientSecret = plaintext
+	}
+
+	return o, nil
 }
 
-func (db *Database) readOIDC(ctx context.Context) (OIDC, error) {
+func (db *Database) readOIDC(ctx context.Context) (OIDC, []byte, error) {
 	o := DefaultOIDC()
 
 	var (
 		scopes   string
 		lifetime int64
+		secret   []byte
 	)
 
 	err := db.readQuerier(ctx).QueryRowContext(ctx, getOIDCSettingsSQL).Scan(&o.Enabled, &o.ExternalURL, &o.Issuer, &o.ClientID,
-		&o.ClientSecret, &o.DisplayName, &scopes, &lifetime, &o.TrustUnverifiedEmail, &o.CACertificate, &o.GroupsClaim)
+		&secret, &o.DisplayName, &scopes, &lifetime, &o.TrustUnverifiedEmail, &o.CACertificate, &o.GroupsClaim)
 	if errors.Is(err, sql.ErrNoRows) {
-		return DefaultOIDC(), nil
+		return DefaultOIDC(), nil, nil
 	}
 
 	if err != nil {
-		return OIDC{}, fmt.Errorf("query failed: %w", err)
+		return OIDC{}, nil, fmt.Errorf("query failed: %w", err)
 	}
 
 	o.Scopes = strings.Fields(scopes)
@@ -97,33 +122,67 @@ func (db *Database) readOIDC(ctx context.Context) (OIDC, error) {
 		return g, err
 	})
 	if err != nil {
-		return OIDC{}, fmt.Errorf("query failed: %w", err)
+		return OIDC{}, nil, fmt.Errorf("query failed: %w", err)
 	}
 
 	if o.GroupRoles == nil {
 		o.GroupRoles = []GroupRole{}
 	}
 
-	return o, nil
+	return o, secret, nil
 }
 
 func (db *Database) UpdateOIDC(ctx context.Context, o OIDC) (err error) {
 	ctx, finish := startDBQuery(ctx, OIDCSettingsTableName, "UPSERT")
 	defer func() { finish(err) }()
 
-	_, err = opUpdateOIDC.Invoke(ctx, db, &o)
+	return db.withSealer(ctx, func(s sealer) error {
+		if !s.on {
+			_, err := opUpdateOIDC.Invoke(ctx, db, &o)
+			return err
+		}
 
-	return err
+		p := &oidcPayload{OIDC: o}
+
+		var err error
+
+		if p.ClientSecret, p.SealedClientSecret, err = s.sealText(o.ClientSecret, clientSecretColumn.at("")); err != nil {
+			return err
+		}
+
+		_, err = opUpdateOIDCEncrypted.Invoke(ctx, db, p)
+
+		return err
+	})
 }
 
 func (db *Database) applyUpdateOIDC(ctx context.Context, o *OIDC) (any, error) {
-	current, err := db.readOIDC(ctx)
+	return db.updateOIDC(ctx, &oidcPayload{OIDC: *o})
+}
+
+func (db *Database) applyUpdateOIDCEncrypted(ctx context.Context, p *oidcPayload) (any, error) {
+	if err := requireKeyring(ctx, db.runner(ctx)); err != nil {
+		return nil, err
+	}
+
+	return db.updateOIDC(ctx, p)
+}
+
+func (db *Database) updateOIDC(ctx context.Context, p *oidcPayload) (any, error) {
+	o := &p.OIDC
+
+	current, _, err := db.readOIDC(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	secret, err := storedText(ctx, db.runner(ctx), o.ClientSecret, p.SealedClientSecret, clientSecretColumn)
 	if err != nil {
 		return nil, err
 	}
 
 	if _, err := db.runner(ctx).ExecContext(ctx, upsertOIDCSettingsSQL, o.Enabled, o.ExternalURL, o.Issuer, o.ClientID,
-		o.ClientSecret, o.DisplayName, strings.Join(o.Scopes, " "), int64(o.SessionLifetime/time.Second),
+		secret, o.DisplayName, strings.Join(o.Scopes, " "), int64(o.SessionLifetime/time.Second),
 		o.TrustUnverifiedEmail, o.CACertificate, o.GroupsClaim); err != nil {
 		return nil, fmt.Errorf("upsert OIDC settings: %w", err)
 	}

@@ -106,6 +106,7 @@ const (
 	ForwardCodeInvalidCommand  = "invalid_command"
 	ForwardCodeRetiredOp       = "retired_operation"
 	ForwardCodeEncryptionInit  = "encryption_initialized"
+	ForwardCodeStaleDataKey    = "stale_data_key"
 	ForwardCodeTokenConsumed   = "join_token_consumed"      // #nosec G101 -- response code, not a credential
 	ForwardCodeTokenExpired    = "join_token_expired"       // #nosec G101 -- response code, not a credential
 	ForwardCodeTokenNodeMism   = "join_token_node_mismatch" // #nosec G101 -- response code, not a credential

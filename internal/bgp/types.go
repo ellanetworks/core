@@ -24,6 +24,8 @@ type BGPPeer struct {
 	HoldTime    int
 	Password    string
 	Description string
+
+	PasswordUnavailable bool
 }
 
 // BGPStatus represents the live state of the BGP speaker's peer sessions.

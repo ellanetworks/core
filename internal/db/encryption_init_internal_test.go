@@ -22,7 +22,9 @@ type fakeClusterKeys struct {
 	err       error
 	created   int
 	installed int
+	unlocks   int
 	sawJWT    bool
+	keys      encryption.Keys
 }
 
 func newFakeClusterKeys(t *testing.T) *fakeClusterKeys {
@@ -61,7 +63,36 @@ func (f *fakeClusterKeys) KeysCreated(_ context.Context, _ encryption.Sealed, ke
 
 	f.installed++
 
-	keyring.Zeroize()
+	f.keys.Install(keyring)
+}
+
+func (f *fakeClusterKeys) Keys() *encryption.Keys {
+	return &f.keys
+}
+
+func (f *fakeClusterKeys) Unlock(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.unlocks++
+
+	if f.db == nil {
+		return errors.New("no database")
+	}
+
+	st, err := f.db().EncryptionKeys(ctx)
+	if err != nil {
+		return err
+	}
+
+	keyring, err := encryption.Unlock(f.key, st.Wraps, st.Keyring, st.KeyringID)
+	if err != nil {
+		return err
+	}
+
+	f.keys.Install(keyring)
+
+	return nil
 }
 
 func (f *fakeClusterKeys) counts() (int, int) {

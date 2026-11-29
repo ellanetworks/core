@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ellanetworks/core/internal/db"
+	"github.com/ellanetworks/core/internal/encryption"
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/oidc"
 	"go.uber.org/zap"
@@ -77,7 +78,7 @@ func newOIDCSettings(ctx context.Context, dbInstance *db.Database) *oidc.Live {
 		ctx = context.Background()
 	}
 
-	wakeup, stop := dbInstance.Changefeed().Wakeup(db.TopicOIDC)
+	wakeup, stop := dbInstance.Changefeed().Wakeup(db.TopicOIDC, db.TopicEncryptionKeys)
 
 	initial, err := dbInstance.GetOIDC(ctx)
 	if err != nil {
@@ -133,6 +134,10 @@ func UpdateOIDC(oidcSettings OIDCSettings) http.Handler {
 		}
 
 		current := oidcSettings.Get()
+		if current.ClientSecretLocked {
+			writeError(r.Context(), w, http.StatusServiceUnavailable, "The encryption keys are locked", encryption.ErrLocked, logger.APILog)
+			return
+		}
 
 		o := db.OIDC{
 			Enabled:              params.Enabled,
@@ -289,7 +294,7 @@ func oidcResponse(o db.OIDC) OIDCSettingsResponse {
 		ExternalURL:            o.ExternalURL,
 		Issuer:                 o.Issuer,
 		ClientID:               o.ClientID,
-		ClientSecretSet:        o.ClientSecret != "",
+		ClientSecretSet:        o.ClientSecret != "" || o.ClientSecretLocked,
 		DisplayName:            o.DisplayName,
 		Scopes:                 o.Scopes,
 		SessionLifetimeSeconds: int64(o.SessionLifetime / time.Second),

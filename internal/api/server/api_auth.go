@@ -113,8 +113,21 @@ func clearSessionCookie(w http.ResponseWriter, secureCookie bool) {
 	})
 }
 
-func Refresh(dbInstance *db.Database, jwtSecret *JWTSecret, secureCookie bool) http.Handler {
+func signingUnavailable(jwtSecret *JWTSecret, enc EncryptionNode) bool {
+	if enc != nil && enc.Status().Locked {
+		return true
+	}
+
+	return len(jwtSecret.Get()) == 0
+}
+
+func Refresh(dbInstance *db.Database, jwtSecret *JWTSecret, enc EncryptionNode, secureCookie bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if signingUnavailable(jwtSecret, enc) {
+			writeError(r.Context(), w, http.StatusServiceUnavailable, "Internal Error", errJWTSecretUnavailable, logger.APILog)
+			return
+		}
+
 		cookie, err := r.Cookie(SessionTokenCookieName)
 		if err != nil {
 			writeError(r.Context(), w, http.StatusUnauthorized, "No session token", err, logger.APILog)
@@ -210,7 +223,7 @@ func awaitSessionByTokenHash(ctx context.Context, dbInstance *db.Database, token
 	return nil, err
 }
 
-func Login(dbInstance *db.Database, jwtSecret *JWTSecret, secureCookie bool, loginLimiter *ipRateLimiter) http.Handler {
+func Login(dbInstance *db.Database, jwtSecret *JWTSecret, enc EncryptionNode, secureCookie bool, loginLimiter *ipRateLimiter) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		clientIP := getClientIP(r)
 
@@ -277,7 +290,7 @@ func Login(dbInstance *db.Database, jwtSecret *JWTSecret, secureCookie bool, log
 			return
 		}
 
-		if len(jwtSecret.Get()) == 0 {
+		if signingUnavailable(jwtSecret, enc) {
 			writeError(r.Context(), w, http.StatusServiceUnavailable, "Internal Error", errJWTSecretUnavailable, logger.APILog)
 			return
 		}

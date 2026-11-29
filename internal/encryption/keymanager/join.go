@@ -107,7 +107,7 @@ func (m *Manager) KeysCreated(ctx context.Context, sealed encryption.Sealed, key
 	if m.keys.Unlocked() {
 		keyring.Zeroize()
 	} else {
-		m.keys.Install(keyring)
+		m.installKeys(keyring)
 		m.installed = [sha256.Size]byte{}
 		m.setConfigured(true)
 		m.set(Status{Initialized: true, Fingerprint: sealed.Wrap.Fingerprint, ActiveTerm: keyring.ActiveTerm()}, nil)
@@ -311,7 +311,7 @@ func (m *Manager) TakeJoinReply(ctx context.Context, offer *JoinOffer, reply *Jo
 }
 
 func (m *Manager) moveKeyFileAside(ctx context.Context, key *JoinKey) error {
-	m.keys.Lock()
+	m.lockKeys()
 
 	kept := fmt.Sprintf("%s.replaced-%d", m.cfg.Key.FilePath, time.Now().Unix())
 

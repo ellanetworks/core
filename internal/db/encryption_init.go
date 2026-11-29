@@ -5,11 +5,13 @@ package db
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/ellanetworks/core/internal/encryption"
+	"github.com/ellanetworks/core/internal/pki"
 )
 
 const (
@@ -22,6 +24,8 @@ const (
 	insertEncryptionRootWrapSQL = "INSERT INTO " + EncryptionRootWrapsTableName + " (fingerprint, keyType, mechanism, wrappedRoot) VALUES (?, ?, ?, ?)"
 	insertEncryptionKeyringSQL  = "INSERT INTO " + EncryptionKeyringTableName + " (id, keyringID, activeTerm, sealed, state) VALUES (1, ?, ?, ?, ?)"
 	insertEncryptionTermSQL     = "INSERT INTO " + EncryptionTermsTableName + " (term, upgrade, createdAt) VALUES (?, NULL, ?)"
+	insertJWTSecretIfAbsentSQL  = "INSERT INTO " + JWTSecretTableName + " (singleton, secret) VALUES (TRUE, ?) ON CONFLICT(singleton) DO NOTHING"
+	jwtSecretSize               = 32
 )
 
 var ErrEncryptionInitialized = errors.New("encryption is already initialized")
@@ -29,6 +33,8 @@ var ErrEncryptionInitialized = errors.New("encryption is already initialized")
 type ClusterKeys interface {
 	CreateKeys(ctx context.Context) (encryption.Sealed, *encryption.Keyring, error)
 	KeysCreated(ctx context.Context, sealed encryption.Sealed, keyring *encryption.Keyring)
+	Keys() *encryption.Keys
+	Unlock(ctx context.Context) error
 }
 
 type initializeEncryptionPayload struct {
@@ -38,6 +44,8 @@ type initializeEncryptionPayload struct {
 	WrappedRoot []byte `json:"wrappedRoot"`
 	KeyringID   []byte `json:"keyringID"`
 	Keyring     []byte `json:"keyring"`
+	JWTSecret   []byte `json:"jwtSecret,omitempty"`
+	JoinHMACKey []byte `json:"joinHMACKey,omitempty"`
 }
 
 func (p *initializeEncryptionPayload) validate() error {
@@ -54,6 +62,8 @@ func (p *initializeEncryptionPayload) validate() error {
 		return fmt.Errorf("the keyring ID is %d bytes, want %d", len(p.KeyringID), encryption.KeyringIDSize)
 	case len(p.Keyring) == 0 || len(p.Keyring) > maxKeyMaterialSize:
 		return fmt.Errorf("the sealed keyring is %d bytes", len(p.Keyring))
+	case len(p.JWTSecret) > maxKeyMaterialSize || len(p.JoinHMACKey) > maxKeyMaterialSize:
+		return errors.New("a cluster secret is too long")
 	}
 
 	return nil
@@ -74,14 +84,25 @@ func (db *Database) initializeEncryption(ctx context.Context) error {
 		return fmt.Errorf("create the encryption keys: %w", err)
 	}
 
-	_, err = opInitializeEncryption.Invoke(ctx, db, &initializeEncryptionPayload{
+	p := &initializeEncryptionPayload{
 		Fingerprint: sealed.Wrap.Fingerprint,
 		KeyType:     sealed.Wrap.Type,
 		Mechanism:   sealed.Wrap.Mechanism,
 		WrappedRoot: sealed.Wrap.Wrapped,
 		KeyringID:   sealed.KeyringID,
 		Keyring:     sealed.Keyring,
-	})
+	}
+
+	if p.JWTSecret, p.JoinHMACKey, err = newClusterSecrets(keyring); err != nil {
+		keyring.Zeroize()
+
+		return fmt.Errorf("create the cluster secrets: %w", err)
+	}
+
+	_, err = opInitializeEncryption.Invoke(ctx, db, p)
+
+	db.encryption.invalidate()
+
 	if err != nil {
 		keyring.Zeroize()
 
@@ -91,6 +112,32 @@ func (db *Database) initializeEncryption(ctx context.Context) error {
 	db.clusterKeys.KeysCreated(ctx, sealed, keyring)
 
 	return nil
+}
+
+func newClusterSecrets(keyring *encryption.Keyring) ([]byte, []byte, error) {
+	jwt := make([]byte, jwtSecretSize)
+	_, _ = rand.Read(jwt)
+
+	defer clear(jwt)
+
+	sealedJWT, err := keyring.Encrypt(jwt, jwtSecretColumn.at(""))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	hmacKey, err := pki.NewHMACKey()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	defer clear(hmacKey)
+
+	sealedHMAC, err := keyring.Encrypt(hmacKey, joinHMACColumn.at(""))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return sealedJWT, sealedHMAC, nil
 }
 
 func (db *Database) newClusterEncryption(ctx context.Context) (bool, error) {
@@ -103,13 +150,13 @@ func (db *Database) newClusterEncryption(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 
-	_, err = db.GetJWTSecret(ctx)
-	if err == nil {
-		return false, nil
+	exists, err := db.jwtSecretExists(ctx)
+	if err != nil {
+		return false, fmt.Errorf("check for existing data: %w", err)
 	}
 
-	if !errors.Is(err, ErrNotFound) {
-		return false, fmt.Errorf("check for existing data: %w", err)
+	if exists {
+		return false, nil
 	}
 
 	if db.raftMemberIDs != nil {
@@ -159,6 +206,27 @@ func (db *Database) applyInitializeEncryption(ctx context.Context, p *initialize
 
 	if _, err := q.ExecContext(ctx, insertEncryptionTermSQL, firstTerm, applyTime(ctx).Unix()); err != nil {
 		return nil, fmt.Errorf("insert the first data key term: %w", err)
+	}
+
+	for _, secret := range []struct {
+		value  []byte
+		column secretColumn
+		insert string
+	}{
+		{p.JWTSecret, jwtSecretColumn, insertJWTSecretIfAbsentSQL},
+		{p.JoinHMACKey, joinHMACColumn, initJoinHMACSQL},
+	} {
+		if secret.value == nil {
+			continue
+		}
+
+		if err := requireSealed(ctx, q, secret.value, secret.column); err != nil {
+			return nil, err
+		}
+
+		if _, err := q.ExecContext(ctx, secret.insert, secret.value); err != nil {
+			return nil, fmt.Errorf("insert the %s: %w", secret.column, err)
+		}
 	}
 
 	return nil, nil

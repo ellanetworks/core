@@ -66,7 +66,12 @@ func refuse(outcome, format string, args ...any) error {
 }
 
 func oidcCookieKey(jwtSecret *JWTSecret) ([]byte, error) {
-	return hkdf.Key(sha256.New, jwtSecret.Get(), nil, oidcCookieKeyInfo, 32)
+	secret := jwtSecret.Get()
+	if len(secret) == 0 {
+		return nil, refuse(OIDCUnavailable, "%v", errJWTSecretUnavailable)
+	}
+
+	return hkdf.Key(sha256.New, secret, nil, oidcCookieKeyInfo, 32)
 }
 
 func GetOIDCLogin(oidcSettings OIDCSettings) http.Handler {

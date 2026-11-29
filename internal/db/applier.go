@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ellanetworks/core/internal/dbwriter"
@@ -58,6 +59,10 @@ func (db *Database) ApplyCommand(ctx context.Context, cmd *ellaraft.Command, log
 // publishOpTopics fans out wakeup events for every topic an op
 // declared via AffectsTopic. Safe to call with a nil/empty slice.
 func (db *Database) publishOpTopics(topics []Topic, index uint64) {
+	if slices.Contains(topics, TopicEncryption) {
+		db.encryption.invalidate()
+	}
+
 	if db.changefeed == nil || len(topics) == 0 {
 		return
 	}
@@ -226,6 +231,20 @@ func (db *Database) checkMSISDNAvailable(ctx context.Context, s *Subscriber) err
 }
 
 func (db *Database) applyCreateSubscriber(ctx context.Context, s *Subscriber) (any, error) {
+	return db.createSubscriber(ctx, &createSubscriberPayload{Subscriber: *s})
+}
+
+func (db *Database) applyCreateSubscriberEncrypted(ctx context.Context, p *createSubscriberPayload) (any, error) {
+	if err := requireKeyring(ctx, db.runner(ctx)); err != nil {
+		return nil, err
+	}
+
+	return db.createSubscriber(ctx, p)
+}
+
+func (db *Database) createSubscriber(ctx context.Context, p *createSubscriberPayload) (any, error) {
+	s := &p.Subscriber
+
 	if err := db.checkMSISDNAvailable(ctx, s); err != nil {
 		return nil, err
 	}
@@ -240,7 +259,17 @@ func (db *Database) applyCreateSubscriber(ctx context.Context, s *Subscriber) (a
 		return nil, err
 	}
 
-	_, err := db.runner(ctx).ExecContext(ctx, createSubscriberSQL, s.ID, s.Imsi, s.SequenceNumber, s.PermanentKey, s.Opc, s.ProfileID, s.Description, s.Msisdn)
+	k, err := storedText(ctx, db.runner(ctx), s.PermanentKey, p.SealedPermanentKey, permanentKeyColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	opc, err := storedText(ctx, db.runner(ctx), s.Opc, p.SealedOpc, opcColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = db.runner(ctx).ExecContext(ctx, createSubscriberSQL, s.ID, s.Imsi, s.SequenceNumber, k, opc, s.ProfileID, s.Description, s.Msisdn)
 	if err != nil {
 		if isUniqueNameError(err) {
 			return nil, ErrAlreadyExists
@@ -1183,7 +1212,26 @@ func (db *Database) applyDeleteNetworkRulesByPolicy(ctx context.Context, p *stri
 }
 
 func (db *Database) applyCreateHomeNetworkKey(ctx context.Context, k *HomeNetworkKey) (any, error) {
-	_, err := db.runner(ctx).ExecContext(ctx, createHomeNetworkKeySQL, k.ID, k.KeyIdentifier, k.Scheme, k.PrivateKey)
+	return db.createHomeNetworkKey(ctx, &homeNetworkKeyPayload{HomeNetworkKey: *k})
+}
+
+func (db *Database) applyCreateHomeNetworkKeyEncrypted(ctx context.Context, p *homeNetworkKeyPayload) (any, error) {
+	if err := requireKeyring(ctx, db.runner(ctx)); err != nil {
+		return nil, err
+	}
+
+	return db.createHomeNetworkKey(ctx, p)
+}
+
+func (db *Database) createHomeNetworkKey(ctx context.Context, p *homeNetworkKeyPayload) (any, error) {
+	k := &p.HomeNetworkKey
+
+	privateKey, err := storedText(ctx, db.runner(ctx), k.PrivateKey, p.SealedPrivateKey, homeNetworkKeyColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = db.runner(ctx).ExecContext(ctx, createHomeNetworkKeySQL, k.ID, k.KeyIdentifier, k.Scheme, privateKey)
 	if err != nil {
 		if isUniqueNameError(err) {
 			return nil, ErrAlreadyExists
@@ -1213,8 +1261,15 @@ func (db *Database) applyDeleteHomeNetworkKey(ctx context.Context, p *stringPayl
 	return nil, nil
 }
 
-func (db *Database) applyCreateBGPPeer(ctx context.Context, p *BGPPeer) (any, error) {
-	res, err := db.runner(ctx).ExecContext(ctx, createBGPPeerSQL, p.Address, p.RemoteAS, p.HoldTime, p.Password, p.Description)
+func (db *Database) applyCreateBGPPeer(ctx context.Context, w *bgpPeerWrite) (any, error) {
+	p := w.peer
+	query, args := createBGPPeerSQL, []any{p.Address, p.RemoteAS, p.HoldTime, w.password, p.Description}
+
+	if db.bgpPeersHaveCipherID() {
+		query, args = createBGPPeerV32SQL, append(args, w.cipherID)
+	}
+
+	res, err := db.runner(ctx).ExecContext(ctx, query, args...)
 	if err != nil {
 		if isUniqueNameError(err) {
 			return nil, ErrAlreadyExists
@@ -1231,8 +1286,15 @@ func (db *Database) applyCreateBGPPeer(ctx context.Context, p *BGPPeer) (any, er
 	return int(id), nil
 }
 
-func (db *Database) applyUpdateBGPPeer(ctx context.Context, p *BGPPeer) (any, error) {
-	res, err := db.runner(ctx).ExecContext(ctx, updateBGPPeerSQL, p.Address, p.RemoteAS, p.HoldTime, p.Password, p.Description, p.ID)
+func (db *Database) applyUpdateBGPPeer(ctx context.Context, w *bgpPeerWrite) (any, error) {
+	p := w.peer
+	query, args := updateBGPPeerSQL, []any{p.Address, p.RemoteAS, p.HoldTime, w.password, p.Description, p.ID}
+
+	if db.bgpPeersHaveCipherID() {
+		query, args = updateBGPPeerV32SQL, []any{p.Address, p.RemoteAS, p.HoldTime, w.password, p.Description, w.cipherID, p.ID}
+	}
+
+	res, err := db.runner(ctx).ExecContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
@@ -1304,7 +1366,26 @@ func (db *Database) applySetRetentionPolicy(ctx context.Context, rp *RetentionPo
 }
 
 func (db *Database) applyInitializeOperator(ctx context.Context, op *Operator) (any, error) {
-	_, err := db.runner(ctx).ExecContext(ctx, initializeOperatorSQL, op.Mcc, op.Mnc, op.OperatorCode, op.SupportedTACs, op.Ciphering, op.Integrity, op.ClusterID)
+	return db.initializeOperator(ctx, &operatorPayload{Operator: *op}, initializeOperatorSQL)
+}
+
+func (db *Database) applyInitializeOperatorEncrypted(ctx context.Context, p *operatorPayload) (any, error) {
+	if err := requireKeyring(ctx, db.runner(ctx)); err != nil {
+		return nil, err
+	}
+
+	return db.initializeOperator(ctx, p, initializeOperatorIfAbsentSQL)
+}
+
+func (db *Database) initializeOperator(ctx context.Context, p *operatorPayload, insert string) (any, error) {
+	op := &p.Operator
+
+	code, err := storedText(ctx, db.runner(ctx), op.OperatorCode, p.SealedOperatorCode, operatorCodeColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = db.runner(ctx).ExecContext(ctx, insert, op.Mcc, op.Mnc, code, op.SupportedTACs, op.Ciphering, op.Integrity, op.ClusterID)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
@@ -1350,7 +1431,24 @@ func (db *Database) applyUpdateOperatorID(ctx context.Context, op *Operator) (an
 }
 
 func (db *Database) applyUpdateOperatorCode(ctx context.Context, op *Operator) (any, error) {
-	_, err := db.runner(ctx).ExecContext(ctx, updateOperatorCodeSQL, op.OperatorCode)
+	return db.updateOperatorCode(ctx, &operatorPayload{Operator: *op})
+}
+
+func (db *Database) applyUpdateOperatorCodeEncrypted(ctx context.Context, p *operatorPayload) (any, error) {
+	if err := requireKeyring(ctx, db.runner(ctx)); err != nil {
+		return nil, err
+	}
+
+	return db.updateOperatorCode(ctx, p)
+}
+
+func (db *Database) updateOperatorCode(ctx context.Context, p *operatorPayload) (any, error) {
+	code, err := storedText(ctx, db.runner(ctx), p.OperatorCode, p.SealedOperatorCode, operatorCodeColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = db.runner(ctx).ExecContext(ctx, updateOperatorCodeSQL, code)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
@@ -1395,7 +1493,12 @@ func (db *Database) applyUpdateOperatorClusterID(ctx context.Context, op *Operat
 }
 
 func (db *Database) applySetJWTSecret(ctx context.Context, p *bytesPayload) (any, error) {
-	_, err := db.runner(ctx).ExecContext(ctx, upsertJWTSecretSQL, p.Value)
+	secret, err := storedBytes(ctx, db.runner(ctx), p.Value, jwtSecretColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = db.runner(ctx).ExecContext(ctx, upsertJWTSecretSQL, secret)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
@@ -1404,7 +1507,12 @@ func (db *Database) applySetJWTSecret(ctx context.Context, p *bytesPayload) (any
 }
 
 func (db *Database) applyRotateJWTSecret(ctx context.Context, p *bytesPayload) error {
-	if _, err := db.runner(ctx).ExecContext(ctx, upsertJWTSecretSQL, p.Value); err != nil {
+	secret, err := storedBytes(ctx, db.runner(ctx), p.Value, jwtSecretColumn)
+	if err != nil {
+		return err
+	}
+
+	if _, err := db.runner(ctx).ExecContext(ctx, upsertJWTSecretSQL, secret); err != nil {
 		return fmt.Errorf("upsert secret: %w", err)
 	}
 

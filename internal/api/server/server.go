@@ -105,8 +105,8 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 		})
 	}
 
-	mux.HandleFunc("POST /api/v1/auth/login", Login(dbInstance, jwtSecret, secureCookie, loginLimiter).ServeHTTP)
-	mux.HandleFunc("POST /api/v1/auth/refresh", Refresh(dbInstance, jwtSecret, secureCookie).ServeHTTP)
+	mux.HandleFunc("POST /api/v1/auth/login", Login(dbInstance, jwtSecret, cfg.Encryption, secureCookie, loginLimiter).ServeHTTP)
+	mux.HandleFunc("POST /api/v1/auth/refresh", Refresh(dbInstance, jwtSecret, cfg.Encryption, secureCookie).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/auth/logout", Logout(dbInstance, oidcSettings, secureCookie).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/auth/lookup-token", rateLimit(lookupTokenLimiter, LookupToken(dbInstance, jwtSecret)).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/auth/oidc", GetOIDCLogin(oidcSettings).ServeHTTP)

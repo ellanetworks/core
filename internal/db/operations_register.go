@@ -16,8 +16,19 @@ var (
 	opCreateSubscriber        = registerChangesetOp("CreateSubscriber", (*Database).applyCreateSubscriber)
 	opUpdateSubscriberProfile = registerChangesetOp("UpdateSubscriberProfile", (*Database).applyUpdateSubscriberProfile, AffectsTopic(TopicSessionReconcile))
 	opEditSubscriberSeqNum    = registerChangesetOp("EditSubscriberSeqNum", (*Database).applyEditSubscriberSeqNum)
-	opAdvanceSubscriberSQN    = registerChangesetOpReturning[AdvanceSQNPayload, *AdvancedCredentials]("AdvanceSubscriberSQN", (*Database).applyAdvanceSubscriberSQN)
+	opAdvanceSubscriberSQN    = registerChangesetOpReturning[AdvanceSQNPayload, *sqnAdvance]("AdvanceSubscriberSQN", (*Database).applyAdvanceSubscriberSQN)
 	opDeleteSubscriber        = registerChangesetOp("DeleteSubscriber", (*Database).applyDeleteSubscriber, AffectsTopic(TopicUERegistrations))
+)
+
+var (
+	opCreateSubscriberEncrypted     = registerChangesetOp("CreateSubscriberEncrypted", (*Database).applyCreateSubscriberEncrypted, RequireSchema(encryptionSchema))
+	opInitializeOperatorEncrypted   = registerChangesetOp("InitializeOperatorEncrypted", (*Database).applyInitializeOperatorEncrypted, RequireSchema(encryptionSchema))
+	opUpdateOperatorCodeEncrypted   = registerChangesetOp("UpdateOperatorCodeEncrypted", (*Database).applyUpdateOperatorCodeEncrypted, RequireSchema(encryptionSchema))
+	opCreateHomeNetworkKeyEncrypted = registerChangesetOp("CreateHomeNetworkKeyEncrypted", (*Database).applyCreateHomeNetworkKeyEncrypted, RequireSchema(encryptionSchema))
+	opUpdateOIDCEncrypted           = registerChangesetOp("UpdateOIDCEncrypted", (*Database).applyUpdateOIDCEncrypted, AffectsTopic(TopicOIDC), RequireSchema(encryptionSchema))
+	opPutSEPPIdentityEncrypted      = registerChangesetOp("PutSEPPIdentityEncrypted", (*Database).applyPutSEPPIdentityEncrypted, AffectsTopic(TopicSEPPIdentity), RequireSchema(encryptionSchema))
+	opInitSEPPCAEncrypted           = registerChangesetOpReturning[seppCAPayload, bool]("InitSEPPCAEncrypted", (*Database).applyInitSEPPCAEncrypted, AffectsTopic(TopicSEPPIdentity), RequireSchema(encryptionSchema))
+	opReplaceSEPPCAEncrypted        = registerChangesetOp("ReplaceSEPPCAEncrypted", (*Database).applyReplaceSEPPCAEncrypted, AffectsTopic(TopicSEPPIdentity), RequireSchema(encryptionSchema))
 )
 
 // Daily usage
@@ -190,7 +201,7 @@ var (
 
 var (
 	opSetMemberEncryptionKey = registerChangesetOp("SetMemberEncryptionKey", (*Database).applySetMemberEncryptionKey, AffectsTopic(TopicClusterMembers), RequireSchema(encryptionSchema))
-	opInitializeEncryption   = registerChangesetOp("InitializeEncryption", (*Database).applyInitializeEncryption, AffectsTopic(TopicEncryption), RequireSchema(encryptionSchema))
+	opInitializeEncryption   = registerChangesetOp("InitializeEncryption", (*Database).applyInitializeEncryption, AffectsTopic(TopicEncryption, TopicJWTSecret), RequireSchema(encryptionSchema))
 )
 
 var (

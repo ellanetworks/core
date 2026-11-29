@@ -32,7 +32,10 @@ type localIdentity struct {
 	generated bool
 }
 
-var ErrNoIdentity = errors.New("sepp: no SEPP identity")
+var (
+	ErrNoIdentity     = errors.New("sepp: no SEPP identity")
+	ErrKeyUnavailable = errors.New("sepp: the SEPP private key is unavailable on this node")
+)
 
 func newLocalIdentity(cfg IdentityConfig, op wire.PlmnID) (*localIdentity, error) {
 	parsed, err := pki.ValidateSEPPIdentity([]byte(cfg.CertChainPEM), []byte(cfg.KeyPEM), cfg.FQDN)

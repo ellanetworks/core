@@ -6,6 +6,7 @@ package api
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net"
@@ -22,6 +23,7 @@ import (
 	"github.com/ellanetworks/core/internal/cluster/listener"
 	"github.com/ellanetworks/core/internal/config"
 	"github.com/ellanetworks/core/internal/db"
+	"github.com/ellanetworks/core/internal/encryption"
 	"github.com/ellanetworks/core/internal/kernel"
 	"github.com/ellanetworks/core/internal/lmf"
 	"github.com/ellanetworks/core/internal/logger"
@@ -207,10 +209,16 @@ func StartDiscovery(ctx context.Context, dbInstance *db.Database, cfg config.Con
 // must be called after Initialize has seeded the replicated JWT secret on
 // this node; it does not require a leader or a formed cluster.
 func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
-	jwtSecretWakeup, stopJWTSecretWakeup := opts.DB.Changefeed().Wakeup(db.TopicJWTSecret)
+	jwtSecretWakeup, stopJWTSecretWakeup := opts.DB.Changefeed().Wakeup(db.TopicJWTSecret, db.TopicEncryptionKeys)
 
 	jwtSecretBytes, err := opts.DB.GetJWTSecret(ctx)
-	if err != nil {
+
+	switch {
+	case errors.Is(err, encryption.ErrLocked):
+		logger.APILog.Warn("The JWT secret stays unavailable until this node unlocks its encryption keys: logins fail meanwhile")
+	case errors.Is(err, db.ErrUndecryptable):
+		logger.APILog.Error("The JWT secret cannot be decrypted: logins fail until it is replaced", zap.Error(err))
+	case err != nil:
 		stopJWTSecretWakeup()
 		return fmt.Errorf("couldn't load jwt secret from database: %v", err)
 	}
@@ -298,6 +306,7 @@ func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
 			db.TopicBGPPeers,
 			db.TopicDataNetworks,
 			db.TopicFramedRoutes,
+			db.TopicEncryptionKeys,
 		)
 
 		bgpReconciler := bgp.NewSettingsReconciler(opts.BGP, bgpStore, filterBuilder, bgpSettingsWakeup)
@@ -573,6 +582,10 @@ func watchJWTSecret(ctx context.Context, dbInstance *db.Database, jwtSecret *ser
 			return
 		case <-wakeup:
 			secret, err := dbInstance.GetJWTSecret(ctx)
+			if errors.Is(err, encryption.ErrLocked) || errors.Is(err, db.ErrUndecryptable) {
+				jwtSecret.Set(nil)
+			}
+
 			if err != nil {
 				logger.APILog.Warn("couldn't reload the JWT secret after a replicated change", zap.Error(err))
 				continue

@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ellanetworks/core/internal/encryption"
 	ellaraft "github.com/ellanetworks/core/internal/raft"
 )
 
@@ -481,6 +482,76 @@ func runGoldenEncryptionWorkload(g *goldenRun) {
 	}
 
 	g.must("SetMemberEncryptionKey", d.SetClusterMemberEncryptionKey(g.ctx, "2", keys.Fingerprint))
+
+	runGoldenEncryptedSecrets(g)
+}
+
+func goldenSealed(term uint32, fill byte) []byte {
+	return append([]byte{0xE1, 0x01, byte(term >> 24), byte(term >> 16), byte(term >> 8), byte(term)}, bytes.Repeat([]byte{fill}, encryption.Overhead)...)
+}
+
+func (g *goldenRun) refused(what string, want error, err error) {
+	g.t.Helper()
+
+	if !errors.Is(err, want) {
+		g.t.Fatalf("%s: %v, want %v", what, err, want)
+	}
+}
+
+func runGoldenEncryptedSecrets(g *goldenRun) {
+	ctx, d := g.ctx, g.db
+
+	profile, err := d.GetProfile(ctx, InitialProfileName)
+	g.must("GetProfile", err)
+
+	subscriber := Subscriber{ID: "01890000-0000-7000-8000-00000000e001", Imsi: "001010000000901", SequenceNumber: "000000000020", ProfileID: profile.ID}
+
+	g.must("CreateSubscriberEncrypted", g.raw("CreateSubscriberEncrypted", &createSubscriberPayload{Subscriber: subscriber, SealedPermanentKey: goldenSealed(1, 0x41), SealedOpc: goldenSealed(1, 0x42)}))
+	g.must("AdvanceSubscriberSQN encrypted", g.raw("AdvanceSubscriberSQN", &AdvanceSQNPayload{IMSI: subscriber.Imsi}))
+	g.refused("AdvanceSubscriberSQN encrypted with AUTS", ErrInvalidCommand, g.raw("AdvanceSubscriberSQN", &AdvanceSQNPayload{IMSI: subscriber.Imsi, ResyncAuts: "00", ResyncRand: "00"}))
+
+	plain := subscriber
+	plain.ID, plain.Imsi, plain.PermanentKey, plain.Opc = "01890000-0000-7000-8000-00000000e002", "001010000000902", "465b5ce8b199b49faa5f0a2ee238a6bc", "cd63cb71954a9f4e48a5994e37a02baf"
+	g.refused("CreateSubscriber plaintext", ErrInvalidCommand, g.raw("CreateSubscriber", &plain))
+
+	stale := subscriber
+	stale.ID, stale.Imsi = "01890000-0000-7000-8000-00000000e003", "001010000000903"
+	g.refused("CreateSubscriberEncrypted stale", ErrStaleDataKey, g.raw("CreateSubscriberEncrypted", &createSubscriberPayload{Subscriber: stale, SealedPermanentKey: goldenSealed(9, 0x41), SealedOpc: goldenSealed(1, 0x42)}))
+
+	g.must("UpdateOperatorCodeEncrypted", g.raw("UpdateOperatorCodeEncrypted", &operatorPayload{SealedOperatorCode: goldenSealed(1, 0x43)}))
+	g.refused("UpdateOperatorCode plaintext", ErrInvalidCommand, g.raw("UpdateOperatorCode", &Operator{OperatorCode: "0123456789abcdef0123456789abcdef"}))
+	g.must("InitializeOperatorEncrypted", g.raw("InitializeOperatorEncrypted", &operatorPayload{Operator: Operator{Mcc: "001", Mnc: "01", SupportedTACs: "[]", Ciphering: "[]", Integrity: "[]"}, SealedOperatorCode: goldenSealed(1, 0x44)}))
+
+	g.must("CreateHomeNetworkKeyEncrypted", g.raw("CreateHomeNetworkKeyEncrypted", &homeNetworkKeyPayload{HomeNetworkKey: HomeNetworkKey{ID: "01890000-0000-7000-8000-00000000e004", KeyIdentifier: 7, Scheme: "B"}, SealedPrivateKey: goldenSealed(1, 0x45)}))
+	g.refused("CreateHomeNetworkKey plaintext", ErrInvalidCommand, g.raw("CreateHomeNetworkKey", &HomeNetworkKey{ID: "01890000-0000-7000-8000-00000000e005", KeyIdentifier: 8, Scheme: "A", PrivateKey: strings.Repeat("cd", 32)}))
+
+	g.must("SetJWTSecret encrypted", g.raw("SetJWTSecret", &bytesPayload{Value: goldenSealed(1, 0x46)}))
+	g.refused("SetJWTSecret plaintext", ErrInvalidCommand, g.raw("SetJWTSecret", &bytesPayload{Value: bytes.Repeat([]byte{9}, 32)}))
+	g.refused("SetJWTSecret stale", ErrStaleDataKey, g.raw("SetJWTSecret", &bytesPayload{Value: goldenSealed(7, 0x46)}))
+	g.must("RotateJWTSecret encrypted", g.raw("RotateJWTSecret", &bytesPayload{Value: goldenSealed(1, 0x47)}))
+	g.must("InitClusterJoinHMACKey encrypted", g.raw("InitClusterJoinHMACKey", &ClusterJoinHMAC{HMACKey: goldenSealed(1, 0x48)}))
+
+	oidc := OIDC{Scopes: []string{"openid", "email"}, SessionLifetime: time.Hour, GroupRoles: []GroupRole{}}
+	g.must("UpdateOIDCEncrypted", g.raw("UpdateOIDCEncrypted", &oidcPayload{OIDC: oidc, SealedClientSecret: goldenSealed(1, 0x49)}))
+
+	oidc.ClientSecret = "secret"
+	g.refused("UpdateOIDC plaintext", ErrInvalidCommand, g.raw("UpdateOIDC", &oidc))
+
+	identity, err := d.issueSEPPIdentity(ctx, 1)
+	g.must("issueSEPPIdentity", err)
+
+	identity.KeyPEM = ""
+	g.must("PutGeneratedSEPPIdentityEncrypted", g.raw("PutGeneratedSEPPIdentityEncrypted", &seppIdentityPayload{SEPPIdentity: *identity, SealedKeyPEM: goldenSealed(1, 0x4a)}))
+
+	identity.Source = SEPPIdentityImported
+	g.must("PutSEPPIdentityEncrypted", g.raw("PutSEPPIdentityEncrypted", &seppIdentityPayload{SEPPIdentity: *identity, SealedKeyPEM: goldenSealed(1, 0x4b)}))
+
+	ca, err := d.newSEPPCA(ctx)
+	g.must("newSEPPCA", err)
+
+	ca.KeyPEM = ""
+	g.must("InitSEPPCAEncrypted", g.raw("InitSEPPCAEncrypted", &seppCAPayload{SEPPCA: *ca, SealedKeyPEM: goldenSealed(1, 0x4c)}))
+	g.must("ReplaceSEPPCAEncrypted", g.raw("ReplaceSEPPCAEncrypted", &seppCAPayload{SEPPCA: *ca, SealedKeyPEM: goldenSealed(1, 0x4d)}))
 }
 
 func goldenEntries(t *testing.T, database *Database, migrations []goldenEntry) []goldenEntry {
