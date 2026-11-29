@@ -69,6 +69,7 @@ type Server struct {
 	cfg        config.Config
 	ready      atomic.Bool
 	upgraded   chan struct{}
+	encryption server.EncryptionNode
 }
 
 // handlerRef is a concurrency-safe swappable HTTP handler.
@@ -113,8 +114,8 @@ type UpgradeConfig struct {
 // StartDiscovery creates and starts the HTTP server with only the routes
 // required for cluster discovery (status, cluster membership, metrics,
 // OpenAPI spec). Call Upgrade after cluster formation to enable the full API.
-func StartDiscovery(ctx context.Context, dbInstance *db.Database, cfg config.Config, frontendFS fs.FS) (*Server, error) {
-	s := &Server{cfg: cfg, upgraded: make(chan struct{})}
+func StartDiscovery(ctx context.Context, dbInstance *db.Database, cfg config.Config, frontendFS fs.FS, enc server.EncryptionNode) (*Server, error) {
+	s := &Server{cfg: cfg, upgraded: make(chan struct{}), encryption: enc}
 
 	discoveryHandler := server.NewDiscoveryHandler(server.DiscoveryHandlerConfig{
 		Context:     ctx,
@@ -122,6 +123,7 @@ func StartDiscovery(ctx context.Context, dbInstance *db.Database, cfg config.Con
 		Config:      cfg,
 		FrontendFS:  frontendFS,
 		APIUpgraded: s.upgraded,
+		Encryption:  enc,
 	})
 
 	s.handler.set(discoveryHandler)
@@ -243,6 +245,7 @@ func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
 		DatapathAttachMode: opts.DatapathAttachMode,
 		Context:            ctx,
 		Ready:              &s.ready,
+		Encryption:         s.encryption,
 		ReconcileRoutes: func(rcCtx context.Context) error {
 			return routeReconciler(rcCtx, opts.DB, kernelInt)
 		},

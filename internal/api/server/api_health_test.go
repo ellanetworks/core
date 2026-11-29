@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ellanetworks/core/internal/api/server"
 	"github.com/ellanetworks/core/internal/db"
+	"github.com/ellanetworks/core/internal/encryption/keymanager"
 )
 
 func healthDB(t *testing.T) *db.Database {
@@ -75,7 +77,7 @@ func TestLivez(t *testing.T) {
 }
 
 func TestReadyz_StandaloneReady(t *testing.T) {
-	handler := server.Readyz(context.Background(), healthDB(t), false)
+	handler := server.Readyz(context.Background(), healthDB(t), false, nil)
 
 	code, header, res := getReadyz(t, handler, "/api/v1/readyz")
 
@@ -98,6 +100,7 @@ func TestReadyz_StandaloneReady(t *testing.T) {
 		server.CheckDrain,
 		server.CheckDatabase,
 		server.CheckLeader,
+		server.CheckEncryption,
 	}
 
 	if len(res.Checks) != len(want) {
@@ -112,7 +115,7 @@ func TestReadyz_StandaloneReady(t *testing.T) {
 }
 
 func TestReadyz_Discovery(t *testing.T) {
-	handler := server.Readyz(context.Background(), healthDB(t), true)
+	handler := server.Readyz(context.Background(), healthDB(t), true, nil)
 
 	code, _, res := getReadyz(t, handler, "/api/v1/readyz")
 
@@ -129,7 +132,7 @@ func TestReadyz_ShuttingDown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	handler := server.Readyz(ctx, healthDB(t), false)
+	handler := server.Readyz(ctx, healthDB(t), false, nil)
 
 	code, _, res := getReadyz(t, handler, "/api/v1/readyz")
 
@@ -143,7 +146,7 @@ func TestReadyz_ShuttingDown(t *testing.T) {
 }
 
 func TestReadyz_ClusterParam(t *testing.T) {
-	handler := server.Readyz(context.Background(), healthDB(t), false)
+	handler := server.Readyz(context.Background(), healthDB(t), false, nil)
 
 	code, _, res := getReadyz(t, handler, "/api/v1/readyz?cluster=true")
 
@@ -169,7 +172,7 @@ func TestReadyz_DatabaseClosed(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 
-	code, _, res := getReadyz(t, server.Readyz(context.Background(), dbInstance, false), "/api/v1/readyz")
+	code, _, res := getReadyz(t, server.Readyz(context.Background(), dbInstance, false, nil), "/api/v1/readyz")
 
 	if code != http.StatusServiceUnavailable {
 		t.Fatalf("want 503, got %d", code)
@@ -178,4 +181,33 @@ func TestReadyz_DatabaseClosed(t *testing.T) {
 	if c := checkByName(t, res, server.CheckDatabase); c.OK {
 		t.Fatalf("want database to fail, got %+v", c)
 	}
+}
+
+type lockedEncryption struct{}
+
+func (lockedEncryption) Status() keymanager.Status {
+	return keymanager.Status{Initialized: true, Locked: true, Detail: "no encryption key file"}
+}
+
+func (lockedEncryption) UnlockedWith() string { return "" }
+
+func TestReadyz_LockedEncryptionKeysFail(t *testing.T) {
+	handler := server.Readyz(context.Background(), healthDB(t), false, lockedEncryption{})
+
+	code, _, res := getReadyz(t, handler, "/api/v1/readyz")
+	if code != http.StatusServiceUnavailable || res.Ready {
+		t.Fatalf("want 503 not ready, got %d (%+v)", code, res)
+	}
+
+	for _, c := range res.Checks {
+		if c.Name == server.CheckEncryption {
+			if c.OK || !strings.Contains(c.Detail, "locked") {
+				t.Fatalf("encryption check = %+v", c)
+			}
+
+			return
+		}
+	}
+
+	t.Fatalf("no encryption check in %+v", res.Checks)
 }

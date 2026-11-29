@@ -56,6 +56,7 @@ type ClusterMemberResponseItem struct {
 	RaftAddress string     `json:"raftAddress"`
 	APIAddress  string     `json:"apiAddress"`
 	IsLeader    bool       `json:"isLeader"`
+	Locked      bool       `json:"locked"`
 }
 
 type ListClusterMembersResponse struct {
@@ -120,6 +121,10 @@ func TestListClusterMembers_IncludesHAFields(t *testing.T) {
 	// Test server runs without a Raft cluster, so no leader is known.
 	if m.IsLeader {
 		t.Fatalf("expected isLeader=false with no cluster, got true")
+	}
+
+	if m.Locked {
+		t.Fatalf("expected locked=false without encryption at rest, got true")
 	}
 }
 

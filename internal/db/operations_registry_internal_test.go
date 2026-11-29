@@ -58,6 +58,7 @@ var pinnedChangesetOps = map[string]int{
 	"ReplaceFramedRoutes":               1,
 	"SetDefaultPolicy":                  1,
 	"SetDisplayName":                    1,
+	"SetMemberEncryptionKey":            32,
 	"SetDrainState":                     1,
 	"SetJWTSecret":                      1,
 	"SetRetentionPolicy":                1,

@@ -8430,7 +8430,10 @@ components:
           type: string
           format: date-time
           description: Last drainState change (RFC 3339). Empty if never drained.
-      required: [nodeId, raftAddress, apiAddress, binaryVersion, suffrage, isLeader, drainState]
+        locked:
+          type: boolean
+          description: True when encryption at rest is initialized and this member has not unlocked the encryption keys.
+      required: [nodeId, raftAddress, apiAddress, binaryVersion, suffrage, isLeader, drainState, locked]
 
     ListClusterMembersResponseEnvelope:
       type: object

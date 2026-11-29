@@ -33,6 +33,10 @@ var goldenRejectedOperations = map[string]string{
 	"DeleteSMSCPeer": "SMSC peers became SMSC nodes in schema 26; a forwarded legacy write is rejected with ErrRetiredOperation",
 }
 
+var goldenLaterSchemaOperations = map[string]string{
+	"SetMemberEncryptionKey": "requires schema 32, above the command schema the golden log replays at; covered by TestSetClusterMemberEncryptionKey",
+}
+
 type goldenEntry struct {
 	Index uint64          `json:"index"`
 	Term  uint64          `json:"term"`
@@ -732,6 +736,14 @@ func TestGoldenCommandLogCoversEveryCommand(t *testing.T) {
 	}
 
 	for _, name := range commandOperations() {
+		if _, later := goldenLaterSchemaOperations[name]; later {
+			if h, _ := commandHandlerFor(name); h.minSchema <= commandSchema {
+				t.Errorf("operation %q applies at the command schema: remove it from goldenLaterSchemaOperations and add it to runGoldenWorkload", name)
+			}
+
+			continue
+		}
+
 		if _, rejected := goldenRejectedOperations[name]; rejected {
 			if !logged[name] {
 				t.Errorf("operation %q is not in the golden command log; add it to runGoldenWorkload and regenerate with -update", name)

@@ -35,6 +35,7 @@ var replayExclusions = map[string]string{
 	"TestReaderPoolServesReadsWhileWriterIsHeld":                "writes network_slices with direct SQL",
 	"TestMigrationV32KeepsSubscribersAndLetsThemHoldCiphertext": "runs migration 32 and writes subscribers with direct SQL",
 	"TestRegisterUE_RewritesRestoredRegistration":               "rewrites ue_registrations with direct SQL to simulate a restore",
+	"TestEncryptionKeysReadTheKeyring":                          "writes the encryption tables with direct SQL",
 }
 
 type replayPass struct {

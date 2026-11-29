@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/ellanetworks/core/internal/pki"
 )
 
 const ClusterMembersTableName = "cluster_members"
@@ -28,7 +30,12 @@ const (
 	getDrainStateSQL       = "SELECT drainState FROM " + ClusterMembersTableName + " WHERE nodeID==?"
 	setDrainStateSQL       = "UPDATE " + ClusterMembersTableName + " SET drainState=?, drainUpdatedAt=? WHERE nodeID==?"
 	setDisplayNameSQL      = "UPDATE " + ClusterMembersTableName + " SET displayName=? WHERE nodeID==?"
+
+	listMemberEncryptionKeysSQL = "SELECT nodeID, encryptionKey FROM " + ClusterMembersTableName
+	setMemberEncryptionKeySQL   = "UPDATE " + ClusterMembersTableName + " SET encryptionKey=? WHERE nodeID==?"
 )
+
+const maxEncryptionKeyLength = 255
 
 const (
 	DefaultAMFPointer = 1
@@ -186,6 +193,80 @@ func (db *Database) SetDisplayName(ctx context.Context, nodeID string, name stri
 	}
 
 	return nil
+}
+
+type memberEncryptionKeyPayload struct {
+	NodeID        pki.NodeID `json:"nodeId"`
+	EncryptionKey string     `json:"encryptionKey"`
+}
+
+func (db *Database) ClusterMemberEncryptionKeys(ctx context.Context) (_ map[string]string, err error) {
+	if errors.Is(db.checkOpSchema(encryptionSchema), ErrMigrationPending) {
+		return map[string]string{}, nil
+	}
+
+	ctx, finish := startDBQuery(ctx, ClusterMembersTableName, "SELECT")
+	defer func() { finish(err) }()
+
+	type row struct{ nodeID, key string }
+
+	rows, err := queryAll(ctx, db.reader(), listMemberEncryptionKeysSQL, func(s scanner) (row, error) {
+		var r row
+
+		err := s.Scan(&r.nodeID, &r.key)
+
+		return r, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("query failed: %w", err)
+	}
+
+	keys := make(map[string]string, len(rows))
+	for _, r := range rows {
+		keys[r.nodeID] = r.key
+	}
+
+	return keys, nil
+}
+
+func (db *Database) SetClusterMemberEncryptionKey(ctx context.Context, nodeID string, key string) (err error) {
+	if len(key) > maxEncryptionKeyLength {
+		return fmt.Errorf("encryption key fingerprint is %d bytes, over the %d-byte limit", len(key), maxEncryptionKeyLength)
+	}
+
+	ctx, finish := startDBQuery(ctx, ClusterMembersTableName, "UPDATE")
+	defer func() { finish(err) }()
+
+	node, err := payloadNodeID(nodeID)
+	if err != nil {
+		return err
+	}
+
+	_, err = opSetMemberEncryptionKey.Invoke(ctx, db, &memberEncryptionKeyPayload{NodeID: node, EncryptionKey: key})
+
+	return err
+}
+
+func (db *Database) applySetMemberEncryptionKey(ctx context.Context, p *memberEncryptionKeyPayload) (any, error) {
+	if len(p.EncryptionKey) > maxEncryptionKeyLength {
+		return nil, invalidCommand(fmt.Errorf("encryption key fingerprint is %d bytes, over the %d-byte limit", len(p.EncryptionKey), maxEncryptionKeyLength))
+	}
+
+	res, err := db.runner(ctx).ExecContext(ctx, setMemberEncryptionKeySQL, p.EncryptionKey, string(p.NodeID))
+	if err != nil {
+		return nil, fmt.Errorf("query failed: %w", err)
+	}
+
+	rowsAffected, err := res.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("rows affected: %w", err)
+	}
+
+	if rowsAffected == 0 {
+		return nil, ErrNotFound
+	}
+
+	return nil, nil
 }
 
 func scanClusterMember(row scanner) (ClusterMember, error) {

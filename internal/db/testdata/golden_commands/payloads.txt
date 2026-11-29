@@ -530,6 +530,9 @@ op SetDrainState schema 31
   DrainUpdatedAt int64
 op SetJWTSecret schema 31
   value bytes
+op SetMemberEncryptionKey schema 32
+  nodeId pki.NodeID
+  encryptionKey string
 op SetProfileIMSServiceProfiles schema 31
   profile_id string
   service_profiles map[string]

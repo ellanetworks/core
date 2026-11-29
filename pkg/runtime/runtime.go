@@ -38,6 +38,7 @@ import (
 	"github.com/ellanetworks/core/internal/db"
 	"github.com/ellanetworks/core/internal/dbwriter"
 	"github.com/ellanetworks/core/internal/diameternode"
+	"github.com/ellanetworks/core/internal/encryption/keymanager"
 	"github.com/ellanetworks/core/internal/hss"
 	"github.com/ellanetworks/core/internal/hss/psi"
 	"github.com/ellanetworks/core/internal/jobs"
@@ -249,6 +250,14 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		return fmt.Errorf("couldn't initialize database: %w", err)
 	}
 
+	encryptionWakeup, stopEncryptionWakeup := dbInstance.Changefeed().Wakeup(db.TopicEncryption, db.TopicClusterMembers)
+	defer stopEncryptionWakeup()
+
+	keyManager := keymanager.New(dbInstance, cfg.Encryption, filepath.Join(dataDir, "raft"), encryptionWakeup)
+	keymanager.RegisterMetrics(keyManager)
+
+	_ = keyManager.Unlock(ctx)
+
 	bufferedWriter := startRadioEventWriter(dbInstance)
 
 	// Provide the runtime config file contents to the supportbundle generator
@@ -264,7 +273,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	// --- Phase A: start the HTTP server with discovery-only routes so
 	// peers can probe /api/v1/status and POST /api/v1/cluster/members
 	// during Raft cluster formation. ---
-	apiServer, err := api.StartDiscovery(ctx, dbInstance, cfg, rc.EmbedFS)
+	apiServer, err := api.StartDiscovery(ctx, dbInstance, cfg, rc.EmbedFS, keyManager)
 	if err != nil {
 		return fmt.Errorf("couldn't start API (discovery): %w", err)
 	}
@@ -314,6 +323,15 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	})
 
 	dbInstance.OnLeadership(server.LeadershipAudit(dbInstance.RaftID()))
+	dbInstance.OnLeadership(keyManager.Lead)
+
+	wg.Go(func() {
+		keyManager.Run(ctx)
+	})
+
+	wg.Go(func() {
+		keyManager.Probe(ctx)
+	})
 
 	if pki != nil {
 		dbInstance.OnLeadership(newPKILeader(pki, dbInstance, raftID, ver.Version, restoredFromBundle).run)

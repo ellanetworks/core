@@ -22,6 +22,7 @@ type ClusterMember struct {
 	IsLeader       bool   `json:"isLeader"`
 	DrainState     string `json:"drainState"`
 	DrainUpdatedAt string `json:"drainUpdatedAt,omitempty"`
+	Locked         bool   `json:"locked"`
 }
 
 type DrainResponse struct {
