@@ -76,6 +76,21 @@ func runClusterRoutingHAMatrix(ctx context.Context, t *testing.T, h *haMatrixEnv
 		})
 	})
 
+	t.Run("members_advertise_a_usable_api_address", func(t *testing.T) {
+		follower, _ := leaderAndFollower(ctx, t, h)
+
+		members, err := follower.ListClusterMembers(ctx)
+		if err != nil {
+			t.Fatalf("list cluster members: %v", err)
+		}
+
+		for _, m := range members {
+			if m.APIAddress == "" || strings.Contains(m.APIAddress, "0.0.0.0") || strings.Contains(m.APIAddress, "[::]") {
+				t.Errorf("member %s advertises API address %q", m.NodeID, m.APIAddress)
+			}
+		}
+	})
+
 	t.Run("mint_join_token_works_on_a_follower", func(t *testing.T) {
 		follower, _ := leaderAndFollower(ctx, t, h)
 
