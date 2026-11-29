@@ -33,7 +33,7 @@ Create a backup with [Backup and Restore](backup_and_restore.md#backup).
         2. In the directory where you extracted Ella Core, replace the binary with the target release (replace `amd64` with `arm64` on arm64 hosts):
 
             ```bash
-            curl -L https://github.com/ellanetworks/core/releases/download/<target-version>/ella-core-<target-version>-linux-amd64.tar.gz | tar xz --strip-components=1 ella-core-<target-version>-linux-amd64/core
+            curl -L https://github.com/ellanetworks/core/releases/download/<target-version>/ella-core-linux-amd64.tar.gz | tar xz --strip-components=1 ella-core-linux-amd64/core
             ```
 
         3. Start Ella Core:
@@ -159,8 +159,10 @@ Create a backup with [Backup and Restore](backup_and_restore.md#backup).
         2. Replace the binary with the previous release:
 
             ```bash
-            curl -L https://github.com/ellanetworks/core/releases/download/<previous-version>/ella-core-<previous-version>-linux-amd64.tar.gz | tar xz --strip-components=1 ella-core-<previous-version>-linux-amd64/core
+            curl -L https://github.com/ellanetworks/core/releases/download/<previous-version>/ella-core-linux-amd64.tar.gz | tar xz --strip-components=1 ella-core-linux-amd64/core
             ```
+
+            For v1.23.0 and earlier, the archive and its directory are named `ella-core-<previous-version>-linux-amd64`.
 
         3. Delete the database and copy the backup as `restore.bundle`:
 

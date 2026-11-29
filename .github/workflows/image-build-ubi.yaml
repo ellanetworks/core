@@ -30,7 +30,7 @@ jobs:
           RELEASE: ${{ github.run_number }}
         run: |
           version="$(cat version/VERSION)"
-          name="ella-core-${version}-linux-${ARCH}"
+          name="ella-core-linux-${ARCH}"
           tar -xzf "${name}.tar.gz"
           docker build \
             --file Dockerfile.ubi \
