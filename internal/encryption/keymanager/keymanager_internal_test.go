@@ -18,6 +18,7 @@ import (
 	"github.com/ellanetworks/core/internal/db"
 	"github.com/ellanetworks/core/internal/encryption"
 	"github.com/ellanetworks/core/internal/encryption/softhsmtest"
+	ellaraft "github.com/ellanetworks/core/internal/raft"
 )
 
 const nodeID = "node-1"
@@ -32,12 +33,15 @@ func TestMain(m *testing.M) {
 }
 
 type fakeStore struct {
-	mu          sync.Mutex
-	keys        db.EncryptionKeys
-	members     map[string]string
-	leader      bool
-	transfers   int
-	transferErr error
+	mu               sync.Mutex
+	keys             db.EncryptionKeys
+	members          map[string]string
+	leader           bool
+	transfers        int
+	transferErr      error
+	discoveryPending bool
+	leaderRequest    func(ctx context.Context, method, path string) (*ellaraft.LeaderResponse, error)
+	leaderRequests   int
 }
 
 func newStore(keys db.EncryptionKeys) *fakeStore {
@@ -105,6 +109,26 @@ func (s *fakeStore) SetClusterMemberEncryptionKey(_ context.Context, id string, 
 	s.members[id] = key
 
 	return nil
+}
+
+func (s *fakeStore) DiscoveryPending() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.discoveryPending
+}
+
+func (s *fakeStore) DoLeaderRequest(ctx context.Context, method, path string, _ []byte, _ string) (*ellaraft.LeaderResponse, error) {
+	s.mu.Lock()
+	s.leaderRequests++
+	request := s.leaderRequest
+	s.mu.Unlock()
+
+	if request == nil {
+		return nil, errors.New("no leader")
+	}
+
+	return request(ctx, method, path)
 }
 
 func (s *fakeStore) member() string {
@@ -193,7 +217,10 @@ func initialized(t *testing.T, k config.EncryptionKey) db.EncryptionKeys {
 func newManager(t *testing.T, store Store, cfg config.Encryption) *Manager {
 	t.Helper()
 
-	return New(store, cfg, t.TempDir(), nil)
+	m := New(cfg, t.TempDir())
+	m.Attach(store, nil)
+
+	return m
 }
 
 func eventually(t *testing.T, what string, check func() error) {

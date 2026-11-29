@@ -136,7 +136,7 @@ func LoadPKCS11Key(cfg PKCS11Config) (*PKCS11Key, error) {
 }
 
 func ReadPIN(path string) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec: G304 -- the PIN file path comes from the operator's configuration
 	if err != nil {
 		return nil, fmt.Errorf("open the PIN file: %w", err)
 	}

@@ -389,6 +389,13 @@ op InitClusterJoinHMACKey schema 31
 op InitSEPPCA schema 31
   CertPEM string
   KeyPEM string
+op InitializeEncryption schema 32
+  fingerprint string
+  keyType string
+  mechanism string
+  wrappedRoot bytes
+  keyringID bytes
+  keyring bytes
 op InitializeOperator schema 31
   ID int
   Mcc string

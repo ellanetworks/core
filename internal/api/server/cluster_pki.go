@@ -24,6 +24,7 @@ import (
 	"github.com/ellanetworks/core/internal/cluster/pkiagent"
 	"github.com/ellanetworks/core/internal/cluster/pkiissuer"
 	"github.com/ellanetworks/core/internal/db"
+	"github.com/ellanetworks/core/internal/encryption/keymanager"
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/pki"
 	hraft "github.com/hashicorp/raft"
@@ -61,8 +62,9 @@ func ClusterPKIRegister(svc *pkiissuer.Service) http.Handler {
 		peerNodeID, hasPeer := peerNodeIDFromContext(r.Context())
 
 		var (
-			fp   string
-			pins []db.ClusterNodeCert
+			fp       string
+			pins     []db.ClusterNodeCert
+			keyReply *keymanager.JoinReply
 		)
 
 		switch {
@@ -90,12 +92,36 @@ func ClusterPKIRegister(svc *pkiissuer.Service) http.Handler {
 				return
 			}
 
+			keys := loadClusterKeys()
+			if keys != nil {
+				if err := svc.VerifyJoinToken(r.Context(), req.Token); err != nil {
+					writeError(r.Context(), w, clusterPKIStatus(err, http.StatusUnauthorized),
+						clusterPKIMessage(err, "redeem join token"), err, logger.APILog)
+
+					return
+				}
+
+				keyReply, err = keys.JoinReply(r.Context(), req.Encryption)
+				if err != nil {
+					writeClusterKeyError(r.Context(), w, err)
+					return
+				}
+
+				if keyReply != nil {
+					defer clear(keyReply.KeyFile)
+				}
+			}
+
 			fp, pins, err = svc.RedeemJoinToken(r.Context(), req.Token, string(req.NodeID), []byte(req.CertPEM))
 			if err != nil {
 				writeError(r.Context(), w, clusterPKIStatus(err, http.StatusUnauthorized),
 					clusterPKIMessage(err, "redeem join token"), err, logger.APILog)
 
 				return
+			}
+
+			if keyReply != nil && len(keyReply.KeyFile) > 0 {
+				keys.KeyFileSent(r.Context(), string(req.NodeID))
 			}
 		}
 
@@ -104,12 +130,21 @@ func ClusterPKIRegister(svc *pkiissuer.Service) http.Handler {
 			records = append(records, pkiagent.PinRecord{NodeID: pki.NodeID(p.NodeID), Fingerprint: p.Fingerprint})
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(pkiagent.RegisterResponse{
+		out, err := json.Marshal(pkiagent.RegisterResponse{
 			Fingerprint: fp,
 			Pins:        records,
+			Encryption:  keyReply,
 		})
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "encode the registration", err, logger.APILog)
+			return
+		}
+
+		defer clear(out)
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write(out)
 	})
 }
 
@@ -168,6 +203,7 @@ func RegisterBootstrapALPN(ln *listener.Listener, svc *pkiissuer.Service) {
 		bw := &bufferedResponseWriter{header: http.Header{}}
 		register.ServeHTTP(bw, req)
 		bw.writeTo(conn)
+		clear(bw.body)
 	})
 }
 

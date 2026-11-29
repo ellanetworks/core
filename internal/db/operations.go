@@ -467,6 +467,7 @@ var forwardCodes = []struct {
 	{ellaraft.ForwardCodeNoRows, sql.ErrNoRows},
 	{ellaraft.ForwardCodeInvalidCommand, ErrInvalidCommand},
 	{ellaraft.ForwardCodeRetiredOp, ErrRetiredOperation},
+	{ellaraft.ForwardCodeEncryptionInit, ErrEncryptionInitialized},
 }
 
 func sentinelForForwardCode(code string) error {

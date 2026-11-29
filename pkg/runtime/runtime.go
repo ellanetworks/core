@@ -216,23 +216,8 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		// SPIFFE URI.
 		pki = newPKIState(raftID, "", dataDir, cfg.Cluster.BindAddress)
 
-		// Join-token path runs before the listener comes up so raft
-		// can mTLS-handshake as soon as it forms.
-		if !pki.agent.HaveLeafOnDisk() {
-			if err := runJoinFlow(ctx, pki.agent, cfg.Cluster.Peers, cfg.Cluster.JoinToken); err != nil {
-				return fmt.Errorf("join flow: %w", err)
-			}
-		}
-
-		if pki.agent.HaveLeafOnDisk() {
-			if err := pki.agent.Load(); err != nil {
-				return fmt.Errorf("load leaf: %w", err)
-			}
-
-			// Seed the in-memory pin map with at least our own
-			// fingerprint, so the listener can answer handshakes
-			// before raft replication of cluster_node_certs lands.
-			pki.SeedPinsFromAgentDisk()
+		if err := pki.loadLeaf(); err != nil {
+			return err
 		}
 
 		clusterLn = listener.New(listener.Config{
@@ -245,7 +230,9 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		raftOpts = append(raftOpts, ellaraft.WithClusterListener(clusterLn))
 	}
 
-	dbInstance, err := db.NewDatabase(ctx, cfg.DB.Path, raftCfg, raftOpts...)
+	keyManager := keymanager.New(cfg.Encryption, filepath.Join(dataDir, "raft"))
+
+	dbInstance, err := db.NewDatabase(ctx, cfg.DB.Path, raftCfg, db.WithRaftOptions(raftOpts...), db.WithClusterKeys(keyManager))
 	if err != nil {
 		return fmt.Errorf("couldn't initialize database: %w", err)
 	}
@@ -253,10 +240,27 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	encryptionWakeup, stopEncryptionWakeup := dbInstance.Changefeed().Wakeup(db.TopicEncryption, db.TopicClusterMembers)
 	defer stopEncryptionWakeup()
 
-	keyManager := keymanager.New(dbInstance, cfg.Encryption, filepath.Join(dataDir, "raft"), encryptionWakeup)
+	keyManager.Attach(dbInstance, encryptionWakeup)
 	keymanager.RegisterMetrics(keyManager)
+	server.SetClusterKeys(keyManager)
 
 	_ = keyManager.Unlock(ctx)
+
+	if pki != nil {
+		pki.agent.Keys = keyManager
+
+		// Join-token path runs before the listener comes up so raft
+		// can mTLS-handshake as soon as it forms.
+		if !pki.agent.HaveLeafOnDisk() {
+			if err := runJoinFlow(ctx, pki.agent, cfg.Cluster.Peers, cfg.Cluster.JoinToken); err != nil {
+				return fmt.Errorf("join flow: %w", err)
+			}
+
+			if err := pki.loadLeaf(); err != nil {
+				return err
+			}
+		}
+	}
 
 	bufferedWriter := startRadioEventWriter(dbInstance)
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ellanetworks/core/internal/db"
+	"github.com/ellanetworks/core/internal/encryption"
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/golang-jwt/jwt/v5"
 	"go.uber.org/zap"
@@ -60,7 +61,10 @@ const (
 	LogoutAction = "auth_logout"
 )
 
-var errNoPassword = errors.New("the user has no password")
+var (
+	errNoPassword           = errors.New("the user has no password")
+	errJWTSecretUnavailable = fmt.Errorf("the JWT secret is unavailable: %w", encryption.ErrLocked)
+)
 
 // dummyLoginHash is verified against the supplied password when the account
 // does not exist, so login spends bcrypt time on both the known- and
@@ -70,6 +74,10 @@ const dummyLoginHash = "$2a$10$jykEIP5jViP21mTuOKjAlegCTonE79QJoB5DKodMZY0gWtYXa
 
 // Helper function to generate a JWT
 func generateJWT(dbInstance *db.Database, id string, email string, roleID RoleID, sessionID string, jwtSecret []byte) (string, error) {
+	if len(jwtSecret) == 0 {
+		return "", errJWTSecretUnavailable
+	}
+
 	now := time.Now()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims{
 		ID:        id,
@@ -266,6 +274,11 @@ func Login(dbInstance *db.Database, jwtSecret *JWTSecret, secureCookie bool, log
 			)
 			writeError(r.Context(), w, http.StatusUnauthorized, "The email or password is incorrect. Try again.", fmt.Errorf("password mismatch"), logger.APILog)
 
+			return
+		}
+
+		if len(jwtSecret.Get()) == 0 {
+			writeError(r.Context(), w, http.StatusServiceUnavailable, "Internal Error", errJWTSecretUnavailable, logger.APILog)
 			return
 		}
 

@@ -484,6 +484,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Locked"
 
   /api/v1/auth/refresh:
     post:
@@ -503,6 +505,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Locked"
 
   /api/v1/auth/logout:
     post:
@@ -4894,6 +4898,17 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/NotLeaderResponse"
+    Locked:
+      description: This node has not unlocked the encryption keys.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
 
   schemas:
     # -- Common ----------------------------------------------------------

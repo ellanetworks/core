@@ -106,6 +106,23 @@ func newPKIState(nodeID string, clusterID, dataDir, bindAddress string) *pkiStat
 	}
 }
 
+func (p *pkiState) loadLeaf() error {
+	if !p.agent.HaveLeafOnDisk() {
+		return nil
+	}
+
+	if err := p.agent.Load(); err != nil {
+		return fmt.Errorf("load leaf: %w", err)
+	}
+
+	// Seed the in-memory pin map with at least our own
+	// fingerprint, so the listener can answer handshakes
+	// before raft replication of cluster_node_certs lands.
+	p.SeedPinsFromAgentDisk()
+
+	return nil
+}
+
 func (p *pkiState) LeafFunc() listener.LeafFunc {
 	return func() *tls.Certificate { return p.agent.Leaf() }
 }
@@ -397,6 +414,10 @@ func runJoinFlow(ctx context.Context, agent *pkiagent.Agent, peers []string, tok
 					zap.String("peer", addr))
 
 				return nil
+			}
+
+			if errors.Is(err, pkiagent.ErrJoinRefused) {
+				return fmt.Errorf("peer %s: %w", addr, err)
 			}
 
 			errs = append(errs, fmt.Errorf("peer %s: %w", addr, err))

@@ -20,6 +20,7 @@ import (
 	"github.com/ellanetworks/core/internal/db"
 	"github.com/ellanetworks/core/internal/encryption"
 	"github.com/ellanetworks/core/internal/logger"
+	ellaraft "github.com/ellanetworks/core/internal/raft"
 	"go.uber.org/zap"
 )
 
@@ -40,6 +41,8 @@ type Store interface {
 	EncryptionKeys(ctx context.Context) (db.EncryptionKeys, error)
 	ClusterMemberEncryptionKeys(ctx context.Context) (map[string]string, error)
 	SetClusterMemberEncryptionKey(ctx context.Context, nodeID string, key string) error
+	DiscoveryPending() bool
+	DoLeaderRequest(ctx context.Context, method, path string, body []byte, contentType string) (*ellaraft.LeaderResponse, error)
 }
 
 type Status struct {
@@ -70,11 +73,13 @@ type Manager struct {
 	available atomic.Bool
 }
 
-func New(store Store, cfg config.Encryption, dir string, wakeup <-chan struct{}) *Manager {
-	return &Manager{
-		store: store, cfg: cfg, dir: dir, wakeup: wakeup,
-		wake: make(chan struct{}, 1), changed: make(chan struct{}, 1),
-	}
+func New(cfg config.Encryption, dir string) *Manager {
+	return &Manager{cfg: cfg, dir: dir, wake: make(chan struct{}, 1), changed: make(chan struct{}, 1)}
+}
+
+func (m *Manager) Attach(store Store, wakeup <-chan struct{}) {
+	m.store = store
+	m.wakeup = wakeup
 }
 
 func (m *Manager) Keys() *encryption.Keys {
@@ -212,7 +217,7 @@ func (m *Manager) unlockLocked(ctx context.Context) error {
 		}
 	}
 
-	err = m.unlockWithKey(st, digest)
+	err = m.unlockWithKey(ctx, st, digest)
 	if err != nil && advanced {
 		return nil
 	}
@@ -228,8 +233,12 @@ func (m *Manager) advance(st db.EncryptionKeys) bool {
 	return m.keys.Advance(st.KeyringID, st.ActiveTerm, st.Terms, st.Upgrades) == nil
 }
 
-func (m *Manager) unlockWithKey(st db.EncryptionKeys, digest [sha256.Size]byte) error {
+func (m *Manager) unlockWithKey(ctx context.Context, st db.EncryptionKeys, digest [sha256.Size]byte) error {
 	ck, source, err := m.matchingKey(st)
+	if errors.Is(err, errNoKeyFile) {
+		ck, source, err = m.fetchAndMatch(ctx, st, err)
+	}
+
 	if err != nil {
 		return m.fail(st, "", err)
 	}

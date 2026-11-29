@@ -97,7 +97,7 @@ func LoadFileKey(path string) (*FileKey, error) {
 }
 
 func ReadFileKey(path string) ([]byte, *FileKey, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec: G304 -- the key file path comes from the operator's configuration
 	if err != nil {
 		return nil, nil, fmt.Errorf("open the encryption key file: %w", err)
 	}
@@ -189,7 +189,7 @@ func createExclusive(path string, contents []byte) error {
 		return fmt.Errorf("install the encryption key file: %w", err)
 	}
 
-	d, err := os.Open(dir)
+	d, err := os.Open(dir) // #nosec: G304 -- the directory of the configured key file, opened only to fsync it
 	if err != nil {
 		return fmt.Errorf("sync the encryption key directory: %w", err)
 	}

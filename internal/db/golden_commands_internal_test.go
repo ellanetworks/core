@@ -6,6 +6,7 @@ package db
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -33,20 +34,52 @@ var goldenRejectedOperations = map[string]string{
 	"DeleteSMSCPeer": "SMSC peers became SMSC nodes in schema 26; a forwarded legacy write is rejected with ErrRetiredOperation",
 }
 
-var goldenLaterSchemaOperations = map[string]string{
-	"SetMemberEncryptionKey": "requires schema 32, above the command schema the golden log replays at; covered by TestSetClusterMemberEncryptionKey",
-}
+const goldenMigrateKind = "migrate"
 
 type goldenEntry struct {
 	Index uint64          `json:"index"`
 	Term  uint64          `json:"term"`
+	Kind  string          `json:"kind,omitempty"`
 	Entry json.RawMessage `json:"entry"`
 }
 
 type goldenRun struct {
-	t   *testing.T
-	ctx context.Context
-	db  *Database
+	t          *testing.T
+	ctx        context.Context
+	db         *Database
+	migrations []goldenEntry
+}
+
+func (g *goldenRun) migrate(version int) {
+	g.t.Helper()
+
+	payload, err := json.Marshal(migrateSharedPayload{TargetVersion: version})
+	if err != nil {
+		g.t.Fatalf("marshal migration %d: %v", version, err)
+	}
+
+	var index, term uint64
+	if err := g.db.writer().QueryRowContext(g.ctx, "SELECT lastApplied, lastAppliedTerm FROM fsm_state WHERE id = 1").Scan(&index, &term); err != nil {
+		g.t.Fatalf("read fsm_state: %v", err)
+	}
+
+	e := goldenEntry{Index: index + 1, Term: max(term, 1), Kind: goldenMigrateKind, Entry: payload}
+	applyGoldenMigration(g.t, g.db, e)
+	g.migrations = append(g.migrations, e)
+}
+
+func applyGoldenMigration(t *testing.T, database *Database, e goldenEntry) {
+	t.Helper()
+
+	ctx := t.Context()
+
+	if _, err := database.ApplyCommand(ctx, &ellaraft.Command{Type: ellaraft.CmdMigrateShared, Payload: e.Entry}, e.Index, e.Term); err != nil {
+		t.Fatalf("apply golden migration entry %d: %v", e.Index, err)
+	}
+
+	if _, err := database.writer().ExecContext(ctx, "UPDATE fsm_state SET lastApplied = ?, lastAppliedTerm = ? WHERE id = 1", int64(e.Index), int64(e.Term)); err != nil {
+		t.Fatalf("record golden migration entry %d: %v", e.Index, err)
+	}
 }
 
 func (g *goldenRun) must(what string, err error) {
@@ -70,7 +103,7 @@ func (g *goldenRun) raw(op string, payload any) error {
 	return err
 }
 
-func runGoldenWorkload(t *testing.T, database *Database) {
+func runGoldenWorkload(t *testing.T, database *Database) []goldenEntry {
 	g := &goldenRun{t: t, ctx: t.Context(), db: database}
 	ctx := g.ctx
 	d := database
@@ -419,9 +452,38 @@ func runGoldenWorkload(t *testing.T, database *Database) {
 	if results, _ := out[0].([]commandResult); len(results) != 3 || results[0].err != nil || !errors.Is(results[1].err, ErrAlreadyExists) || results[2].err != nil {
 		t.Fatalf("grouped entry results = %+v, want success, ErrAlreadyExists, success", out[0])
 	}
+
+	for version := commandSchema + 1; version <= SchemaVersion(); version++ {
+		g.migrate(version)
+	}
+
+	runGoldenEncryptionWorkload(g)
+
+	return g.migrations
 }
 
-func goldenEntries(t *testing.T, database *Database) []goldenEntry {
+func runGoldenEncryptionWorkload(g *goldenRun) {
+	d := g.db
+
+	keys := &initializeEncryptionPayload{
+		Fingerprint: "00112233445566778899aabbccddeeff",
+		KeyType:     "file",
+		Mechanism:   "aes-gcm",
+		WrappedRoot: bytes.Repeat([]byte{0x11}, 61),
+		KeyringID:   bytes.Repeat([]byte{0x22}, 16),
+		Keyring:     bytes.Repeat([]byte{0x33}, 74),
+	}
+
+	g.must("InitializeEncryption", g.raw("InitializeEncryption", keys))
+
+	if err := g.raw("InitializeEncryption", keys); !errors.Is(err, ErrEncryptionInitialized) {
+		g.t.Fatalf("InitializeEncryption again: %v, want %v", err, ErrEncryptionInitialized)
+	}
+
+	g.must("SetMemberEncryptionKey", d.SetClusterMemberEncryptionKey(g.ctx, "2", keys.Fingerprint))
+}
+
+func goldenEntries(t *testing.T, database *Database, migrations []goldenEntry) []goldenEntry {
 	t.Helper()
 
 	rec := testRecorder.recordingFor(database)
@@ -443,6 +505,10 @@ func goldenEntries(t *testing.T, database *Database) []goldenEntry {
 			out = append(out, goldenEntry{Index: e.Index, Term: e.Term, Entry: json.RawMessage(e.Data)})
 		}
 	}
+
+	out = append(out, migrations...)
+
+	slices.SortStableFunc(out, func(a, b goldenEntry) int { return cmp.Compare(a.Index, b.Index) })
 
 	return out
 }
@@ -513,6 +579,19 @@ func replayGoldenLog(t *testing.T, entries []goldenEntry) (string, map[string]in
 	succeeded := map[string]int{}
 
 	for _, e := range entries {
+		if e.Kind == goldenMigrateKind {
+			applyGoldenMigration(t, database, e)
+
+			hash, err := hashReplicatedRows(ctx, database.writer())
+			if err != nil {
+				t.Fatalf("hash after golden entry %d: %v", e.Index, err)
+			}
+
+			fmt.Fprintf(&out, "entry %d migrate %s\n  state %s\n", e.Index, e.Entry, hash)
+
+			continue
+		}
+
 		results, err := database.ApplyEntries(ctx, []ellaraft.Entry{{Index: e.Index, Term: e.Term, Data: e.Entry}})
 		if err != nil {
 			t.Fatalf("apply golden entry %d: %v", e.Index, err)
@@ -661,9 +740,9 @@ func TestGoldenCommandLog(t *testing.T) {
 		}
 
 		database := newDatabaseAtVersion(t, commandSchema)
-		runGoldenWorkload(t, database)
+		migrations := runGoldenWorkload(t, database)
 
-		entries := goldenEntries(t, database)
+		entries := goldenEntries(t, database, migrations)
 		writeGoldenLog(t, entries)
 
 		state, _ := replayGoldenLog(t, entries)
@@ -725,6 +804,10 @@ func TestGoldenCommandLogCoversEveryCommand(t *testing.T) {
 	logged := map[string]bool{}
 
 	for _, e := range readGoldenLog(t) {
+		if e.Kind == goldenMigrateKind {
+			continue
+		}
+
 		var b commandBatch
 		if err := json.Unmarshal(e.Entry, &b); err != nil {
 			t.Fatalf("decode golden entry %d: %v", e.Index, err)
@@ -736,14 +819,6 @@ func TestGoldenCommandLogCoversEveryCommand(t *testing.T) {
 	}
 
 	for _, name := range commandOperations() {
-		if _, later := goldenLaterSchemaOperations[name]; later {
-			if h, _ := commandHandlerFor(name); h.minSchema <= commandSchema {
-				t.Errorf("operation %q applies at the command schema: remove it from goldenLaterSchemaOperations and add it to runGoldenWorkload", name)
-			}
-
-			continue
-		}
-
 		if _, rejected := goldenRejectedOperations[name]; rejected {
 			if !logged[name] {
 				t.Errorf("operation %q is not in the golden command log; add it to runGoldenWorkload and regenerate with -update", name)
@@ -810,7 +885,28 @@ func TestGoldenCommandLogReplaysUnderPerturbations(t *testing.T) {
 			cycle := 0
 
 			for start := 0; start < len(entries); {
+				if entries[start].Kind == goldenMigrateKind {
+					applyGoldenMigration(t, database, entries[start])
+
+					got, err := hashReplicatedRows(ctx, database.writer())
+					if err != nil {
+						t.Fatalf("hash: %v", err)
+					}
+
+					if got != want[entries[start].Index] {
+						t.Fatalf("replicated state after migration entry %d differs from %s under %s", entries[start].Index, goldenStatePath, pass.name)
+					}
+
+					start++
+
+					continue
+				}
+
 				size := min(pass.groupSizes[cycle%len(pass.groupSizes)], len(entries)-start)
+				if next := slices.IndexFunc(entries[start:], func(e goldenEntry) bool { return e.Kind == goldenMigrateKind }); next >= 0 {
+					size = min(size, next)
+				}
+
 				cycle++
 
 				if pass.physEvery > 0 {

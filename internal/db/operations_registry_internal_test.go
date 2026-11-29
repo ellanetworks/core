@@ -59,6 +59,7 @@ var pinnedChangesetOps = map[string]int{
 	"SetDefaultPolicy":                  1,
 	"SetDisplayName":                    1,
 	"SetMemberEncryptionKey":            32,
+	"InitializeEncryption":              32,
 	"SetDrainState":                     1,
 	"SetJWTSecret":                      1,
 	"SetRetentionPolicy":                1,

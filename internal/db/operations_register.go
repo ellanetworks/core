@@ -188,7 +188,10 @@ var (
 	opSetDisplayName      = registerChangesetOp("SetDisplayName", (*Database).applySetDisplayName, AffectsTopic(TopicClusterMembers))
 )
 
-var opSetMemberEncryptionKey = registerChangesetOp("SetMemberEncryptionKey", (*Database).applySetMemberEncryptionKey, AffectsTopic(TopicClusterMembers), RequireSchema(encryptionSchema))
+var (
+	opSetMemberEncryptionKey = registerChangesetOp("SetMemberEncryptionKey", (*Database).applySetMemberEncryptionKey, AffectsTopic(TopicClusterMembers), RequireSchema(encryptionSchema))
+	opInitializeEncryption   = registerChangesetOp("InitializeEncryption", (*Database).applyInitializeEncryption, AffectsTopic(TopicEncryption), RequireSchema(encryptionSchema))
+)
 
 var (
 	opRegisterUE          = registerChangesetOpReturning[registerUEPayload, int64]("RegisterUE", (*Database).applyRegisterUE, AffectsTopic(TopicUERegistrations), skipWhenUnchanged((*Database).registerUEUnchanged))

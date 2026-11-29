@@ -14,7 +14,7 @@ import (
 var ErrInsecurePermissions = errors.New("insecure file permissions")
 
 func CheckPrivate(path string) error {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec: G304 -- the path of a private file named in the operator's configuration
 	if err != nil {
 		return err
 	}
