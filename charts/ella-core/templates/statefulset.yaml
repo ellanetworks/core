@@ -143,6 +143,7 @@ spec:
         - name: api-tls
           secret:
             secretName: {{ $root.Values.api.tls.secretName }}
+            defaultMode: 0440
         {{- end }}
         - name: config
           configMap:

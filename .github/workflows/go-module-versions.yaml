@@ -1,0 +1,33 @@
+name: Go Module Versions
+
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+
+jobs:
+  go-module-versions:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+
+      - name: Check internal module requirements match version/VERSION
+        run: |
+          set -e
+          version=$(cat version/VERSION)
+          status=0
+          for modfile in $(find . -name go.mod -not -path './ui/*'); do
+            while read -r path required; do
+              if [ "$required" != "$version" ]; then
+                echo "::error file=$modfile::$path is $required, expected $version"
+                status=1
+              fi
+            done < <(go mod edit -json "$modfile" | jq -r '.Require[]? | select(.Path | startswith("github.com/ellanetworks/core/")) | "\(.Path) \(.Version)"')
+          done
+          exit $status
