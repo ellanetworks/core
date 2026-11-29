@@ -1,3 +1,4 @@
+{{- include "ella-core.validate" . }}
 {{- $root := . }}
 {{- $ha := include "ella-core.ha" . }}
 {{- range $index, $node := .Values.nodes }}
@@ -75,6 +76,10 @@ spec:
           command: ["core"]
           args: ["--config", "/config/config.yaml"]
           terminationMessagePolicy: FallbackToLogsOnError
+          {{- with $root.Values.extraEnv }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             seccompProfile:
@@ -138,6 +143,19 @@ spec:
               mountPath: /config
             - name: data
               mountPath: /core/data
+            {{- if include "ella-core.encryptionSecret" $root }}
+            - name: encryption-key
+              mountPath: /secrets/encryption
+              readOnly: true
+            {{- end }}
+            {{- if $root.Values.encryption.previousSecretName }}
+            - name: encryption-previous-key
+              mountPath: /secrets/encryption-previous
+              readOnly: true
+            {{- end }}
+            {{- with $root.Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
       volumes:
         {{- if $root.Values.api.tls.secretName }}
         - name: api-tls
@@ -148,6 +166,27 @@ spec:
         - name: config
           configMap:
             name: {{ $name }}
+        {{- if include "ella-core.encryptionSecret" $root }}
+        - name: encryption-key
+          secret:
+            secretName: {{ include "ella-core.encryptionSecret" $root }}
+            defaultMode: 0440
+            items:
+              - key: key
+                path: key
+        {{- end }}
+        {{- if $root.Values.encryption.previousSecretName }}
+        - name: encryption-previous-key
+          secret:
+            secretName: {{ $root.Values.encryption.previousSecretName }}
+            defaultMode: 0440
+            items:
+              - key: key
+                path: key
+        {{- end }}
+        {{- with $root.Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
   volumeClaimTemplates:
     - metadata:
         name: data

@@ -104,6 +104,7 @@ jobs:
           mkdir -p .github/cnti/rendered
           {
             printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: ella\n  labels:\n    pod-security.kubernetes.io/enforce: privileged\n---\n'
+            printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: ella-core-encryption\n  namespace: ella\nstringData:\n  key: %s\n---\n' "$(head -c 32 /dev/urandom | base64)"
             helm template ella-core charts/ella-core --namespace ella --skip-tests --set image.tag=main
           } > .github/cnti/rendered/ella-core.yaml
 
@@ -123,6 +124,7 @@ jobs:
           kubectl delete namespace ella --ignore-not-found --wait --timeout=5m
           kubectl create namespace ella
           kubectl label namespace ella pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/warn=privileged
+          kubectl -n ella create secret generic ella-core-encryption --from-literal=key="$(head -c 32 /dev/urandom | base64)"
           helm install ella-core charts/ella-core --namespace ella --set image.tag=main
           kubectl -n ella wait --for=jsonpath='{.status.phase}'=Running pod/ella-core-0 --timeout=10m
           kubectl -n ella port-forward pod/ella-core-0 5002:5002 &
