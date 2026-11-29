@@ -40,7 +40,7 @@ jobs:
             exit 1
           fi
           for arch in amd64 arm64; do
-            name="ella-core-${version}-linux-${arch}"
+            name="ella-core-linux-${arch}"
             for f in "dist/${name}.tar.gz" "dist/${name}.spdx.json"; do
               if [ ! -f "${f}" ]; then
                 echo "::error::missing ${f}"
