@@ -162,8 +162,6 @@ Create a backup with [Backup and Restore](backup_and_restore.md#backup).
             curl -L https://github.com/ellanetworks/core/releases/download/<previous-version>/ella-core-linux-amd64.tar.gz | tar xz --strip-components=1 ella-core-linux-amd64/core
             ```
 
-            For v1.23.0 and earlier, the archive and its directory are named `ella-core-<previous-version>-linux-amd64`.
-
         3. Delete the database and copy the backup as `restore.bundle`:
 
             ```bash
