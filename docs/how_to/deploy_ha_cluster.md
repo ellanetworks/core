@@ -12,7 +12,6 @@ Ella Core can be deployed as a high-availability cluster to provide redundancy a
 
     - Three hosts meeting the standard [system requirements](../reference/system_reqs.md).
     - Ella Core installed on each host via the [Install](install.md) guide with `cluster.bind-address` set in the configuration file.
-    - With an HSM, every host's HSM holds the same key, and every host's configuration file uses it. See [Use an HSM](use_an_hsm.md).
 
 === "Kubernetes"
 
@@ -33,7 +32,7 @@ Ella Core can be deployed as a high-availability cluster to provide redundancy a
     kubectl label namespace ella pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/warn=privileged
     ```
 
-    Create the encryption key, and keep a copy of it, apart from the backups:
+    Create the encryption key:
 
     ```bash
     kubectl -n ella create secret generic ella-core-encryption --from-literal=key="$(openssl rand -base64 32)"

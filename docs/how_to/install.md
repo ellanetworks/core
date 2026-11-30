@@ -183,7 +183,7 @@ Ensure your system meets the [requirements](../reference/system_reqs.md). Then, 
     kubectl label namespace ella pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/warn=privileged
     ```
 
-    Create the encryption key, and keep a copy of it, apart from the backups:
+    Create the encryption key:
 
     ```bash
     kubectl -n ella create secret generic ella-core-encryption --from-literal=key="$(openssl rand -base64 32)"

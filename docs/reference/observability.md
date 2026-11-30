@@ -72,11 +72,9 @@ These metrics are used to monitor the health of the system and the performance o
 | app_database_query_duration_seconds | Database query duration in seconds, labeled by `table` and `operation`. | Histogram |
 | app_raft_write_bytes_total | Replicated write bytes applied through the Raft FSM. Emitted only when clustering is enabled. | Counter |
 | app_radio_events_dropped_total | Radio events not written to the database because the write buffer was full. | Counter |
-| app_encryption_node_locked | 1 when this node cannot unlock its [encryption keys](../explanation/encryption_at_rest.md#locked-nodes). | Gauge |
-| app_encryption_key_available | 1 when this node can use its configured encryption key. Checked every minute. | Gauge |
-| app_encryption_undecryptable_reads_total | Reads of secrets that cannot be decrypted. Authentication fails for the subscriber; other reads leave the value out. | Counter |
-| app_encryption_migration_rows_remaining | Values left to re-encrypt under the active data key, after a [rotation](api/encryption.md) or during the [upgrade migration](../explanation/encryption_at_rest.md#upgrading-an-existing-install). Leader only. | Gauge |
-| app_encryption_verification_failures | Values still in plaintext, or that could not be decrypted, at the last verification of the [upgrade migration](../explanation/encryption_at_rest.md#upgrading-an-existing-install). The migration completes only at 0. Leader only. | Gauge |
+| app_encryption_node_locked | 1 when the node is locked. | Gauge |
+| app_encryption_key_available | 1 when the encryption key is available. | Gauge |
+| app_encryption_undecryptable_reads_total | Secrets that could not be decrypted. | Counter |
 
 !!! note
     When clustering is enabled, Ella Core also exports the full [hashicorp/raft](https://github.com/hashicorp/raft) metrics suite (prefix `raft_`).
@@ -96,18 +94,6 @@ For more information on configuring logging in Ella Core, refer to the [Configur
 !!! Note
     Ella Core does not assist with log rotation; we recommend using a log rotation tool to manage log files.
 
-
-### Encryption audit actions
-
-| Action | Logged when |
-| --- | --- |
-| `initialize_encryption` | The cluster's encryption keys are created: when a cluster forms, or when an [upgraded install](../explanation/encryption_at_rest.md#upgrading-an-existing-install) starts encrypting its secrets. |
-| `send_encryption_key` | The leader sends the key file to a joining node, or to a node without one during the upgrade migration. |
-| `add_cluster_key` | A node adds its new key, while [changing the encryption key](../how_to/change_the_encryption_key.md). |
-| `retire_cluster_key` | Every node runs with the new key, and the leader deletes the previous one. |
-| `rotate_encryption_keys` | The [encryption keys are rotated](api/encryption.md). |
-| `remove_data_keys` | Old data keys are deleted, once no value uses them. |
-| `restore_foreign_backup` | A backup from another cluster is restored. |
 
 ## 3. Traces
 

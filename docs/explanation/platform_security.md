@@ -32,7 +32,7 @@ Every request is authorized against a role-based permission system with three bu
 - **API token secrets** are stored as one-way hashes. The raw token is returned only once at creation time and is never retrievable afterward.
 - **Session tokens** are cryptographically random values. Only a one-way hash is persisted.
 - **JWT signing secret** is a cryptographically random value generated once and stored encrypted in the database. Rotating it invalidates all previously issued tokens and sessions.
-- **Subscriber credentials, operator code, home network private keys, the single sign-on client secret, SEPP keys, the cluster join key and BGP passwords** are encrypted at rest, under a key held in a file or on an HSM. See [Encryption at Rest](encryption_at_rest.md).
+- **Secrets** are encrypted at rest, under a key held in a file or on an HSM. See [Encryption at Rest](encryption_at_rest.md).
 - **TLS private keys** are files on disk. Ella Core refuses to start when other users can read them.
 
 ## Transport Security

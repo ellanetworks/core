@@ -48,6 +48,4 @@ The UI provides a user-friendly interface for automatically generating IMSIs, Ke
 
 ## Storing Subscriber Credentials
 
-Keys, OPc values, the OP and the home network private keys are encrypted at rest: in the database, in the cluster's replication log, and in backups. See [Encryption at Rest](encryption_at_rest.md).
-
-Admin and Network Manager users can read them back through the [Subscribers API](../reference/api/subscribers.md#get-subscriber-credentials), the [Operator API](../reference/api/operator.md) or the UI, to provision SIM cards. Reading them is a permission of its own, and every read is recorded in the audit log.
+Keys, OPc values, the OP and the home network private keys are encrypted at rest. See [Encryption at Rest](encryption_at_rest.md).

@@ -96,7 +96,7 @@ HA clusters recover from total loss through an offline, backup-driven path. An o
 
 Upgrades proceed one node at a time: drain the node, refresh its binary, then resume.
 
-Skip-version upgrades (`vN → vN+2`) and downgrades are not supported. The [encryption migration](encryption_at_rest.md#upgrading-an-existing-install) starts once every node runs the new release.
+Skip-version upgrades (`vN → vN+2`) and downgrades are not supported. The [encryption migration](encryption_at_rest.md) starts once every node runs the new release.
 
 ## Further reading
 

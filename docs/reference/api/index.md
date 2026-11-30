@@ -45,7 +45,7 @@ GET /api/v1/openapi.yaml  # Unauthenticated
 - 500 - Internal server error.
 - 501 - Not implemented.
 - 502 - Bad gateway.
-- 503 - Service unavailable. When the node's [encryption keys](../../explanation/encryption_at_rest.md#locked-nodes) are locked, with `Retry-After: 5`.
+- 503 - Service unavailable.
 - 504 - Gateway timeout.
 
 ## Client
