@@ -152,7 +152,7 @@ CREATE TABLE cluster_join_hmac(id INTEGER PRIMARY KEY CHECK(id = 1),hmacKey BLOB
 CREATE TABLE "cluster_join_tokens"(id TEXT PRIMARY KEY,claimsJSON TEXT NOT NULL,expiresAt INTEGER NOT NULL,consumedAt INTEGER NOT NULL DEFAULT 0,consumedBy TEXT NOT NULL DEFAULT '');
 
 -- table cluster_members
-CREATE TABLE "cluster_members"(nodeID TEXT PRIMARY KEY,apiAddress TEXT NOT NULL,binaryVersion TEXT NOT NULL DEFAULT '',drainState TEXT NOT NULL DEFAULT 'active' CHECK(drainState IN('active','draining','drained')),drainUpdatedAt INTEGER NOT NULL DEFAULT 0,amfPointer INTEGER NOT NULL DEFAULT 0,displayName TEXT NOT NULL DEFAULT '',encryptionKey TEXT NOT NULL DEFAULT '');
+CREATE TABLE "cluster_members"(nodeID TEXT PRIMARY KEY,apiAddress TEXT NOT NULL,binaryVersion TEXT NOT NULL DEFAULT '',drainState TEXT NOT NULL DEFAULT 'active' CHECK(drainState IN('active','draining','drained')),drainUpdatedAt INTEGER NOT NULL DEFAULT 0,amfPointer INTEGER NOT NULL DEFAULT 0,displayName TEXT NOT NULL DEFAULT '',encryptionKey TEXT NOT NULL DEFAULT '',localTerm INTEGER NOT NULL DEFAULT 0 CHECK(localTerm BETWEEN 0 AND 4294967295));
 
 -- table cluster_node_certs
 CREATE TABLE "cluster_node_certs"(nodeID TEXT PRIMARY KEY,fingerprint TEXT NOT NULL UNIQUE,certPEM TEXT NOT NULL,addedAt INTEGER NOT NULL);

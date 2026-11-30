@@ -20,10 +20,19 @@ func RegisterMetrics(m *Manager) {
 		nil,
 	)
 
+	remaining := prometheus.NewDesc(
+		"app_encryption_migration_rows_remaining",
+		"Stored secrets left to re-encrypt under the active data key. Leader only.",
+		nil,
+		nil,
+	)
+
 	prometheus.MustRegister(prometheus.CollectorFunc(func(ch chan<- prometheus.Metric) {
 		ch <- prometheus.MustNewConstMetric(locked, prometheus.GaugeValue, gauge(m.Status().Locked))
 
 		ch <- prometheus.MustNewConstMetric(available, prometheus.GaugeValue, gauge(m.available.Load()))
+
+		ch <- prometheus.MustNewConstMetric(remaining, prometheus.GaugeValue, float64(m.remaining.Load()))
 	}))
 }
 

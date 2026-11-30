@@ -62,6 +62,34 @@ Restoring on the same instance will overwrite all existing data in your Ella Cor
 !!! note
     This operation can also be done using the API. Please see the [restore API documentation](../reference/api/restore.md) for more information.
 
+## Restore a backup encrypted under another key
+
+Use this procedure for a backup taken before the encryption key was changed, or on another deployment.
+
+1. Install the backup's key next to the current key:
+
+    ```shell
+    sudo install -m 0600 backup.key /var/snap/ella-core/common/data/encryption-backup.key
+    ```
+
+2. Add to `/var/snap/ella-core/common/core.yaml`:
+
+    ```yaml
+    encryption:
+      previous-key:
+        file:
+          path: /var/snap/ella-core/common/data/encryption-backup.key
+    ```
+
+3. Restart Ella Core:
+
+    ```shell
+    sudo snap restart ella-core.cored
+    ```
+
+4. Restore the backup, as in [Restore on same instance](#restore-on-same-instance).
+5. Remove `previous-key` from `core.yaml`, restart Ella Core, and delete `encryption-backup.key`.
+
 ## Offline Restore (Disaster Recovery)
 
 This procedure can be used on new instances.

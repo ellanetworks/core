@@ -34,6 +34,7 @@ func TestMain(m *testing.M) {
 }
 
 type fakeStore struct {
+	KeyStore
 	mu               sync.Mutex
 	keys             db.EncryptionKeys
 	members          map[string]string
@@ -50,6 +51,10 @@ func newStore(keys db.EncryptionKeys) *fakeStore {
 }
 
 func (s *fakeStore) RaftID() string { return nodeID }
+
+func (s *fakeStore) ReencryptLocalSecrets(context.Context) (int, int, error) { return 0, 0, nil }
+
+func (s *fakeStore) LocalSecretsTerm(context.Context) (uint32, bool, error) { return 0, false, nil }
 
 func (s *fakeStore) IsLeader() bool {
 	s.mu.Lock()

@@ -6,7 +6,7 @@ description: RESTful API reference for managing database backups.
 
 This path creates a backup of the Ella Core database.
 
-The backup archive holds the secrets encrypted, but not the encryption key. It holds IMSIs, users and settings in the clear. Store and transfer it encrypted.
+The backup archive holds the secrets encrypted, and the wrapped data keys, but not the encryption key. It holds IMSIs, users and settings in the clear. Store and transfer it encrypted.
 
 ## Create a Backup
 

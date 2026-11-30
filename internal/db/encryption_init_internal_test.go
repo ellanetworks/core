@@ -18,6 +18,7 @@ import (
 type fakeClusterKeys struct {
 	mu        sync.Mutex
 	key       *encryption.FileKey
+	previous  *encryption.FileKey
 	db        func() *Database
 	err       error
 	created   int
@@ -93,6 +94,23 @@ func (f *fakeClusterKeys) Unlock(ctx context.Context) error {
 	f.keys.Install(keyring)
 
 	return nil
+}
+
+func (f *fakeClusterKeys) BackupKeyring(_ context.Context, backup EncryptionKeys) (*encryption.Keyring, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	for _, key := range []*encryption.FileKey{f.key, f.previous} {
+		if key == nil {
+			continue
+		}
+
+		if keyring, err := encryption.Unlock(key, backup.Wraps, backup.Keyring, backup.KeyringID); err == nil {
+			return keyring, nil
+		}
+	}
+
+	return nil, ErrUnrestorableBackup
 }
 
 func (f *fakeClusterKeys) counts() (int, int) {

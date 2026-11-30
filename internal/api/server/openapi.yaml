@@ -4283,6 +4283,26 @@ paths:
         "421":
           $ref: "#/components/responses/NotLeader"
 
+  /api/v1/encryption/rotate:
+    post:
+      operationId: rotateEncryptionKeys
+      tags: [Cluster]
+      summary: Rotate the encryption keys
+      description: Creates a new root key and data key. Older values are re-encrypted in the background. Needs a login; API tokens are refused.
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "421":
+          $ref: "#/components/responses/NotLeader"
+        "503":
+          $ref: "#/components/responses/Locked"
+
   /api/v1/cluster/autopilot:
     get:
       operationId: getAutopilotState
@@ -8448,7 +8468,11 @@ components:
         locked:
           type: boolean
           description: True when encryption at rest is initialized and this member has not unlocked the encryption keys.
-      required: [nodeId, raftAddress, apiAddress, binaryVersion, suffrage, isLeader, drainState, locked]
+        localTerm:
+          type: integer
+          format: int64
+          description: Oldest data key term this member's own secrets use. 0 until the member reports it. Data keys of this term and newer are kept.
+      required: [nodeId, raftAddress, apiAddress, binaryVersion, suffrage, isLeader, drainState, locked, localTerm]
 
     ListClusterMembersResponseEnvelope:
       type: object

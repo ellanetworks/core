@@ -336,6 +336,8 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 	mux.HandleFunc("POST /api/v1/cluster/members/{id}/drain", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, DrainClusterMember(dbInstance))).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/cluster/members/{id}/resume", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, ResumeClusterMember(dbInstance))).ServeHTTP)
 
+	mux.HandleFunc("POST /api/v1/encryption/rotate", Authenticate(jwtSecret, dbInstance, Authorize(PermManageEncryption, RequireLogin(LeaderOnly(dbInstance, RotateEncryptionKeys(cfg.Encryption))))).ServeHTTP)
+
 	mux.HandleFunc("GET /api/v1/cluster/autopilot", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, GetAutopilotState(dbInstance))).ServeHTTP)
 
 	mux.HandleFunc("GET /api/v1/cluster/health", Authenticate(jwtSecret, dbInstance, Authorize(PermReadClusterHealth, GetClusterHealth(dbInstance))).ServeHTTP)

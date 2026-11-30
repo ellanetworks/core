@@ -35,6 +35,7 @@ type ClusterKeys interface {
 	KeysCreated(ctx context.Context, sealed encryption.Sealed, keyring *encryption.Keyring)
 	Keys() *encryption.Keys
 	Unlock(ctx context.Context) error
+	BackupKeyring(ctx context.Context, backup EncryptionKeys) (*encryption.Keyring, error)
 }
 
 type initializeEncryptionPayload struct {

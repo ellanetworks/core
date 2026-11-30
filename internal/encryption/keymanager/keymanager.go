@@ -46,6 +46,7 @@ type Store interface {
 	SetClusterMemberEncryptionKey(ctx context.Context, nodeID string, key string) error
 	DiscoveryPending() bool
 	DoLeaderRequest(ctx context.Context, method, path string, body []byte, contentType string) (*ellaraft.LeaderResponse, error)
+	KeyStore
 }
 
 type Status struct {
@@ -66,7 +67,10 @@ type Manager struct {
 	changed chan struct{}
 
 	unlockMu  sync.Mutex
+	changeMu  sync.Mutex
 	installed [sha256.Size]byte
+	tidying   chan struct{}
+	remaining atomic.Int64
 
 	mu         sync.Mutex
 	status     Status
@@ -78,7 +82,7 @@ type Manager struct {
 }
 
 func New(cfg config.Encryption, dir string) *Manager {
-	return &Manager{cfg: cfg, dir: dir, wake: make(chan struct{}, 1), changed: make(chan struct{}, 1)}
+	return &Manager{cfg: cfg, dir: dir, wake: make(chan struct{}, 1), changed: make(chan struct{}, 1), tidying: make(chan struct{}, 1)}
 }
 
 func (m *Manager) Attach(store Store, wakeup <-chan struct{}) {
@@ -162,6 +166,8 @@ func (m *Manager) Run(ctx context.Context) {
 
 		unlockErr := m.Unlock(ctx)
 		recordErr := m.record(ctx)
+
+		m.reencryptLocal(ctx)
 
 		switch {
 		case ctx.Err() != nil:

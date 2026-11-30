@@ -38,6 +38,10 @@ var replayExclusions = map[string]string{
 	"TestRegisterUE_RewritesRestoredRegistration":               "rewrites ue_registrations with direct SQL to simulate a restore",
 	"TestEncryptionKeysReadTheKeyring":                          "writes the encryption tables with direct SQL",
 	"TestGoldenCommandLog":                                      "applies the golden log's migration entries outside ApplyEntries, as the FSM does; the golden replay tests check its determinism",
+	"TestUndecryptableSecretsDoNotBlockRotation":                "corrupts stored secrets with direct SQL",
+	"TestReencryptionPagesPastUndecryptableRows":                "corrupts stored secrets with direct SQL",
+	"TestRotationIsRefusedDuringAKeyChangeOrMigration":          "writes the encryption tables with direct SQL",
+	"TestUndecryptableSecretsDoNotBlockThePrune":                "corrupts stored secrets with direct SQL",
 }
 
 type replayPass struct {

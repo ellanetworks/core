@@ -8,7 +8,7 @@ This section describes the RESTful API for managing cluster membership. These en
 
 ## List Cluster Members
 
-This path returns the list of cluster members. `locked` is `true` when the member cannot unlock its [encryption keys](../../explanation/encryption_at_rest.md#locked-nodes).
+This path returns the list of cluster members. `locked` is `true` when the member cannot unlock its [encryption keys](../../explanation/encryption_at_rest.md#locked-nodes). `localTerm` is the oldest data key term the member's own secrets use, `0` until the member reports it. Data keys of this term and newer are kept.
 
 | Method | Path                       |
 | ------ | -------------------------- |
@@ -33,7 +33,8 @@ None
             "suffrage": "voter",
             "isLeader": true,
             "drainState": "active",
-            "locked": false
+            "locked": false,
+            "localTerm": 2
         },
         {
             "nodeId": "0199c4f1-8b02-7d44-a1e7-5c6d7e8f9a0b",
@@ -45,7 +46,8 @@ None
             "suffrage": "voter",
             "isLeader": false,
             "drainState": "active",
-            "locked": false
+            "locked": false,
+            "localTerm": 2
         }
     ]
 }

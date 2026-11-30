@@ -75,7 +75,7 @@ These metrics are used to monitor the health of the system and the performance o
 | app_encryption_node_locked | 1 when this node cannot unlock its [encryption keys](../explanation/encryption_at_rest.md#locked-nodes). | Gauge |
 | app_encryption_key_available | 1 when this node can use its configured encryption key. Checked every minute. | Gauge |
 | app_encryption_undecryptable_reads_total | Reads of secrets that cannot be decrypted. Authentication fails for the subscriber; other reads leave the value out. | Counter |
-| app_encryption_migration_rows_remaining | Values left to encrypt by the [upgrade migration](../explanation/encryption_at_rest.md#upgrading-an-existing-install). Leader only. | Gauge |
+| app_encryption_migration_rows_remaining | Values left to re-encrypt under the active data key, after a [rotation](api/encryption.md) or during the [upgrade migration](../explanation/encryption_at_rest.md#upgrading-an-existing-install). Leader only. | Gauge |
 | app_encryption_verification_failures | Values the upgrade migration could not decrypt when verifying them. Leader only. | Gauge |
 
 !!! note

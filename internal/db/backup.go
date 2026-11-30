@@ -59,6 +59,12 @@ func (db *Database) Backup(ctx context.Context, dst io.Writer) error {
 		return fmt.Errorf("failed to VACUUM INTO backup file: %w", err)
 	}
 
+	if err := forgetBackupUpgrades(ctx, dbTmp); err != nil {
+		recordSpanError(span, err)
+
+		return fmt.Errorf("failed to prepare backup file: %w", err)
+	}
+
 	dbSum, err := sha256File(dbTmp)
 	if err != nil {
 		recordSpanError(span, err)

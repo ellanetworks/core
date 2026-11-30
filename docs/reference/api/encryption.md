@@ -32,6 +32,7 @@ None
 
 | Code  | Description |
 | ----- | ----------- |
-| `409` | The [encryption key is changing](../../how_to/change_the_encryption_key.md), or the keys changed meanwhile. Retry. |
+| `403` | The request uses an API token, or the user is not an Admin. |
+| `409` | Another rotation is in progress, the [encryption key is changing](../../how_to/change_the_encryption_key.md), the [upgrade migration](../../explanation/encryption_at_rest.md#upgrading-an-existing-install) has not finished, or the keys changed meanwhile. Retry. |
 | `421` | The node is not the leader. |
 | `503` | The node's [encryption keys are locked](../../explanation/encryption_at_rest.md#locked-nodes). |

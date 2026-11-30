@@ -329,6 +329,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 
 	dbInstance.OnLeadership(server.LeadershipAudit(dbInstance.RaftID()))
 	dbInstance.OnLeadership(keyManager.Lead)
+	dbInstance.OnLeadership(keyManager.Maintain)
 
 	wg.Go(func() {
 		keyManager.Run(ctx)

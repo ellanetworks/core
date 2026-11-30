@@ -44,7 +44,9 @@ In a cluster, a node that joins receives the key file from the leader, over the 
 
 Secrets in a backup are encrypted, and the backup never holds the key. Without the key, a backup cannot be restored: keep a copy of it, apart from the backups. IMSIs, users and settings in a backup are not encrypted. See [Backup and Restore](../how_to/backup_and_restore.md).
 
-A restore re-encrypts the backup's secrets under the cluster's current keys. A backup taken before a [key change](#rotating-and-changing-the-key) needs the previous key.
+A restore re-encrypts the backup's secrets under the cluster's current keys, and keeps those keys: restoring a backup never brings back old keys, nor a key that the cluster no longer uses. A backup taken before a [key change](#rotating-and-changing-the-key), or on another cluster, needs its key, configured as the previous key for the restore. A backup from another cluster is recorded in the audit log, as it replaces the cluster's subscribers and settings with those of another deployment. A backup taken before encryption at rest has its secrets encrypted during the restore.
+
+Backups never hold the entries that let the nodes of a cluster adopt a rotated data key without the cluster key.
 
 ## Locked nodes
 
@@ -57,6 +59,8 @@ A locked node fails the `encryption` [readiness check](../reference/api/status.m
 ## Rotating and changing the key
 
 - [Rotating](../reference/api/encryption.md) creates new keys. Older values are re-encrypted with them in the background, then the old keys are deleted.
+
+  Some secrets, such as BGP passwords, are stored on each node and not replicated. Each node re-encrypts its own and reports the oldest key they still use (`localTerm` in the [cluster members API](../reference/api/cluster.md#list-cluster-members)). An old key is deleted only once every member is past it, so a node that was down during a rotation can still read its secrets when it returns. A member that never comes back keeps the old keys alive: [remove it](../reference/api/cluster.md#remove-a-cluster-member) to let them be deleted. Values that cannot be decrypted, such as corrupt rows, do not keep a key alive: they are already unreadable.
 - [Changing the key](../how_to/change_the_encryption_key.md), for example from a key file to an HSM, is done one node at a time, without downtime. It also rotates.
 
 Removing a node from a cluster needs no key action. If a node is compromised, change the key: the node holds a copy of it.

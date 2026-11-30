@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -484,6 +485,56 @@ func runGoldenEncryptionWorkload(g *goldenRun) {
 	g.must("SetMemberEncryptionKey", d.SetClusterMemberEncryptionKey(g.ctx, "2", keys.Fingerprint))
 
 	runGoldenEncryptedSecrets(g)
+	runGoldenKeyRotation(g, keys)
+}
+
+func runGoldenKeyRotation(g *goldenRun, keys *initializeEncryptionPayload) {
+	ctx, d := g.ctx, g.db
+
+	var jwt []byte
+	if err := d.reader().QueryRowContext(ctx, "SELECT secret FROM "+JWTSecretTableName).Scan(&jwt); err != nil {
+		g.t.Fatalf("read the JWT secret: %v", err)
+	}
+
+	change := &KeyChange{
+		KeyringSum: KeyringSum(keys.Keyring), Term: 2, Fingerprint: keys.Fingerprint, KeyType: keys.KeyType,
+		Mechanism: keys.Mechanism, WrappedRoot: bytes.Repeat([]byte{0x12}, 61), Keyring: bytes.Repeat([]byte{0x34}, 114),
+		Upgrade: bytes.Repeat([]byte{0x56}, 61),
+		Secrets: []ResealedSecret{{Table: jwtSecretColumn.Table, Column: jwtSecretColumn.Column, Old: jwt, New: goldenSealed(2, 0x50)}},
+	}
+
+	g.must("ChangeKeys", g.raw("ChangeKeys", change))
+	g.refused("ChangeKeys again", ErrKeysChanged, g.raw("ChangeKeys", change))
+	g.must("ForgetUpgrades", g.raw("ForgetUpgrades", &forgetUpgradesPayload{Before: math.MaxInt64}))
+
+	rows, _, err := staleRows(ctx, d.reader(), secretColumnsWhere(true), 2, ReencryptCursor{}, maxReencryptValues)
+	g.must("staleRows", err)
+
+	batch := &reencryptPayload{}
+
+	for _, r := range rows {
+		r.value.New = goldenSealed(2, r.value.Old[len(r.value.Old)-1])
+		batch.Values = append(batch.Values, r.value)
+	}
+
+	prune := func(abandoned ...ReencryptedValue) error {
+		return g.raw("PruneTerms", &pruneTermsPayload{
+			KeyringSum: KeyringSum(change.Keyring), Fingerprint: keys.Fingerprint, KeyType: keys.KeyType, Mechanism: keys.Mechanism,
+			WrappedRoot: bytes.Repeat([]byte{0x13}, 61), Keyring: bytes.Repeat([]byte{0x35}, 74), Remove: []uint32{1},
+			Abandoned: abandoned,
+		})
+	}
+
+	abandoned := batch.Values[0]
+	abandoned.New = nil
+	batch.Values = batch.Values[1:]
+
+	g.refused("PruneTerms before member 2 reports", ErrKeysChanged, prune())
+	g.must("SetMemberLocalTerm", d.SetClusterMemberLocalTerm(ctx, "2", 2))
+	g.refused("PruneTerms in use", ErrKeysChanged, prune())
+	g.must("Reencrypt", g.raw("Reencrypt", batch))
+	g.refused("PruneTerms with a value left out", ErrKeysChanged, prune())
+	g.must("PruneTerms", prune(abandoned))
 }
 
 func goldenSealed(term uint32, fill byte) []byte {

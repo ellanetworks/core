@@ -28,6 +28,7 @@ const (
 var (
 	ErrStaleDataKey  = errors.New("a secret is encrypted under a data key the cluster no longer uses")
 	ErrUndecryptable = errors.New("the stored secret cannot be decrypted")
+	ErrPrunedDataKey = errors.New("the stored secret is encrypted under a data key the cluster removed")
 )
 
 var undecryptableReads = prometheus.NewCounter(prometheus.CounterOpts{
@@ -296,6 +297,10 @@ func (db *Database) decrypt(stored []byte, loc encryption.Location) ([]byte, err
 	}
 
 	plaintext, err := keys.Decrypt(stored, loc)
+	if errors.Is(err, encryption.ErrUnknownTerm) && prunedTerm(keys, stored) {
+		return nil, fmt.Errorf("%w: %w", ErrPrunedDataKey, err)
+	}
+
 	if errors.Is(err, encryption.ErrUnknownTerm) {
 		return nil, fmt.Errorf("%w: %w", encryption.ErrLocked, err)
 	}
@@ -305,7 +310,18 @@ func (db *Database) decrypt(stored []byte, loc encryption.Location) ([]byte, err
 
 func undecryptable(err error) bool {
 	return errors.Is(err, encryption.ErrAuthentication) || errors.Is(err, encryption.ErrMalformed) ||
-		errors.Is(err, encryption.ErrUnsupportedVersion)
+		errors.Is(err, encryption.ErrUnsupportedVersion) || errors.Is(err, ErrPrunedDataKey)
+}
+
+func prunedTerm(keys *encryption.Keys, stored []byte) bool {
+	term, err := encryption.Term(stored)
+	if err != nil {
+		return false
+	}
+
+	terms, err := keys.Terms()
+
+	return err == nil && len(terms) > 0 && term < terms[0]
 }
 
 func keyringExists(ctx context.Context, q querier) (bool, error) {

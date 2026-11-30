@@ -35,6 +35,7 @@ type ClusterMemberResponse struct {
 	DrainState     string     `json:"drainState"`
 	DrainUpdatedAt string     `json:"drainUpdatedAt,omitempty"`
 	Locked         bool       `json:"locked"`
+	LocalTerm      uint32     `json:"localTerm"`
 }
 
 func toClusterMemberResponse(m db.ClusterMember, srv *ellaraft.Server, leaderNodeID string) ClusterMemberResponse {
@@ -104,6 +105,12 @@ func ListClusterMembers(dbInstance *db.Database, enc EncryptionNode) http.Handle
 			memberKeys[dbInstance.RaftID()] = enc.UnlockedWith()
 		}
 
+		localTerms, err := dbInstance.ClusterMemberLocalTerms(r.Context())
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list cluster members", err, logger.APILog)
+			return
+		}
+
 		_, leaderNodeID := dbInstance.LeaderAddressAndID()
 
 		servers := make(map[string]ellaraft.Server, len(members))
@@ -121,6 +128,7 @@ func ListClusterMembers(dbInstance *db.Database, enc EncryptionNode) http.Handle
 
 			member := toClusterMemberResponse(m, srv, leaderNodeID)
 			member.Locked = encryptionKeys.Initialized() && memberKeys[m.NodeID] == ""
+			member.LocalTerm = localTerms[m.NodeID]
 
 			result = append(result, member)
 		}

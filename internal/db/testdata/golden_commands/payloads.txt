@@ -18,6 +18,20 @@ op AllocateIPv6Lease schema 31
   sessionId int
   nodeId pki.NodeID
   leaseId string
+op ChangeKeys schema 32
+  keyringSum bytes
+  term uint32
+  retire bool
+  fingerprint string
+  keyType string
+  mechanism string
+  wrappedRoot bytes
+  keyring bytes
+  upgrade bytes
+  secrets[].table string
+  secrets[].column string
+  secrets[].old bytes
+  secrets[].new bytes
 op ClearDailyUsage schema 31
 op ClearSMSMemoryFull schema 31
   imsi string
@@ -387,6 +401,8 @@ op EditSubscriberSeqNum schema 31
   Description string
   Msisdn string
   RoamingPartnerID string
+op ForgetUpgrades schema 32
+  before int64
 op IncrementDailyUsage schema 31
   EpochDay int64
   IMSI string
@@ -480,6 +496,19 @@ op MintJoinToken schema 31
   ExpiresAt int64
   ConsumedAt int64
   ConsumedBy string
+op PruneTerms schema 32
+  keyringSum bytes
+  fingerprint string
+  keyType string
+  mechanism string
+  wrappedRoot bytes
+  keyring bytes
+  remove[] uint32
+  abandoned[].table string
+  abandoned[].column string
+  abandoned[].row string
+  abandoned[].old bytes
+  abandoned[].new bytes
 op PurgeUERegistration schema 31
   imsi string
   type string
@@ -525,6 +554,12 @@ op RedeemJoinToken schema 31
   node_id pki.NodeID
   fingerprint string
   cert_pem string
+op Reencrypt schema 32
+  values[].table string
+  values[].column string
+  values[].row string
+  values[].old bytes
+  values[].new bytes
 op RegisterUE schema 31
   imsi string
   type string
@@ -596,6 +631,9 @@ op SetJWTSecret schema 31
 op SetMemberEncryptionKey schema 32
   nodeId pki.NodeID
   encryptionKey string
+op SetMemberLocalTerm schema 32
+  nodeId pki.NodeID
+  localTerm uint32
 op SetProfileIMSServiceProfiles schema 31
   profile_id string
   service_profiles map[string]

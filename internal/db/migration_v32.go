@@ -30,6 +30,7 @@ func migrateV32(ctx context.Context, tx *sql.Tx) error {
 			createdAt INTEGER NOT NULL
 		)`, EncryptionTermsTableName),
 		fmt.Sprintf("ALTER TABLE %s ADD COLUMN encryptionKey TEXT NOT NULL DEFAULT ''", ClusterMembersTableName),
+		fmt.Sprintf("ALTER TABLE %s ADD COLUMN localTerm INTEGER NOT NULL DEFAULT 0 CHECK (localTerm BETWEEN 0 AND 4294967295)", ClusterMembersTableName),
 		fmt.Sprintf("ALTER TABLE %s ADD COLUMN cipherID BLOB CHECK (cipherID IS NULL OR length(cipherID) = 16)", BGPPeersTableName),
 		fmt.Sprintf(`CREATE TABLE %s_new (
 			id             TEXT PRIMARY KEY,

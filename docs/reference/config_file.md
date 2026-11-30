@@ -84,7 +84,7 @@ Start Ella core with the `--config` flag to specify the path to the configuratio
             - `pin-file` (string): The path to a file holding the user PIN, on one line.
             - `key-label` (string): The label of the key.
             - `mechanism` (string): `aes-gcm`, for an AES-256 key with a check value, or `rsa-oaep`, for an RSA key of 3072 bits or more.
-    - `previous-key` (object, optional): The key being replaced, while [changing the encryption key](../how_to/change_the_encryption_key.md). Same fields as `key`. Must differ from `key`.
+    - `previous-key` (object, optional): The key being replaced, while [changing the encryption key](../how_to/change_the_encryption_key.md), or the key of a backup to [restore](../how_to/backup_and_restore.md#restore-a-backup-encrypted-under-another-key). Same fields as `key`. Must differ from `key`.
 
 The key file, the `pin-file`, the `previous-key` file and the TLS keys must be mode `0600` or stricter when owned by the user running Ella Core, `0640` or stricter when owned by root. Ella Core removes the group's permissions on the files it owns, and refuses to start otherwise.
 

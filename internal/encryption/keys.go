@@ -50,6 +50,17 @@ func (h *Keys) ActiveTerm() (uint32, error) {
 	return h.ring.ActiveTerm(), nil
 }
 
+func (h *Keys) Terms() ([]uint32, error) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	if h.ring == nil {
+		return nil, ErrLocked
+	}
+
+	return h.ring.Terms(), nil
+}
+
 func (h *Keys) Encrypt(plaintext []byte, loc Location) ([]byte, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
