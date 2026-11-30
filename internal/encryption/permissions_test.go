@@ -62,6 +62,12 @@ func TestOwnGroupOnly(t *testing.T) {
 	}
 }
 
+func TestRootOwnedFilesAreNeverChanged(t *testing.T) {
+	if ownGroupOnly(0, 0, 0, 0, 0o440) || ownGroupOnly(0, 0, 0, 0, 0o640) {
+		t.Fatal("a root-owned file readable by its group would be changed for a process running as root")
+	}
+}
+
 func TestCheckPrivate(t *testing.T) {
 	dir := t.TempDir()
 

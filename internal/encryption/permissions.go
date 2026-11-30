@@ -57,7 +57,7 @@ func checkFile(f *os.File) error {
 }
 
 func ownGroupOnly(owner, group, euid, egid uint32, perm fs.FileMode) bool {
-	return owner == euid && group == egid && perm&0o070 != 0 && perm&0o007 == 0
+	return owner != 0 && owner == euid && group == egid && perm&0o070 != 0 && perm&0o007 == 0
 }
 
 func checkMode(owner, euid uint32, perm fs.FileMode) error {
