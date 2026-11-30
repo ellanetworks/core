@@ -33,7 +33,6 @@ type UpgradeStore interface {
 }
 
 type migration struct {
-	failures atomic.Int64
 	awaiting atomic.Bool
 }
 
@@ -169,8 +168,6 @@ func (m *Manager) migrate(ctx context.Context) error {
 		return err
 	}
 
-	m.migration.failures.Store(int64(report.Failed + report.Plaintext))
-
 	logger.EllaLog.Info("Verified the stored secrets", zap.Int("decrypted", report.Verified),
 		zap.Int("not_encrypted", report.Plaintext), zap.Int("undecryptable", report.Failed))
 
@@ -205,13 +202,6 @@ func (m *Manager) migrate(ctx context.Context) error {
 }
 
 func (m *Manager) encryptPlaintext(ctx context.Context) error {
-	remaining, err := m.store.StaleValues(ctx)
-	if err != nil {
-		return err
-	}
-
-	m.remaining.Store(int64(remaining))
-
 	for {
 		selected, encrypted, err := m.store.EncryptPlaintext(ctx, reencryptBatch)
 		if err != nil {
@@ -221,8 +211,6 @@ func (m *Manager) encryptPlaintext(ctx context.Context) error {
 		if selected == 0 {
 			break
 		}
-
-		m.remaining.Store(max(0, m.remaining.Load()-int64(encrypted)))
 
 		if encrypted == 0 {
 			break

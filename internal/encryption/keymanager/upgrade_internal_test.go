@@ -137,8 +137,8 @@ func TestAnUpgradedClusterEncryptsItsSecrets(t *testing.T) {
 
 	l.checkUpgraded(t, "001010000000001", "001010000000002")
 
-	if remaining, failures := l.m.remaining.Load(), l.m.migration.failures.Load(); remaining != 0 || failures != 0 {
-		t.Fatalf("remaining %d, failures %d, want 0 and 0", remaining, failures)
+	if stale, err := l.db.StaleValues(ctx); err != nil || stale != 0 {
+		t.Fatalf("values left to encrypt = %d, %v", stale, err)
 	}
 
 	if err := l.m.upgradeStep(ctx); err != nil {
@@ -300,8 +300,8 @@ func TestAFailedVerificationKeepsTheMigration(t *testing.T) {
 		t.Fatalf("encryption state after a failed verification = %v, want migrating", state)
 	}
 
-	if failures := l.m.migration.failures.Load(); failures != 1 {
-		t.Fatalf("verification failures = %d, want 1", failures)
+	if report, err := l.db.VerifySecrets(ctx); err != nil || report.Failed+report.Plaintext != 1 {
+		t.Fatalf("verification = %+v, %v, want 1 failure", report, err)
 	}
 
 	if err := l.db.DeleteSubscriber(ctx, "001010000000002"); err != nil {
@@ -312,8 +312,8 @@ func TestAFailedVerificationKeepsTheMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if failures := l.m.migration.failures.Load(); failures != 0 {
-		t.Fatalf("verification failures after the fix = %d, want 0", failures)
+	if state := l.state(t); state != db.KeyringEnabled {
+		t.Fatalf("encryption state after the fix = %v, want enabled", state)
 	}
 
 	l.checkUpgraded(t, "001010000000001")

@@ -70,7 +70,6 @@ type Manager struct {
 	changeMu  sync.Mutex
 	installed [sha256.Size]byte
 	tidying   chan struct{}
-	remaining atomic.Int64
 	migration migration
 
 	mu         sync.Mutex

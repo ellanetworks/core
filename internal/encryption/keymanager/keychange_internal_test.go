@@ -163,8 +163,8 @@ func TestRotationKeepsEverySecretAndPrunesTheOldTerm(t *testing.T) {
 				t.Fatalf("terms after tidying = %v, want [3]", st.Terms)
 			}
 
-			if l.m.remaining.Load() != 0 {
-				t.Fatalf("%d values left to re-encrypt", l.m.remaining.Load())
+			if stale, err := l.db.StaleValues(ctx); err != nil || stale != 0 {
+				t.Fatalf("values left to re-encrypt = %d, %v", stale, err)
 			}
 
 			if got, err := l.m.Keys().ActiveTerm(); err != nil || got != 3 {

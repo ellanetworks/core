@@ -30,8 +30,6 @@ func (m *Manager) Tidy() {
 }
 
 func (m *Manager) Maintain(ctx context.Context) {
-	defer m.remaining.Store(0)
-
 	ticker := time.NewTicker(tidyInterval)
 	defer ticker.Stop()
 
@@ -78,25 +76,13 @@ func (m *Manager) forgetUpgrades(ctx context.Context) {
 }
 
 func (m *Manager) tidyKeys(ctx context.Context) error {
-	remaining, err := m.store.StaleValues(ctx)
-	if err != nil {
-		return err
-	}
-
-	m.remaining.Store(int64(remaining))
-
-	var (
-		cursor db.ReencryptCursor
-		bad    int
-	)
+	var cursor db.ReencryptCursor
 
 	for {
 		next, n, undecryptable, err := m.store.ReencryptStale(ctx, cursor, reencryptBatch)
 		if err != nil {
 			return err
 		}
-
-		bad += undecryptable
 
 		if undecryptable > 0 {
 			logger.EllaLog.Error("Stored secrets cannot be decrypted, and stay under an older data key",
@@ -107,8 +93,6 @@ func (m *Manager) tidyKeys(ctx context.Context) error {
 			break
 		}
 
-		m.remaining.Store(max(0, m.remaining.Load()-int64(n-undecryptable)))
-
 		cursor = next
 
 		select {
@@ -117,12 +101,6 @@ func (m *Manager) tidyKeys(ctx context.Context) error {
 		case <-time.After(reencryptPause):
 		}
 	}
-
-	if remaining, err = m.store.StaleValues(ctx); err != nil {
-		return err
-	}
-
-	m.remaining.Store(int64(max(0, remaining-bad)))
 
 	return m.pruneTerms(ctx)
 }

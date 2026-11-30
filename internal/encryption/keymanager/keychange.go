@@ -37,7 +37,6 @@ type KeyStore interface {
 	AddRootWrap(ctx context.Context, st db.EncryptionKeys, w encryption.RootWrap) error
 	ForgetUpgrades(ctx context.Context, before time.Time) error
 	ReencryptStale(ctx context.Context, after db.ReencryptCursor, limit int) (db.ReencryptCursor, int, int, error)
-	StaleValues(ctx context.Context) (int, error)
 	UnusedTerms(ctx context.Context, st db.EncryptionKeys) ([]uint32, error)
 	PruneTerms(ctx context.Context, st db.EncryptionKeys, sealed encryption.Sealed, remove []uint32) error
 	ReencryptLocalSecrets(ctx context.Context) (int, int, error)
@@ -208,11 +207,20 @@ func (m *Manager) changeKey(ctx context.Context, lead bool) (bool, error) {
 
 	switch {
 	case c.add != nil:
+		if id := m.store.RaftID(); id != "" {
+			err := m.store.SetClusterMemberEncryptionKey(ctx, id, c.target)
+			if err != nil && !errors.Is(err, db.ErrNotFound) {
+				return false, fmt.Errorf("record the cluster key %s of this member: %w", c.target, err)
+			}
+		}
+
 		if err := m.store.AddRootWrap(ctx, c.st, *c.add); err != nil {
 			return false, fmt.Errorf("add the cluster key %s: %w", c.target, err)
 		}
 
 		m.audit(ctx, AddClusterKeyAction, "Cluster key "+c.target+" added")
+
+		_ = m.Unlock(ctx)
 
 		return true, nil
 	case c.retire != nil:

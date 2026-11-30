@@ -404,3 +404,56 @@ func TestRunAndMaintainChangeTheKey(t *testing.T) {
 
 	l.checkSubscriber(t, "001010000000001")
 }
+
+func TestALeaderOnThePreviousKeyDoesNotUndoAFollowersKey(t *testing.T) {
+	from, to := fileKey(t, "follower-first-from"), fileKey(t, "follower-first-to")
+	oldFP, newFP := fingerprint(t, from), fingerprint(t, to)
+	l, followers := newKeyChangeCluster(t, from, "2")
+	f := followers["2"]
+	ctx := t.Context()
+
+	restart(f, changing(from, to))
+
+	if err := f.Unlock(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := f.changeKey(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+
+	step(t, l.m, true)
+
+	if got := wrapFingerprints(t, l); !slices.Equal(got, sortedFingerprints(oldFP, newFP)) {
+		t.Fatalf("wraps after the leader ran on the previous key = %v, want %s and %s", got, oldFP, newFP)
+	}
+
+	if err := f.record(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	step(t, l.m, true)
+
+	if got := wrapFingerprints(t, l); !slices.Equal(got, sortedFingerprints(oldFP, newFP)) {
+		t.Fatalf("wraps after member 2 recorded its key = %v, want %s and %s", got, oldFP, newFP)
+	}
+
+	if s := f.Status(); s.Fingerprint != newFP || !f.isConfigured() {
+		t.Fatalf("member 2 after adding its key = %+v, want %s", s, newFP)
+	}
+
+	restart(l.m, changing(from, to))
+	unlockAndRecord(t, l.m)
+	step(t, l.m, true)
+
+	if got := wrapFingerprints(t, l); !slices.Equal(got, []string{newFP}) {
+		t.Fatalf("wraps after every member switched = %v, want only %s", got, newFP)
+	}
+}
+
+func sortedFingerprints(fps ...string) []string {
+	out := slices.Clone(fps)
+	slices.Sort(out)
+
+	return out
+}
