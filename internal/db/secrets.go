@@ -36,6 +36,20 @@ var undecryptableReads = prometheus.NewCounter(prometheus.CounterOpts{
 	Help: "Reads of a stored secret that could not be decrypted.",
 })
 
+type plaintextRefusedError struct {
+	err error
+}
+
+func (e *plaintextRefusedError) Error() string { return e.err.Error() }
+
+func (e *plaintextRefusedError) Unwrap() error { return e.err }
+
+func (e *plaintextRefusedError) Is(target error) bool { return target == ErrStaleDataKey }
+
+func plaintextRefused(err error) error {
+	return &plaintextRefusedError{err: err}
+}
+
 type secretColumn struct {
 	Table  string
 	Column string
@@ -228,6 +242,8 @@ func (db *Database) withSealer(ctx context.Context, write func(s sealer) error) 
 			return err
 		}
 
+		db.encryption.invalidate()
+
 		if reloadErr := db.clusterKeys.Unlock(ctx); reloadErr != nil {
 			return err
 		}
@@ -256,7 +272,7 @@ func (db *Database) openSecret(ctx context.Context, stored []byte, loc encryptio
 		return stored, true, nil
 	}
 
-	if _, err := encryption.Term(stored); errors.Is(err, encryption.ErrNotEncrypted) {
+	if _, err := encryption.Term(stored); errors.Is(err, encryption.ErrNotEncrypted) || db.migratingPlaintext(ctx, err) {
 		return stored, true, nil
 	}
 
@@ -345,7 +361,7 @@ func keyringExists(ctx context.Context, q querier) (bool, error) {
 func requireSealed(ctx context.Context, q querier, value []byte, c secretColumn) error {
 	term, err := encryption.Term(value)
 	if err != nil {
-		return invalidCommand(fmt.Errorf("the %s is not encrypted: %w", c, err))
+		return plaintextRefused(fmt.Errorf("the %s is not encrypted: %w", c, err))
 	}
 
 	var live int
@@ -385,7 +401,7 @@ func storedText(ctx context.Context, q querier, plaintext string, sealed []byte,
 	case !on:
 		return plaintext, nil
 	case plaintext != "":
-		return nil, invalidCommand(fmt.Errorf("the %s is not encrypted", c))
+		return nil, plaintextRefused(fmt.Errorf("the %s is not encrypted", c))
 	case len(sealed) == 0:
 		return "", nil
 	}

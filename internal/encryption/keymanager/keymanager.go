@@ -71,6 +71,7 @@ type Manager struct {
 	installed [sha256.Size]byte
 	tidying   chan struct{}
 	remaining atomic.Int64
+	migration migration
 
 	mu         sync.Mutex
 	status     Status
@@ -165,13 +166,19 @@ func (m *Manager) Run(ctx context.Context) {
 		var retry <-chan time.Time
 
 		unlockErr := m.Unlock(ctx)
+
+		var changeErr error
+		if unlockErr == nil {
+			changeErr = m.advanceKeyChange(ctx)
+		}
+
 		recordErr := m.record(ctx)
 
 		m.reencryptLocal(ctx)
 
 		switch {
 		case ctx.Err() != nil:
-		case recordErr == nil && (unlockErr == nil || m.rejectedErr() != nil):
+		case recordErr == nil && changeErr == nil && (unlockErr == nil || m.rejectedErr() != nil):
 			backoff = 0
 		default:
 			if recordErr != nil {
@@ -453,8 +460,9 @@ func (m *Manager) matchingKey(st db.EncryptionKeys) (encryption.ClusterKey, int,
 		return nil, 0, fmt.Errorf("%w at %s", errNoKeyFile, describe(m.cfg.Key))
 	}
 
-	return nil, 0, fmt.Errorf("%w: the key %v matches none of the cluster's keys %v", encryption.ErrNoMatchingWrap,
-		loaded, fingerprints(st))
+	return nil, 0, fmt.Errorf("%w: the key %v matches none of the cluster's keys %v: configure this node with the "+
+		"cluster's key, or, for a file key that protects no other data, delete the file so that this node fetches the "+
+		"cluster's from the leader", encryption.ErrNoMatchingWrap, loaded, fingerprints(st))
 }
 
 func load(k config.EncryptionKey) (encryption.ClusterKey, error) {

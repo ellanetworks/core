@@ -55,6 +55,12 @@ func (m *Manager) Maintain(ctx context.Context) {
 			continue
 		}
 
+		m.retireKey(ctx)
+
+		if err := m.migrate(ctx); err != nil && ctx.Err() == nil {
+			logger.EllaLog.Warn("Failed to encrypt the secrets stored before the upgrade", zap.Error(err))
+		}
+
 		if err := m.tidyKeys(ctx); err != nil && ctx.Err() == nil {
 			logger.EllaLog.Warn("Failed to move stored secrets to the active data key", zap.Error(err))
 		}

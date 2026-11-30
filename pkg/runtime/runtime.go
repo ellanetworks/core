@@ -330,9 +330,17 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	dbInstance.OnLeadership(server.LeadershipAudit(dbInstance.RaftID()))
 	dbInstance.OnLeadership(keyManager.Lead)
 	dbInstance.OnLeadership(keyManager.Maintain)
+	dbInstance.OnLeadership(keyManager.Upgrade)
 
 	wg.Go(func() {
 		keyManager.Run(ctx)
+	})
+
+	purgeWakeup, stopPurgeWakeup := dbInstance.Changefeed().Wakeup(db.TopicEncryption, db.TopicEncryptionKeys)
+	defer stopPurgeWakeup()
+
+	wg.Go(func() {
+		keyManager.Purge(ctx, purgeWakeup)
 	})
 
 	wg.Go(func() {

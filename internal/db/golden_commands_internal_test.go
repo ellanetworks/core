@@ -34,6 +34,8 @@ var goldenRejectedOperations = map[string]string{
 	"CreateSMSCPeer": "SMSC peers became SMSC nodes in schema 26; a forwarded legacy write is rejected with ErrRetiredOperation",
 	"UpdateSMSCPeer": "SMSC peers became SMSC nodes in schema 26; a forwarded legacy write is rejected with ErrRetiredOperation",
 	"DeleteSMSCPeer": "SMSC peers became SMSC nodes in schema 26; a forwarded legacy write is rejected with ErrRetiredOperation",
+	"UpgradeEncryption": "a database initializes its encryption once, and the golden database does it with InitializeEncryption; " +
+		"the upgrade of the plaintext secrets it holds then runs with EncryptPlaintext and CompleteEncryptionMigration",
 }
 
 const goldenMigrateKind = "migrate"
@@ -485,7 +487,48 @@ func runGoldenEncryptionWorkload(g *goldenRun) {
 	g.must("SetMemberEncryptionKey", d.SetClusterMemberEncryptionKey(g.ctx, "2", keys.Fingerprint))
 
 	runGoldenEncryptedSecrets(g)
+	runGoldenEncryptionUpgrade(g, keys)
 	runGoldenKeyRotation(g, keys)
+	runGoldenKeyChange(g)
+}
+
+func runGoldenEncryptionUpgrade(g *goldenRun, keys *initializeEncryptionPayload) {
+	ctx, d := g.ctx, g.db
+
+	g.refused("UpgradeEncryption of an encrypted database", ErrEncryptionInitialized, g.raw("UpgradeEncryption", keys))
+
+	withSecrets := *keys
+	withSecrets.JWTSecret = goldenSealed(1, 0x60)
+	g.refused("UpgradeEncryption with cluster secrets", ErrInvalidCommand, g.raw("UpgradeEncryption", &withSecrets))
+
+	complete := &completeMigrationPayload{KeyringID: keys.KeyringID}
+	g.refused("CompleteEncryptionMigration with plaintext secrets", ErrEncryptionMigrating, g.raw("CompleteEncryptionMigration", complete))
+
+	rows, err := plaintextRows(ctx, d.reader(), secretColumnsWhere(true), maxReencryptValues)
+	g.must("plaintextRows", err)
+
+	if len(rows) == 0 {
+		g.t.Fatal("the golden database holds no plaintext secrets to encrypt")
+	}
+
+	batch := &reencryptPayload{}
+
+	for i, r := range rows {
+		r.value.New = goldenSealed(1, byte(0x61+i))
+		batch.Values = append(batch.Values, r.value)
+	}
+
+	g.refused("EncryptPlaintext of an encrypted value", ErrInvalidCommand, g.raw("EncryptPlaintext", &reencryptPayload{Values: []ReencryptedValue{{
+		Table: jwtSecretColumn.Table, Column: jwtSecretColumn.Column, Old: goldenSealed(1, 0x5e), New: goldenSealed(1, 0x5f),
+	}}}))
+	g.refused("EncryptPlaintext under an unknown term", ErrStaleDataKey, g.raw("EncryptPlaintext", &reencryptPayload{Values: []ReencryptedValue{{
+		Table: batch.Values[0].Table, Column: batch.Values[0].Column, Row: batch.Values[0].Row, Old: batch.Values[0].Old, New: goldenSealed(9, 0x5f),
+	}}}))
+	g.must("EncryptPlaintext", g.raw("EncryptPlaintext", batch))
+	g.refused("CompleteEncryptionMigration before member 2 encrypts its own secrets", ErrEncryptionMigrating, g.raw("CompleteEncryptionMigration", complete))
+	g.must("SetMemberLocalTerm", d.SetClusterMemberLocalTerm(ctx, "2", 1))
+	g.refused("CompleteEncryptionMigration of another keyring", ErrKeysChanged, g.raw("CompleteEncryptionMigration", &completeMigrationPayload{KeyringID: bytes.Repeat([]byte{0x23}, 16)}))
+	g.must("CompleteEncryptionMigration", g.raw("CompleteEncryptionMigration", complete))
 }
 
 func runGoldenKeyRotation(g *goldenRun, keys *initializeEncryptionPayload) {
@@ -537,6 +580,50 @@ func runGoldenKeyRotation(g *goldenRun, keys *initializeEncryptionPayload) {
 	g.must("PruneTerms", prune(abandoned))
 }
 
+func runGoldenKeyChange(g *goldenRun) {
+	ctx, d := g.ctx, g.db
+
+	keyring := bytes.Repeat([]byte{0x35}, 74)
+
+	var jwt []byte
+	if err := d.reader().QueryRowContext(ctx, "SELECT secret FROM "+JWTSecretTableName).Scan(&jwt); err != nil {
+		g.t.Fatalf("read the JWT secret: %v", err)
+	}
+
+	add := &addRootWrapPayload{
+		ActiveTerm: 2, KeyringSum: KeyringSum(keyring), Fingerprint: "ella-core/0011223344556677", KeyType: "pkcs11",
+		Mechanism: "rsa-oaep", WrappedRoot: bytes.Repeat([]byte{0x14}, 384),
+	}
+
+	g.refused("AddRootWrap from a stale keyring", ErrKeysChanged, g.raw("AddRootWrap", &addRootWrapPayload{
+		ActiveTerm: 1, KeyringSum: add.KeyringSum, Fingerprint: add.Fingerprint, KeyType: add.KeyType, Mechanism: add.Mechanism,
+		WrappedRoot: add.WrappedRoot,
+	}))
+	g.must("AddRootWrap", g.raw("AddRootWrap", add))
+	g.refused("AddRootWrap of a third key", ErrKeyChange, g.raw("AddRootWrap", &addRootWrapPayload{
+		ActiveTerm: 2, KeyringSum: add.KeyringSum, Fingerprint: "ffeeddccbbaa99887766554433221100", KeyType: "file",
+		Mechanism: "aes-gcm", WrappedRoot: bytes.Repeat([]byte{0x15}, 61),
+	}))
+
+	retire := &KeyChange{
+		KeyringSum: KeyringSum(keyring), Term: 3, Retire: true, Fingerprint: add.Fingerprint, KeyType: add.KeyType,
+		Mechanism: add.Mechanism, WrappedRoot: bytes.Repeat([]byte{0x16}, 384), Keyring: bytes.Repeat([]byte{0x36}, 114),
+		Secrets: []ResealedSecret{{Table: jwtSecretColumn.Table, Column: jwtSecretColumn.Column, Old: jwt, New: goldenSealed(3, 0x51)}},
+	}
+
+	rotation := *retire
+	rotation.Retire = false
+	rotation.Upgrade = bytes.Repeat([]byte{0x57}, 61)
+
+	g.refused("ChangeKeys rotating during a key change", ErrKeyChange, g.raw("ChangeKeys", &rotation))
+	g.must("ChangeKeys retiring the previous key", g.raw("ChangeKeys", retire))
+	g.refused("ChangeKeys retiring again", ErrKeysChanged, g.raw("ChangeKeys", retire))
+	g.must("AddRootWrap of the key in use", g.raw("AddRootWrap", &addRootWrapPayload{
+		ActiveTerm: 3, KeyringSum: KeyringSum(retire.Keyring), Fingerprint: add.Fingerprint, KeyType: add.KeyType,
+		Mechanism: add.Mechanism, WrappedRoot: retire.WrappedRoot,
+	}))
+}
+
 func goldenSealed(term uint32, fill byte) []byte {
 	return append([]byte{0xE1, 0x01, byte(term >> 24), byte(term >> 16), byte(term >> 8), byte(term)}, bytes.Repeat([]byte{fill}, encryption.Overhead)...)
 }
@@ -563,21 +650,21 @@ func runGoldenEncryptedSecrets(g *goldenRun) {
 
 	plain := subscriber
 	plain.ID, plain.Imsi, plain.PermanentKey, plain.Opc = "01890000-0000-7000-8000-00000000e002", "001010000000902", "465b5ce8b199b49faa5f0a2ee238a6bc", "cd63cb71954a9f4e48a5994e37a02baf"
-	g.refused("CreateSubscriber plaintext", ErrInvalidCommand, g.raw("CreateSubscriber", &plain))
+	g.refused("CreateSubscriber plaintext", ErrStaleDataKey, g.raw("CreateSubscriber", &plain))
 
 	stale := subscriber
 	stale.ID, stale.Imsi = "01890000-0000-7000-8000-00000000e003", "001010000000903"
 	g.refused("CreateSubscriberEncrypted stale", ErrStaleDataKey, g.raw("CreateSubscriberEncrypted", &createSubscriberPayload{Subscriber: stale, SealedPermanentKey: goldenSealed(9, 0x41), SealedOpc: goldenSealed(1, 0x42)}))
 
 	g.must("UpdateOperatorCodeEncrypted", g.raw("UpdateOperatorCodeEncrypted", &operatorPayload{SealedOperatorCode: goldenSealed(1, 0x43)}))
-	g.refused("UpdateOperatorCode plaintext", ErrInvalidCommand, g.raw("UpdateOperatorCode", &Operator{OperatorCode: "0123456789abcdef0123456789abcdef"}))
+	g.refused("UpdateOperatorCode plaintext", ErrStaleDataKey, g.raw("UpdateOperatorCode", &Operator{OperatorCode: "0123456789abcdef0123456789abcdef"}))
 	g.must("InitializeOperatorEncrypted", g.raw("InitializeOperatorEncrypted", &operatorPayload{Operator: Operator{Mcc: "001", Mnc: "01", SupportedTACs: "[]", Ciphering: "[]", Integrity: "[]"}, SealedOperatorCode: goldenSealed(1, 0x44)}))
 
 	g.must("CreateHomeNetworkKeyEncrypted", g.raw("CreateHomeNetworkKeyEncrypted", &homeNetworkKeyPayload{HomeNetworkKey: HomeNetworkKey{ID: "01890000-0000-7000-8000-00000000e004", KeyIdentifier: 7, Scheme: "B"}, SealedPrivateKey: goldenSealed(1, 0x45)}))
-	g.refused("CreateHomeNetworkKey plaintext", ErrInvalidCommand, g.raw("CreateHomeNetworkKey", &HomeNetworkKey{ID: "01890000-0000-7000-8000-00000000e005", KeyIdentifier: 8, Scheme: "A", PrivateKey: strings.Repeat("cd", 32)}))
+	g.refused("CreateHomeNetworkKey plaintext", ErrStaleDataKey, g.raw("CreateHomeNetworkKey", &HomeNetworkKey{ID: "01890000-0000-7000-8000-00000000e005", KeyIdentifier: 8, Scheme: "A", PrivateKey: strings.Repeat("cd", 32)}))
 
 	g.must("SetJWTSecret encrypted", g.raw("SetJWTSecret", &bytesPayload{Value: goldenSealed(1, 0x46)}))
-	g.refused("SetJWTSecret plaintext", ErrInvalidCommand, g.raw("SetJWTSecret", &bytesPayload{Value: bytes.Repeat([]byte{9}, 32)}))
+	g.refused("SetJWTSecret plaintext", ErrStaleDataKey, g.raw("SetJWTSecret", &bytesPayload{Value: bytes.Repeat([]byte{9}, 32)}))
 	g.refused("SetJWTSecret stale", ErrStaleDataKey, g.raw("SetJWTSecret", &bytesPayload{Value: goldenSealed(7, 0x46)}))
 	g.must("RotateJWTSecret encrypted", g.raw("RotateJWTSecret", &bytesPayload{Value: goldenSealed(1, 0x47)}))
 	g.must("InitClusterJoinHMACKey encrypted", g.raw("InitClusterJoinHMACKey", &ClusterJoinHMAC{HMACKey: goldenSealed(1, 0x48)}))
@@ -586,7 +673,7 @@ func runGoldenEncryptedSecrets(g *goldenRun) {
 	g.must("UpdateOIDCEncrypted", g.raw("UpdateOIDCEncrypted", &oidcPayload{OIDC: oidc, SealedClientSecret: goldenSealed(1, 0x49)}))
 
 	oidc.ClientSecret = "secret"
-	g.refused("UpdateOIDC plaintext", ErrInvalidCommand, g.raw("UpdateOIDC", &oidc))
+	g.refused("UpdateOIDC plaintext", ErrStaleDataKey, g.raw("UpdateOIDC", &oidc))
 
 	identity, err := d.issueSEPPIdentity(ctx, 1)
 	g.must("issueSEPPIdentity", err)

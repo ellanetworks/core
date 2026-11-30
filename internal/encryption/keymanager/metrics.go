@@ -22,7 +22,14 @@ func RegisterMetrics(m *Manager) {
 
 	remaining := prometheus.NewDesc(
 		"app_encryption_migration_rows_remaining",
-		"Stored secrets left to re-encrypt under the active data key. Leader only.",
+		"Stored secrets left to re-encrypt under the active data key, or to encrypt during the upgrade to encryption at rest. Leader only.",
+		nil,
+		nil,
+	)
+
+	failures := prometheus.NewDesc(
+		"app_encryption_verification_failures",
+		"Stored secrets that were not encrypted or did not decrypt at the last verification of the upgrade to encryption at rest. Leader only.",
 		nil,
 		nil,
 	)
@@ -33,6 +40,8 @@ func RegisterMetrics(m *Manager) {
 		ch <- prometheus.MustNewConstMetric(available, prometheus.GaugeValue, gauge(m.available.Load()))
 
 		ch <- prometheus.MustNewConstMetric(remaining, prometheus.GaugeValue, float64(m.remaining.Load()))
+
+		ch <- prometheus.MustNewConstMetric(failures, prometheus.GaugeValue, float64(m.migration.failures.Load()))
 	}))
 }
 

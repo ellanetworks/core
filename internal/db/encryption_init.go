@@ -197,16 +197,8 @@ func (db *Database) applyInitializeEncryption(ctx context.Context, p *initialize
 		return nil, ErrEncryptionInitialized
 	}
 
-	if _, err := q.ExecContext(ctx, insertEncryptionRootWrapSQL, p.Fingerprint, p.KeyType, p.Mechanism, p.WrappedRoot); err != nil {
-		return nil, fmt.Errorf("insert the root key wrap: %w", err)
-	}
-
-	if _, err := q.ExecContext(ctx, insertEncryptionKeyringSQL, p.KeyringID, firstTerm, p.Keyring, keyringStateEnabled); err != nil {
-		return nil, fmt.Errorf("insert the keyring: %w", err)
-	}
-
-	if _, err := q.ExecContext(ctx, insertEncryptionTermSQL, firstTerm, applyTime(ctx).Unix()); err != nil {
-		return nil, fmt.Errorf("insert the first data key term: %w", err)
+	if err := insertEncryptionKeys(ctx, q, p, keyringStateEnabled); err != nil {
+		return nil, err
 	}
 
 	for _, secret := range []struct {

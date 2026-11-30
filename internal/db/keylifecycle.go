@@ -706,9 +706,13 @@ func (db *Database) ReencryptLocalSecrets(ctx context.Context) (moved, undecrypt
 
 	defer db.restoreMu.Unlock()
 
+	if moved, err = db.encryptLocalPlaintext(ctx, keys); err != nil {
+		return moved, 0, err
+	}
+
 	rows, _, err := staleRows(ctx, db.writer(), secretColumnsWhere(false), active, ReencryptCursor{}, math.MaxInt32)
 	if err != nil {
-		return 0, 0, err
+		return moved, 0, err
 	}
 
 	for _, r := range rows {
@@ -781,7 +785,12 @@ func (db *Database) StaleValues(ctx context.Context) (int, error) {
 		total += n
 	}
 
-	return total, nil
+	plaintext, err := plaintextValues(ctx, db.reader(), secretColumnsWhere(true))
+	if err != nil {
+		return 0, err
+	}
+
+	return total + plaintext, nil
 }
 
 func termUsage(ctx context.Context, q querier, term uint32) (int, error) {
@@ -898,6 +907,10 @@ func (db *Database) LocalSecretsTerm(ctx context.Context) (uint32, bool, error) 
 	active, err := keys.ActiveTerm()
 	if err != nil {
 		return 0, false, nil
+	}
+
+	if plaintext, err := db.localPlaintextRemains(ctx); err != nil || plaintext {
+		return 0, err == nil, err
 	}
 
 	rows, _, err := staleRows(ctx, db.reader(), secretColumnsWhere(false), active, ReencryptCursor{}, math.MaxInt32)

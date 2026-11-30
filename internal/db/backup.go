@@ -24,7 +24,8 @@ import (
 
 // BackupManifestVersion is the on-disk version of the backup tar.gz
 // format. Archives carry manifest.json and ella.db; all replicated
-// state (including CA signing keys) is inside ella.db.
+// state (including the encrypted secrets and the encryption keyring) is
+// inside ella.db.
 const BackupManifestVersion = 1
 
 // BackupManifest is the JSON document embedded as manifest.json inside every
@@ -110,9 +111,9 @@ func (db *Database) Backup(ctx context.Context, dst io.Writer) error {
 		return fmt.Errorf("failed to write %s: %w", DBFilename, err)
 	}
 
-	// The archive carries all cluster secrets inside ella.db (CA
-	// signing keys, HMAC key, operator secrets).
-	fmt.Fprintln(os.Stderr, "warning: backup archive contains cluster signing keys; store and transfer encrypted")
+	// The archive carries the cluster secrets inside ella.db, encrypted
+	// under the cluster's data keys, but never the cluster key.
+	fmt.Fprintln(os.Stderr, "warning: backup archive contains the cluster secrets, encrypted under the cluster key; store and transfer it securely, apart from the cluster key")
 
 	if err := tarWriter.Close(); err != nil {
 		recordSpanError(span, err)

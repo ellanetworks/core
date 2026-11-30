@@ -42,6 +42,7 @@ var replayExclusions = map[string]string{
 	"TestReencryptionPagesPastUndecryptableRows":                "corrupts stored secrets with direct SQL",
 	"TestRotationIsRefusedDuringAKeyChangeOrMigration":          "writes the encryption tables with direct SQL",
 	"TestUndecryptableSecretsDoNotBlockThePrune":                "corrupts stored secrets with direct SQL",
+	"TestASchema31DatabaseUpgradesToEncryption":                 "applies migration 32 outside ApplyEntries, as the FSM does",
 }
 
 type replayPass struct {

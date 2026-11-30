@@ -247,6 +247,10 @@ func ExtractForRestore(bundlePath, dbPath string) error {
 		return err
 	}
 
+	if err := forgetBundleMemberKeys(ctx, partialPath); err != nil {
+		return err
+	}
+
 	for _, suffix := range []string{"-wal", "-shm"} {
 		_ = os.Remove(partialPath + suffix)
 	}

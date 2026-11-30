@@ -533,8 +533,8 @@ func TestAppliesRefusePlaintextSecretsOnceEncrypted(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, err := database.proposeCommand(ctx, op, body); !errors.Is(err, ErrInvalidCommand) {
-			t.Errorf("%s with a plaintext secret: %v, want %v", op, err, ErrInvalidCommand)
+		if _, err := database.proposeCommand(ctx, op, body); !errors.Is(err, ErrStaleDataKey) || errors.Is(err, ErrInvalidCommand) {
+			t.Errorf("%s with a plaintext secret: %v, want %v", op, err, ErrStaleDataKey)
 		}
 	}
 }

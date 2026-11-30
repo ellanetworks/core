@@ -113,6 +113,7 @@ func (db *Database) Reopen(ctx context.Context) error {
 
 	db.connector.retireConnections()
 	db.readConnector.retireConnections()
+	db.forgetPurge()
 
 	if err := db.refreshAppliedSchema(ctx); err != nil {
 		return fmt.Errorf("refresh applied-schema cache after reopen: %w", err)

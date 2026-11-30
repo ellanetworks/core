@@ -1,3 +1,10 @@
+op AddRootWrap schema 32
+  activeTerm uint32
+  keyringSum bytes
+  fingerprint string
+  keyType string
+  mechanism string
+  wrappedRoot bytes
 op AdvanceSubscriberSQN schema 31
   imsi string
   resyncAuts string
@@ -61,6 +68,8 @@ op CompareAndSwapIMSRegistrationSets schema 31
   next.sets{}.defaultIdentity string
   next.sets{}.profileDigest string
   next.sets{}.emergency bool
+op CompleteEncryptionMigration schema 32
+  keyringID bytes
 op ConsumeJoinToken schema 31
   ID string
   ClaimsJSON string
@@ -401,6 +410,12 @@ op EditSubscriberSeqNum schema 31
   Description string
   Msisdn string
   RoamingPartnerID string
+op EncryptPlaintext schema 32
+  values[].table string
+  values[].column string
+  values[].row string
+  values[].old bytes
+  values[].new bytes
 op ForgetUpgrades schema 32
   before int64
 op IncrementDailyUsage schema 31
@@ -1007,6 +1022,15 @@ op UpdateUserPassword schema 31
   RoleID int
   HashedPassword string
   HasIdentity bool
+op UpgradeEncryption schema 32
+  fingerprint string
+  keyType string
+  mechanism string
+  wrappedRoot bytes
+  keyringID bytes
+  keyring bytes
+  jwtSecret bytes
+  joinHMACKey bytes
 op UpsertClusterMember schema 31
   NodeID string
   AMFPointer int

@@ -90,6 +90,7 @@ type Database struct {
 
 	clusterKeys ClusterKeys
 	encryption  encryptionState
+	installs    atomic.Uint64
 }
 
 // conn returns the current *sql.DB handle.

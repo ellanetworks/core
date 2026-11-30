@@ -21,6 +21,10 @@ const (
 	selectRestoredValueSQLFmt  = "SELECT rowid, %s, %s FROM %s WHERE length(%s) > 0"
 	updateRestoredValueSQLFmt  = "UPDATE %s SET %s = ? WHERE rowid = ?"
 	deleteBackupEncryptionSQLF = "DELETE FROM %s"
+	memberKeysColumnSQL        = "SELECT COUNT(*) FROM pragma_table_info('" + ClusterMembersTableName + "') WHERE name = 'localTerm'"
+	listLiveMemberKeysSQL      = "SELECT nodeID, encryptionKey, localTerm FROM " + ClusterMembersTableName
+	forgetMemberKeysSQL        = "UPDATE " + ClusterMembersTableName + " SET encryptionKey = '', localTerm = 0"
+	keepMemberKeysSQL          = "UPDATE " + ClusterMembersTableName + " SET encryptionKey = ?, localTerm = ? WHERE nodeID = ?"
 )
 
 var ErrUnrestorableBackup = errors.New("this cluster cannot restore the backup")
@@ -268,6 +272,10 @@ func (db *Database) keepEncryptionKeys(ctx context.Context, path string, restore
 		}
 	}
 
+	if err := keepMemberKeys(ctx, db.reader(), tx); err != nil {
+		return err
+	}
+
 	kept, err := readEncryptionKeys(ctx, tx)
 	if err != nil {
 		return err
@@ -288,4 +296,57 @@ func (db *Database) keepEncryptionKeys(ctx context.Context, path string, restore
 	}
 
 	return dest.Close()
+}
+
+type memberKeys struct {
+	nodeID        string
+	encryptionKey string
+	localTerm     int64
+}
+
+func keepMemberKeys(ctx context.Context, live querier, dest *sql.Tx) error {
+	members, err := queryAll(ctx, live, listLiveMemberKeysSQL, func(row scanner) (memberKeys, error) {
+		var m memberKeys
+
+		err := row.Scan(&m.nodeID, &m.encryptionKey, &m.localTerm)
+
+		return m, err
+	})
+	if err != nil {
+		return fmt.Errorf("read the members' encryption keys: %w", err)
+	}
+
+	if _, err := dest.ExecContext(ctx, forgetMemberKeysSQL); err != nil {
+		return fmt.Errorf("clear the backup's member encryption keys: %w", err)
+	}
+
+	for _, m := range members {
+		if _, err := dest.ExecContext(ctx, keepMemberKeysSQL, m.encryptionKey, m.localTerm, m.nodeID); err != nil {
+			return fmt.Errorf("keep the encryption keys of member %s: %w", m.nodeID, err)
+		}
+	}
+
+	return nil
+}
+
+func forgetBundleMemberKeys(ctx context.Context, path string) error {
+	conn, err := sql.Open("sqlite3", path)
+	if err != nil {
+		return fmt.Errorf("open restored db: %w", err)
+	}
+
+	defer func() { _ = conn.Close() }()
+
+	var columns int
+	if err := conn.QueryRowContext(ctx, memberKeysColumnSQL).Scan(&columns); err != nil {
+		return fmt.Errorf("look up the members' encryption keys: %w", err)
+	}
+
+	if columns > 0 {
+		if _, err := conn.ExecContext(ctx, forgetMemberKeysSQL); err != nil {
+			return fmt.Errorf("clear the backup's member encryption keys: %w", err)
+		}
+	}
+
+	return conn.Close()
 }

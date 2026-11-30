@@ -99,6 +99,6 @@ For a cluster, then follow [Deploy a High Availability Cluster](deploy_ha_cluste
 
 ## 7. Verify
 
-Ella Core's logs name the HSM key, such as `ella-core/eb17800de3a5eb9f`.
+Ella Core logs `Encryption keys unlocked`, with the HSM key in `key`, such as `ella-core/eb17800de3a5eb9f`.
 
 The `encryption` check of [`GET /api/v1/readyz`](../reference/api/status.md#check-readiness) passes.

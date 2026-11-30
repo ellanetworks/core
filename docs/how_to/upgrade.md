@@ -144,7 +144,49 @@ Create a backup with [Backup and Restore](backup_and_restore.md#backup).
     - Every node is **Healthy** and its **Drain State** is `active`.
     - **Schema** shows a single version.
 
-## 5. Back up the encryption key
+## 5. Confirm the encryption migration
+
+Skip this step unless the previous release had no [encryption at rest](../explanation/encryption_at_rest.md#upgrading-an-existing-install).
+
+1. On the **Cluster** page, confirm that no node is **Locked**. For a locked node whose log reports `matches none of the cluster's keys`, delete its key file, unless that key protects other data:
+
+    ```shell
+    sudo rm /var/snap/ella-core/common/data/encryption.key
+    ```
+
+    The node fetches the cluster's key from the leader within a minute.
+
+2. Query the leader's [metrics](../reference/api/metrics.md):
+
+    ```shell
+    curl -k <ella-core-api-url>/api/v1/metrics | grep -E '^app_encryption_(migration_rows_remaining|verification_failures)'
+    ```
+
+    Wait until both values are `0`.
+
+3. If `app_encryption_verification_failures` stays above `0`, find the secrets that failed in the leader's log:
+
+    ```shell
+    sudo snap logs -n all ella-core.cored | grep -E 'still not encrypted|cannot be decrypted'
+    ```
+
+    Delete or recreate each listed subscriber or key. The leader checks again every 10 minutes.
+
+4. Confirm that the migration completed on the leader:
+
+    ```shell
+    sudo snap logs -n all ella-core.cored | grep 'Every stored secret is encrypted'
+    ```
+
+    If the leader logs `Waiting for every cluster member`, start the nodes that are down, or [remove them](../reference/api/cluster.md#remove-a-cluster-member) from the cluster.
+
+5. On every node, confirm that the plaintext copies are removed:
+
+    ```shell
+    sudo snap logs -n all ella-core.cored | grep 'Removed the plaintext copies'
+    ```
+
+## 6. Back up the encryption key
 
 Back up the encryption key with [Backup and Restore](backup_and_restore.md#back-up-the-encryption-key).
 

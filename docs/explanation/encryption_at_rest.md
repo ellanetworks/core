@@ -67,16 +67,17 @@ Removing a node from a cluster needs no key action. If a node is compromised, ch
 
 ## Upgrading an existing install
 
-An install upgraded from a release without encryption at rest is migrated automatically, once every node of the cluster runs the new release:
+An install upgraded from a release without encryption at rest is migrated automatically. The migration starts once every node of the cluster runs the new release, and goes through two states.
 
-1. The leader creates the key file, unless it exists, and sends it to the other nodes.
-2. New writes are encrypted. Existing values are encrypted in the background.
-3. Every value is decrypted once, to verify it.
-4. Each node then deletes the plaintext copies left in its Raft log, its snapshots and the database's free pages.
+**Migrating.** The leader creates the encryption keys, and the key file unless it exists. The other nodes have no key file yet: each fetches it from the leader, over the cluster's mutual TLS, as a joining node would. From then on, every new write is encrypted, and a write prepared just before, still in plaintext, is refused and retried encrypted. In the background, the leader encrypts the existing values, a batch at a time. The job finds the values still in plaintext by looking at them, not by remembering where it stopped, so a new leader picks it up where the old one left off. Each node encrypts its own BGP passwords, which are not replicated. Rotation is refused while the cluster migrates.
 
-The migration cannot be undone: a migrated node cannot be downgraded to a release without encryption at rest. Backups taken before the upgrade stay unencrypted.
+The leader then decrypts every value once, to verify it. The migration completes only when no value is left in plaintext, every value decrypts, and every member has encrypted its own BGP passwords. Until then, the plaintext copies stay where they are: they are the only copy of a value that did not encrypt correctly. A value that fails the check is logged with its table and row, and counted in `app_encryption_verification_failures`; the leader checks again every 10 minutes. A member that is down holds the migration back until it returns or is removed from the cluster, as it holds back the deletion of old keys.
 
-With an HSM, store the key on every node's HSM before the upgrade.
+**Enabled.** Encryption is complete. Each node then deletes the plaintext copies left in its own files: its Raft log, which it truncates and rewrites into a new file, the free pages of its database and its write-ahead log, which it vacuums, its snapshot copies, and a `restore.bundle` left next to the database. It records that it did, and does it again after installing a snapshot from the leader, as the snapshot may hold the leader's free pages. A node that is down at that time does it when it starts.
+
+A node that already holds a key file other than the cluster's is locked: Ella Core never replaces a key that may protect other data. Once that file is deleted, the node fetches the cluster's key. An HSM key is never sent: a node whose HSM does not hold the cluster's key is locked.
+
+The migration cannot be undone: a migrated node cannot be downgraded to a release without encryption at rest. Backups taken before the upgrade stay unencrypted, and their secrets are encrypted when they are restored. A backup taken before the upgrade and restored offline, from a `restore.bundle`, migrates again, as an upgraded install.
 
 ## Compliance with 3GPP security assurance
 
