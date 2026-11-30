@@ -342,6 +342,41 @@ func TestRestoreKeepsPlaintextSecretsOfABackupTakenDuringTheMigration(t *testing
 	requireRestoredCredentials(t, target.db)
 }
 
+func TestRestoreABackupTakenDuringTheMigrationWithALegacySecretThatLooksEncrypted(t *testing.T) {
+	for name, prefix := range map[string][]byte{
+		"unsupported version": {0xE1, 0x84},
+		"malformed":           {0xE1, 0x01, 0, 0, 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			source := newEncryptedNode(t, "")
+
+			jwt := append(bytes.Clone(prefix), bytes.Repeat([]byte{0x42}, 32-len(prefix))...)
+
+			if _, err := source.db.PlainDB().ExecContext(t.Context(), "UPDATE jwt_secret SET secret = ?", jwt); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := source.db.PlainDB().ExecContext(t.Context(), "UPDATE encryption_keyring SET state = 'migrating'"); err != nil {
+				t.Fatal(err)
+			}
+
+			backup := backupOf(t, source.db)
+
+			target := newEncryptedNode(t, source.keyPath)
+			catchUp(t, target.db, source.db)
+
+			if err := target.db.Restore(t.Context(), backup); err != nil {
+				t.Fatalf("restore: %v", err)
+			}
+
+			got, err := target.db.GetJWTSecret(t.Context())
+			if err != nil || !bytes.Equal(got, jwt) {
+				t.Fatalf("restored JWT secret = %x, %v, want %x", got, err, jwt)
+			}
+		})
+	}
+}
+
 func TestRestoreOnALockedNode(t *testing.T) {
 	node := newEncryptedNode(t, "")
 	createRestoredSubscriber(t, node.db, restoredIMSI)

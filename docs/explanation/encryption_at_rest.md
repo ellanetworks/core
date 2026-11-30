@@ -28,7 +28,7 @@ Secrets in a backup are encrypted, and the backup never holds the key. Without t
 
 ## Locked nodes
 
-A node that cannot use the key when it starts, because its HSM is unplugged or its key file is wrong, is locked. It stays in the cluster but never becomes the leader, and refuses authentications and logins. Established sessions keep forwarding traffic. It unlocks on its own once the key is back, and shows as **Locked** on the **Cluster** page until then.
+A node that cannot use the key when it starts, because its HSM is unplugged or its key file is wrong, is locked. It stays in the cluster but hands over the leadership, and refuses authentications and logins. Established sessions keep forwarding traffic. It unlocks on its own once its key file is back, or after a restart once its HSM is back, and shows as **Locked** on the **Cluster** page until then.
 
 ## Rotating and changing the key
 

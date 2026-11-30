@@ -457,3 +457,33 @@ func sortedFingerprints(fps ...string) []string {
 
 	return out
 }
+
+func TestTheRetireWaitsForAMemberThatJoinedOnThePreviousKey(t *testing.T) {
+	from, to := fileKey(t, "retire-race-from"), fileKey(t, "retire-race-to")
+	l, _ := newKeyChangeCluster(t, from)
+	ctx := t.Context()
+
+	restart(l.m, changing(from, to))
+	unlockAndRecord(t, l.m)
+	step(t, l.m, true)
+
+	c, err := l.m.planKeyChange(ctx, true)
+	if err != nil || c == nil || c.retire == nil {
+		t.Fatalf("plan = %+v, %v, want a retire", c, err)
+	}
+
+	if err := l.db.UpsertClusterMember(ctx, &db.ClusterMember{NodeID: "3", APIAddress: "https://10.0.0.3:5002"}); err != nil {
+		t.Fatal(err)
+	}
+
+	joiner := newManager(t, followerStore{Database: l.db, id: "3"}, config.Encryption{Key: from})
+	unlockAndRecord(t, joiner)
+
+	if err := l.db.ChangeKeys(ctx, *c.retire); !errors.Is(err, db.ErrKeysChanged) {
+		t.Fatalf("retire while member 3 uses the previous key = %v, want %v", err, db.ErrKeysChanged)
+	}
+
+	if err := joiner.Unlock(ctx); err != nil || joiner.Status().Locked {
+		t.Fatalf("member 3 after the refused retire: %v, %+v", err, joiner.Status())
+	}
+}

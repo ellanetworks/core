@@ -582,6 +582,10 @@ func watchJWTSecret(ctx context.Context, dbInstance *db.Database, jwtSecret *ser
 			return
 		case <-wakeup:
 			secret, err := dbInstance.GetJWTSecret(ctx)
+			if errors.Is(err, encryption.ErrLocked) && dbInstance.EncryptionUnlocked() {
+				continue
+			}
+
 			if errors.Is(err, encryption.ErrLocked) || errors.Is(err, db.ErrUndecryptable) {
 				jwtSecret.Set(nil)
 			}

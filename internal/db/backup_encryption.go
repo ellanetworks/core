@@ -163,8 +163,11 @@ func reencryptSecrets(ctx context.Context, conn *sql.DB, from *encryption.Keyrin
 
 		_, err := encryption.Term(value)
 
+		plaintext := errors.Is(err, encryption.ErrNotEncrypted) ||
+			(allowPlaintext && (errors.Is(err, encryption.ErrMalformed) || errors.Is(err, encryption.ErrUnsupportedVersion)))
+
 		switch {
-		case from != nil && !errors.Is(err, encryption.ErrNotEncrypted):
+		case from != nil && !plaintext:
 			if plain, err = from.Decrypt(value, at); err != nil {
 				return nil, err
 			}

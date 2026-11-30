@@ -620,6 +620,17 @@ func runGoldenKeyChange(g *goldenRun) {
 	rotation.Upgrade = bytes.Repeat([]byte{0x57}, 61)
 
 	g.refused("ChangeKeys rotating during a key change", ErrKeyChange, g.raw("ChangeKeys", &rotation))
+	g.refused("ChangeKeys retiring while a member uses the previous key", ErrKeysChanged, g.raw("ChangeKeys", retire))
+
+	members, err := d.ClusterMemberEncryptionKeys(ctx)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+
+	for id := range members {
+		g.must("SetMemberEncryptionKey "+id, d.SetClusterMemberEncryptionKey(ctx, id, add.Fingerprint))
+	}
+
 	g.must("ChangeKeys retiring the previous key", g.raw("ChangeKeys", retire))
 	g.refused("ChangeKeys retiring again", ErrKeysChanged, g.raw("ChangeKeys", retire))
 	g.must("AddRootWrap of the key in use", g.raw("AddRootWrap", &addRootWrapPayload{

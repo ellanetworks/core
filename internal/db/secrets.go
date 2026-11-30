@@ -109,6 +109,12 @@ func (db *Database) keys() *encryption.Keys {
 	return db.clusterKeys.Keys()
 }
 
+func (db *Database) EncryptionUnlocked() bool {
+	keys := db.keys()
+
+	return keys != nil && keys.Unlocked()
+}
+
 const (
 	encryptionUnknown uint64 = iota
 	encryptionOff

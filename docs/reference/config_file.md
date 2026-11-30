@@ -77,7 +77,7 @@ Start Ella core with the `--config` flag to specify the path to the configuratio
         - `type` (string, optional): `file` or `pkcs11`. Default `file`.
         - `file` (object, optional): With `type: file`.
             - `path` (string, optional): The path to the key file: one line of base64, of at least 32 bytes. Created when absent. Default `encryption.key` in the database's directory.
-        - `pkcs11` (object): With `type: pkcs11`. The key is on an HSM. See [Use an HSM](../how_to/use_an_hsm.md).
+        - `pkcs11` (object): With `type: pkcs11`. The key is on an HSM. Not available on the snap. See [Use an HSM](../how_to/use_an_hsm.md).
             - `library` (string): The absolute path to the HSM's PKCS#11 library.
             - `token-label` (string): The label of the token. Either `token-label` or `slot` must be set.
             - `slot` (int): The slot number. Either `token-label` or `slot` must be set.

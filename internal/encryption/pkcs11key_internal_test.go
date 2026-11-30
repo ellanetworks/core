@@ -4,6 +4,8 @@
 package encryption
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
 	"errors"
 	"strings"
 	"testing"
@@ -99,4 +101,50 @@ func TestARejectedPINIsNotSentAgain(t *testing.T) {
 	}
 
 	k.Zeroize()
+}
+
+func TestAWrapTheTokenCannotUnwrapIsRefused(t *testing.T) {
+	tok := softhsmtest.Open(t)
+	tok.RSA(t, "unmatched-public", MinRSAKeyBits)
+
+	k, err := LoadPKCS11Key(PKCS11Config{
+		Library: tok.Library, TokenLabel: tok.Label, PINFile: tok.PINFile, KeyLabel: "unmatched-public",
+		Mechanism: MechanismRSAOAEP,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(k.Zeroize)
+
+	other, err := rsa.GenerateKey(rand.Reader, MinRSAKeyBits)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	k.public = &other.PublicKey
+
+	if _, err := k.Wrap(randomBytes(KeySize)); !errors.Is(err, ErrPKCS11) || !strings.Contains(err.Error(), "cannot unwrap") {
+		t.Fatalf("wrap under a public key the token does not hold = %v, want a refusal", err)
+	}
+
+	if _, _, err := Initialize(k); err == nil {
+		t.Fatal("initialized a keyring whose root key the token cannot unwrap")
+	}
+}
+
+func TestAnUnavailableTokenIsNotAFailedAuthentication(t *testing.T) {
+	for _, code := range []uint{pkcs11.CKR_DEVICE_REMOVED, pkcs11.CKR_SESSION_HANDLE_INVALID, pkcs11.CKR_TOKEN_NOT_PRESENT} {
+		if err := unwrapFailure(pkcs11.Error(code)); !errors.Is(err, ErrPKCS11) || errors.Is(err, ErrAuthentication) {
+			t.Fatalf("%v = %v, want a PKCS#11 error that is not a failed authentication", pkcs11.Error(code), err)
+		}
+	}
+
+	for _, code := range []uint{
+		pkcs11.CKR_ENCRYPTED_DATA_INVALID, pkcs11.CKR_ENCRYPTED_DATA_LEN_RANGE, pkcs11.CKR_DEVICE_ERROR, pkcs11.CKR_GENERAL_ERROR,
+	} {
+		if err := unwrapFailure(pkcs11.Error(code)); !errors.Is(err, ErrAuthentication) {
+			t.Fatalf("%v = %v, want a failed authentication", pkcs11.Error(code), err)
+		}
+	}
 }

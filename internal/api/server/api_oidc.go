@@ -103,6 +103,10 @@ func newOIDCSettings(ctx context.Context, dbInstance *db.Database) *oidc.Live {
 					continue
 				}
 
+				if o.ClientSecretLocked && dbInstance.EncryptionUnlocked() {
+					continue
+				}
+
 				live.Reload(o)
 			}
 		}

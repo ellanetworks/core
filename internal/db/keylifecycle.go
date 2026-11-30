@@ -256,6 +256,12 @@ func (db *Database) applyChangeKeys(ctx context.Context, p *KeyChange) (any, err
 		return nil, ErrKeysChanged
 	}
 
+	if p.Retire {
+		if err := everyMemberUses(ctx, q, wrap.Fingerprint); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := reseal(ctx, q, p.Term, p.Secrets); err != nil {
 		return nil, err
 	}
@@ -275,6 +281,29 @@ func (db *Database) applyChangeKeys(ctx context.Context, p *KeyChange) (any, err
 	}
 
 	return nil, nil
+}
+
+func everyMemberUses(ctx context.Context, q querier, fingerprint string) error {
+	type member struct{ nodeID, key string }
+
+	members, err := queryAll(ctx, q, listMemberEncryptionKeysSQL, func(s scanner) (member, error) {
+		var m member
+
+		err := s.Scan(&m.nodeID, &m.key)
+
+		return m, err
+	})
+	if err != nil {
+		return fmt.Errorf("read the cluster keys of the members: %w", err)
+	}
+
+	for _, m := range members {
+		if m.key != fingerprint {
+			return fmt.Errorf("%w: member %s uses the cluster key %q, not %s", ErrKeysChanged, m.nodeID, m.key, fingerprint)
+		}
+	}
+
+	return nil
 }
 
 func reseal(ctx context.Context, q querier, term uint32, values []ResealedSecret) error {

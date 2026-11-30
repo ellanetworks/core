@@ -8,7 +8,7 @@ This guide keeps the [encryption key](../explanation/encryption_at_rest.md) on a
 
 ## Prerequisites
 
-- Ella Core installed and never started.
+- Ella Core installed from the binary, from source, with Docker or on Kubernetes, and never started. The snap cannot load an HSM's library.
 - The HSM's PKCS#11 library installed.
 - An RSA 3072 key labelled `ella-core` on the HSM. In a cluster, the same key on every node's HSM.
 

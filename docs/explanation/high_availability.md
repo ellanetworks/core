@@ -28,7 +28,7 @@ Within those bounds, surviving voters keep accepting writes, radio traffic, and 
 
 Network-wide resources (subscribers, profiles, policies, slices, data networks, network rules, IP leases, users, API tokens, single sign-on settings, the operator configuration) replicate across the cluster. If a node dies, the survivors hold the same state, automatically elect a new leader, and keep accepting writes.
 
-Secrets replicate encrypted. Every node uses the same [encryption key](encryption_at_rest.md): a joining node receives the key file from the leader, or holds the same HSM key. A node that cannot use the key is [locked](encryption_at_rest.md#locked-nodes): it keeps replicating, but never becomes the leader.
+Secrets replicate encrypted. Every node uses the same [encryption key](encryption_at_rest.md): a joining node receives the key file from the leader, or holds the same HSM key. A node that cannot use the key is [locked](encryption_at_rest.md#locked-nodes): it keeps replicating, but hands over the leadership.
 
 Per-node configuration (local data-plane and routing settings) does not replicate. Configure those settings on every node.
 

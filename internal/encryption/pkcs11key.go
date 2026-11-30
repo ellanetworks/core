@@ -42,6 +42,11 @@ var (
 		pkcs11.CKR_PIN_LOCKED, pkcs11.CKR_USER_PIN_NOT_INITIALIZED,
 	}
 
+	unavailable = []uint{
+		pkcs11.CKR_DEVICE_REMOVED, pkcs11.CKR_TOKEN_NOT_PRESENT, pkcs11.CKR_SESSION_HANDLE_INVALID, pkcs11.CKR_SESSION_CLOSED,
+		pkcs11.CKR_USER_NOT_LOGGED_IN,
+	}
+
 	rejectedLoginsMu sync.Mutex
 	rejectedLogins   = map[[sha256.Size]byte]struct{}{}
 	loginSalt        = randomSalt()
@@ -447,6 +452,26 @@ func (k *PKCS11Key) Wrap(root []byte) ([]byte, error) {
 		return nil, ErrZeroized
 	}
 
+	wrapped, err := k.wrap(root)
+	if err != nil {
+		return nil, err
+	}
+
+	unwrapped, err := k.unwrap(wrapped)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the token cannot unwrap the root key it wrapped: %w", ErrPKCS11, err)
+	}
+
+	defer clear(unwrapped)
+
+	if subtle.ConstantTimeCompare(unwrapped, root) != 1 {
+		return nil, fmt.Errorf("%w: the token unwrapped a different root key than it wrapped", ErrPKCS11)
+	}
+
+	return wrapped, nil
+}
+
+func (k *PKCS11Key) wrap(root []byte) ([]byte, error) {
 	if k.mechanism == MechanismRSAOAEP {
 		bound := k.bindAAD(root)
 		defer clear(bound)
@@ -494,6 +519,10 @@ func (k *PKCS11Key) Unwrap(wrapped []byte) ([]byte, error) {
 		return nil, ErrZeroized
 	}
 
+	return k.unwrap(wrapped)
+}
+
+func (k *PKCS11Key) unwrap(wrapped []byte) ([]byte, error) {
 	var (
 		mechanism  *pkcs11.Mechanism
 		ciphertext []byte
@@ -517,7 +546,7 @@ func (k *PKCS11Key) Unwrap(wrapped []byte) ([]byte, error) {
 
 	root, err := k.ctx.Decrypt(k.session, ciphertext)
 	if err != nil {
-		return nil, fmt.Errorf("%w: root key wrap: %w", ErrAuthentication, err)
+		return nil, unwrapFailure(err)
 	}
 
 	if k.mechanism == MechanismRSAOAEP {
@@ -525,6 +554,14 @@ func (k *PKCS11Key) Unwrap(wrapped []byte) ([]byte, error) {
 	}
 
 	return root, nil
+}
+
+func unwrapFailure(err error) error {
+	if slices.ContainsFunc(unavailable, func(code uint) bool { return isCode(err, code) }) {
+		return fmt.Errorf("%w: unwrap the root key: %w", ErrPKCS11, err)
+	}
+
+	return fmt.Errorf("%w: root key wrap: %w", ErrAuthentication, err)
 }
 
 func (k *PKCS11Key) bindAAD(root []byte) []byte {
