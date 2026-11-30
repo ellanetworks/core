@@ -478,6 +478,9 @@ func runGoldenEncryptionWorkload(g *goldenRun) {
 		Keyring:     bytes.Repeat([]byte{0x33}, 74),
 	}
 
+	identity, err := d.issueSEPPIdentity(g.ctx, 1)
+	g.must("issueSEPPIdentity", err)
+
 	g.must("InitializeEncryption", g.raw("InitializeEncryption", keys))
 
 	if err := g.raw("InitializeEncryption", keys); !errors.Is(err, ErrEncryptionInitialized) {
@@ -486,7 +489,7 @@ func runGoldenEncryptionWorkload(g *goldenRun) {
 
 	g.must("SetMemberEncryptionKey", d.SetClusterMemberEncryptionKey(g.ctx, "2", keys.Fingerprint))
 
-	runGoldenEncryptedSecrets(g)
+	runGoldenEncryptedSecrets(g, identity)
 	runGoldenEncryptionUpgrade(g, keys)
 	runGoldenKeyRotation(g, keys)
 	runGoldenKeyChange(g)
@@ -574,6 +577,7 @@ func runGoldenKeyRotation(g *goldenRun, keys *initializeEncryptionPayload) {
 
 	g.refused("PruneTerms before member 2 reports", ErrKeysChanged, prune())
 	g.must("SetMemberLocalTerm", d.SetClusterMemberLocalTerm(ctx, "2", 2))
+	g.must("ForgetUpgrades once every member holds the term", g.raw("ForgetUpgrades", &forgetUpgradesPayload{Before: math.MaxInt64}))
 	g.refused("PruneTerms in use", ErrKeysChanged, prune())
 	g.must("Reencrypt", g.raw("Reencrypt", batch))
 	g.refused("PruneTerms with a value left out", ErrKeysChanged, prune())
@@ -636,7 +640,7 @@ func (g *goldenRun) refused(what string, want error, err error) {
 	}
 }
 
-func runGoldenEncryptedSecrets(g *goldenRun) {
+func runGoldenEncryptedSecrets(g *goldenRun, identity *SEPPIdentity) {
 	ctx, d := g.ctx, g.db
 
 	profile, err := d.GetProfile(ctx, InitialProfileName)
@@ -674,9 +678,6 @@ func runGoldenEncryptedSecrets(g *goldenRun) {
 
 	oidc.ClientSecret = "secret"
 	g.refused("UpdateOIDC plaintext", ErrStaleDataKey, g.raw("UpdateOIDC", &oidc))
-
-	identity, err := d.issueSEPPIdentity(ctx, 1)
-	g.must("issueSEPPIdentity", err)
 
 	identity.KeyPEM = ""
 	g.must("PutGeneratedSEPPIdentityEncrypted", g.raw("PutGeneratedSEPPIdentityEncrypted", &seppIdentityPayload{SEPPIdentity: *identity, SealedKeyPEM: goldenSealed(1, 0x4a)}))

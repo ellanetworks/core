@@ -324,6 +324,54 @@ func TestRotationLeavesTheUpgradeEntryForTwoMinutes(t *testing.T) {
 	}
 }
 
+func TestTheUpgradeEntryStaysUntilEveryMemberHoldsTheTerm(t *testing.T) {
+	database, keys := newEncryptedDatabase(t)
+	ctx := t.Context()
+
+	addMember(t, database, "2")
+	addMember(t, database, "3")
+
+	for _, node := range []string{"2", "3"} {
+		if err := database.SetClusterMemberLocalTerm(ctx, node, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rotateKeys(t, database, keys)
+
+	if err := database.SetClusterMemberLocalTerm(ctx, "2", 2); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := database.ForgetUpgrades(ctx, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	if st, err := database.EncryptionKeys(ctx); err != nil || len(st.Upgrades) != 1 {
+		t.Fatalf("upgrade entries while member 3 holds term 1 = %d, %v; want 1", len(st.Upgrades), err)
+	}
+
+	if err := database.SetClusterMemberLocalTerm(ctx, "3", 2); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := database.ForgetUpgrades(ctx, time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	if st, err := database.EncryptionKeys(ctx); err != nil || len(st.Upgrades) != 1 {
+		t.Fatalf("upgrade entries before the grace period = %d, %v; want 1", len(st.Upgrades), err)
+	}
+
+	if err := database.ForgetUpgrades(ctx, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	if st, err := database.EncryptionKeys(ctx); err != nil || len(st.Upgrades) != 0 {
+		t.Fatalf("upgrade entries once every member holds term 2 = %d, %v; want none", len(st.Upgrades), err)
+	}
+}
+
 func TestARotationFromStaleKeysIsRefused(t *testing.T) {
 	database, keys := newEncryptedDatabase(t)
 

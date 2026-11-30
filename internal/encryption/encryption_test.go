@@ -75,6 +75,18 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestOversizedPlaintextIsRefused(t *testing.T) {
+	k := NewKeyring()
+
+	if _, err := k.encrypt(make([]byte, maxPlaintextSize), credential); err != nil {
+		t.Fatalf("encrypt the largest plaintext: %v", err)
+	}
+
+	if _, err := k.encrypt(make([]byte, maxPlaintextSize+1), credential); !errors.Is(err, errTooLarge) {
+		t.Fatalf("encrypt an oversized plaintext = %v, want %v", err, errTooLarge)
+	}
+}
+
 func TestEncryptIsRandomized(t *testing.T) {
 	k := NewKeyring()
 

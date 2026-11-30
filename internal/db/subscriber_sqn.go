@@ -225,7 +225,7 @@ func (db *Database) advanceSubscriberSQN(ctx context.Context, payload *AdvanceSQ
 
 func (db *Database) openSecretText(ctx context.Context, plaintext string, sealed []byte, loc encryption.Location) (string, error) {
 	if sealed == nil {
-		return plaintext, nil
+		sealed = []byte(plaintext)
 	}
 
 	opened, _, err := db.openText(ctx, sealed, loc, requireSecret)

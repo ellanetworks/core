@@ -4,11 +4,11 @@ description: Step-by-step instructions to keep the encryption key of Ella Core o
 
 # Use an HSM
 
-This guide keeps the [encryption key](../explanation/encryption_at_rest.md) on a hardware security module (HSM). It uses a YubiHSM 2, but any PKCS#11 HSM works.
+This guide keeps the [encryption key](../explanation/encryption_at_rest.md) on a hardware security module (HSM), on a new installation. It uses a YubiHSM 2, but any PKCS#11 HSM works.
 
 ## Prerequisites
 
-- Ella Core installed.
+- Ella Core installed and never started.
 - The HSM's PKCS#11 library installed.
 - An RSA 3072 key labelled `ella-core` on the HSM. In a cluster, the same key on every node's HSM.
 

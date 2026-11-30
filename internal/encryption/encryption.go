@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	KeySize  = 32
-	Overhead = headerSize + saltSize + nonceSize + tagSize
+	KeySize          = 32
+	Overhead         = headerSize + saltSize + nonceSize + tagSize
+	maxPlaintextSize = 16 << 20
 
 	magic      byte = 0xE1
 	version1   byte = 0x01
@@ -36,6 +37,7 @@ var (
 	ErrUnknownTerm        = errors.New("the encrypted value uses an unknown data key term")
 	ErrAuthentication     = errors.New("the encrypted value failed authentication")
 	ErrInvalidLocation    = errors.New("invalid encryption location")
+	errTooLarge           = errors.New("the value is too large to encrypt")
 )
 
 type Location struct {
@@ -81,6 +83,10 @@ func Term(value []byte) (uint32, error) {
 }
 
 func seal(dek []byte, term uint32, plaintext []byte, loc Location, salt, nonce []byte) ([]byte, error) {
+	if len(plaintext) > maxPlaintextSize {
+		return nil, fmt.Errorf("%w: %d bytes, want at most %d", errTooLarge, len(plaintext), maxPlaintextSize)
+	}
+
 	out := make([]byte, headerSize+saltSize+nonceSize, Overhead+len(plaintext))
 	out[0], out[1] = magic, version1
 	binary.BigEndian.PutUint32(out[2:headerSize], term)

@@ -4,6 +4,7 @@
 package keymanager
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -444,7 +445,7 @@ func TestFailedReloadKeepsTheKeyring(t *testing.T) {
 	}
 
 	changed := st
-	changed.ActiveTerm = 2
+	changed.Keyring = append(bytes.Clone(st.Keyring), 0)
 	changed.Terms = []uint32{1, 2}
 	store.setKeys(changed)
 

@@ -257,6 +257,88 @@ func TestAFollowerAdvancesWithoutItsKey(t *testing.T) {
 	}
 }
 
+func TestAFollowerThatCannotOpenTheActiveTermLocksUntilItCan(t *testing.T) {
+	for _, kind := range keyKinds {
+		t.Run(kind.name, func(t *testing.T) {
+			key := kind.key(t, "behind")
+			l := newLeader(t, key)
+			ctx := t.Context()
+
+			store := newStore(l.keys(t))
+			store.leader = true
+			follower := newManager(t, store, config.Encryption{Key: key})
+
+			if err := follower.Unlock(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			leading, stop := context.WithCancel(ctx)
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+
+				follower.Lead(leading)
+			}()
+
+			t.Cleanup(func() {
+				stop()
+				<-done
+			})
+
+			follower.cfg.Key = unavailable(key)
+
+			if _, err := l.m.RotateKeys(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := l.db.ForgetUpgrades(ctx, time.Now().Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+
+			sealed, err := l.m.Keys().Encrypt([]byte("new-term secret"), secretLocation)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			store.setKeys(l.keys(t))
+
+			if err := follower.Unlock(ctx); err == nil {
+				t.Fatal("the follower unlocks term 2 without its key or an upgrade entry")
+			}
+
+			assertLocked(t, follower)
+
+			if s := follower.Status(); s.ActiveTerm != 2 {
+				t.Fatalf("follower status = %+v, want locked on term 2", s)
+			}
+
+			eventually(t, "a leadership transfer", func() error {
+				if store.IsLeader() {
+					return errors.New("still leads")
+				}
+
+				return nil
+			})
+
+			follower.cfg.Key = key
+
+			if err := follower.Unlock(ctx); err != nil {
+				t.Fatalf("the follower does not unlock once its key works: %v", err)
+			}
+
+			if s := follower.Status(); s.Locked || s.ActiveTerm != 2 {
+				t.Fatalf("follower status after the key works = %+v", s)
+			}
+
+			plain, err := follower.Keys().Decrypt(sealed, secretLocation)
+			if err != nil || string(plain) != "new-term secret" {
+				t.Fatalf("the follower reads %q, %v", plain, err)
+			}
+		})
+	}
+}
+
 func TestRolledBackRotationLocks(t *testing.T) {
 	l := newLeader(t, fileKey(t, "rollback"))
 	ctx := t.Context()

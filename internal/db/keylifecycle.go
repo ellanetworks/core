@@ -36,8 +36,9 @@ const (
 	updateRootWrapSQL       = "UPDATE " + EncryptionRootWrapsTableName + " SET wrappedRoot = ? WHERE fingerprint = ?"
 	insertUpgradeTermSQL    = "INSERT INTO " + EncryptionTermsTableName + " (term, upgrade, createdAt) VALUES (?, ?, ?)"
 	deleteTermSQL           = "DELETE FROM " + EncryptionTermsTableName + " WHERE term = ?"
-	countUpgradesBeforeSQL  = "SELECT COUNT(*) FROM " + EncryptionTermsTableName + " WHERE upgrade IS NOT NULL AND createdAt < ?"
-	forgetUpgradesBeforeSQL = "UPDATE " + EncryptionTermsTableName + " SET upgrade = NULL WHERE upgrade IS NOT NULL AND createdAt < ?"
+	countUpgradesBeforeSQL  = "SELECT COUNT(*) FROM " + EncryptionTermsTableName + " WHERE upgrade IS NOT NULL AND createdAt < ? AND " + heldByEveryMemberSQL
+	forgetUpgradesBeforeSQL = "UPDATE " + EncryptionTermsTableName + " SET upgrade = NULL WHERE upgrade IS NOT NULL AND createdAt < ? AND " + heldByEveryMemberSQL
+	heldByEveryMemberSQL    = "term <= COALESCE((SELECT MIN(localTerm) FROM " + ClusterMembersTableName + "), term)"
 	clearClientSecretSQL    = "UPDATE " + OIDCSettingsTableName + " SET clientSecret = '', enabled = FALSE WHERE clientSecret = ?"
 
 	sealedHeaderSQLFmt    = "typeof(%[1]s) = 'blob' AND substr(%[1]s, 1, 2) = x'E101'"

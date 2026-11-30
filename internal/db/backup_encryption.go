@@ -27,7 +27,10 @@ const (
 	keepMemberKeysSQL          = "UPDATE " + ClusterMembersTableName + " SET encryptionKey = ?, localTerm = ? WHERE nodeID = ?"
 )
 
-var ErrUnrestorableBackup = errors.New("this cluster cannot restore the backup")
+var (
+	ErrUnrestorableBackup         = errors.New("this cluster cannot restore the backup")
+	errPlaintextInEncryptedBackup = errors.New("the backup's encryption is complete, but this secret is not encrypted: the backup was modified")
+)
 
 var encryptionTables = []string{EncryptionRootWrapsTableName, EncryptionKeyringTableName, EncryptionTermsTableName}
 
@@ -112,9 +115,16 @@ func (db *Database) reencryptBackup(ctx context.Context, path string) (*restored
 		return nil, err
 	}
 
-	var from *encryption.Keyring
+	var (
+		from           *encryption.Keyring
+		allowPlaintext = true
+	)
 
 	if backup.Initialized() {
+		if allowPlaintext, err = keyringMigrating(ctx, conn); err != nil {
+			return nil, fmt.Errorf("%w: read its keyring state: %v", ErrInvalidBackupFile, err)
+		}
+
 		if from, err = db.clusterKeys.BackupKeyring(ctx, backup); err != nil {
 			return nil, err
 		}
@@ -122,7 +132,7 @@ func (db *Database) reencryptBackup(ctx context.Context, path string) (*restored
 		defer from.Zeroize()
 	}
 
-	terms, err := reencryptSecrets(ctx, conn, from, keys)
+	terms, err := reencryptSecrets(ctx, conn, from, keys, allowPlaintext)
 	if err != nil {
 		if errors.Is(err, encryption.ErrLocked) {
 			return nil, err
@@ -138,7 +148,7 @@ func (db *Database) reencryptBackup(ctx context.Context, path string) (*restored
 	return &restoredKeys{keyringID: keyringID, terms: terms}, nil
 }
 
-func reencryptSecrets(ctx context.Context, conn *sql.DB, from *encryption.Keyring, to *encryption.Keys) ([]uint32, error) {
+func reencryptSecrets(ctx context.Context, conn *sql.DB, from *encryption.Keyring, to *encryption.Keys, allowPlaintext bool) ([]uint32, error) {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -151,10 +161,15 @@ func reencryptSecrets(ctx context.Context, conn *sql.DB, from *encryption.Keyrin
 	move := func(value []byte, at encryption.Location) ([]byte, error) {
 		plain := value
 
-		if _, err := encryption.Term(value); from != nil && !errors.Is(err, encryption.ErrNotEncrypted) {
+		_, err := encryption.Term(value)
+
+		switch {
+		case from != nil && !errors.Is(err, encryption.ErrNotEncrypted):
 			if plain, err = from.Decrypt(value, at); err != nil {
 				return nil, err
 			}
+		case !allowPlaintext:
+			return nil, errPlaintextInEncryptedBackup
 		}
 
 		defer clear(plain)

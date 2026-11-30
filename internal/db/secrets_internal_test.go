@@ -383,6 +383,60 @@ func TestCiphertextIsBoundToItsRow(t *testing.T) {
 	}
 }
 
+func TestPlaintextIsRefusedOnceEncrypted(t *testing.T) {
+	database, _ := newEncryptedDatabase(t)
+	f := writeEverySecret(t, database)
+	ctx := t.Context()
+
+	if state, err := database.EncryptionState(ctx); err != nil || state != KeyringEnabled {
+		t.Fatalf("keyring state = %v, %v; want enabled", state, err)
+	}
+
+	attackerKey := "000102030405060708090a0b0c0d0e0f"
+
+	for _, swap := range []string{
+		"UPDATE subscribers SET permanentKey = '" + attackerKey + "' WHERE imsi = '" + f.imsi + "'",
+		"UPDATE jwt_secret SET secret = x'" + strings.Repeat("5c", jwtSecretSize) + "'",
+		"UPDATE home_network_keys SET private_key = '" + f.profileBHex + "' WHERE scheme = 'B'",
+		fmt.Sprintf("UPDATE bgp_peers SET password = 'attacker-password' WHERE id = %d", f.bgpPeerID),
+	} {
+		if _, err := database.writer().ExecContext(ctx, swap); err != nil {
+			t.Fatalf("%s: %v", swap, err)
+		}
+	}
+
+	before := undecryptableCount(t)
+
+	if _, err := database.GetSubscriberCredentials(ctx, f.imsi); !errors.Is(err, ErrUndecryptable) {
+		t.Fatalf("credentials with a plaintext Ki = %v, want %v", err, ErrUndecryptable)
+	}
+
+	if _, err := database.AdvanceSubscriberSQN(ctx, f.imsi, "", ""); !errors.Is(err, ErrUndecryptable) {
+		t.Fatalf("authentication with a plaintext Ki = %v, want %v", err, ErrUndecryptable)
+	}
+
+	if _, err := database.GetJWTSecret(ctx); !errors.Is(err, ErrUndecryptable) {
+		t.Fatalf("plaintext JWT secret = %v, want %v", err, ErrUndecryptable)
+	}
+
+	if _, err := database.GetHomeNetworkKeyBySchemeAndIdentifier(ctx, "B", 1); !errors.Is(err, ErrUndecryptable) {
+		t.Fatalf("plaintext SUCI key = %v, want %v", err, ErrUndecryptable)
+	}
+
+	peer, err := database.GetBGPPeer(ctx, f.bgpPeerID)
+	if err != nil || !peer.PasswordUnavailable || peer.Password != "" {
+		t.Fatalf("BGP peer with a plaintext password = %+v, %v", peer, err)
+	}
+
+	if got := undecryptableCount(t) - before; got != 5 {
+		t.Fatalf("app_encryption_undecryptable_reads_total grew by %v, want 5", got)
+	}
+
+	if _, err := database.GetSubscriberCredentials(ctx, f.otherIMSI); err != nil {
+		t.Fatalf("the untouched subscriber no longer reads: %v", err)
+	}
+}
+
 func undecryptableCount(t *testing.T) float64 {
 	t.Helper()
 

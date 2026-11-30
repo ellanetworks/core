@@ -601,7 +601,7 @@ func (db *Database) localPlaintextRemains(ctx context.Context) (bool, error) {
 }
 
 func (db *Database) migratingPlaintext(ctx context.Context, err error) bool {
-	if !errors.Is(err, encryption.ErrMalformed) && !errors.Is(err, encryption.ErrUnsupportedVersion) {
+	if !errors.Is(err, encryption.ErrNotEncrypted) && !errors.Is(err, encryption.ErrMalformed) && !errors.Is(err, encryption.ErrUnsupportedVersion) {
 		return false
 	}
 

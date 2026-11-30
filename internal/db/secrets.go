@@ -272,32 +272,64 @@ func (db *Database) openSecret(ctx context.Context, stored []byte, loc encryptio
 		return stored, true, nil
 	}
 
-	if _, err := encryption.Term(stored); errors.Is(err, encryption.ErrNotEncrypted) || db.migratingPlaintext(ctx, err) {
+	_, termErr := encryption.Term(stored)
+	if termErr != nil && db.migratingPlaintext(ctx, termErr) {
 		return stored, true, nil
 	}
 
-	plaintext, err := db.decrypt(stored, loc)
+	var plaintext []byte
+
+	err = termErr
+	if err == nil {
+		plaintext, err = db.decrypt(stored, loc)
+	}
+
+	if err == nil {
+		return plaintext, true, nil
+	}
+
+	kind := secretFailure(err)
 
 	switch {
-	case err == nil:
-		return plaintext, true, nil
-	case errors.Is(err, encryption.ErrLocked) && mode == omitUnavailable:
+	case kind == encryption.ErrLocked && mode == omitUnavailable:
 		return nil, false, nil
-	case errors.Is(err, encryption.ErrLocked):
-		return nil, false, fmt.Errorf("decrypt %s.%s: %w", loc.Table, loc.Column, err)
-	case !undecryptable(err):
-		return nil, false, fmt.Errorf("decrypt %s.%s: %w", loc.Table, loc.Column, err)
+	case !undecryptable(kind) && !errors.Is(kind, encryption.ErrNotEncrypted):
+		return nil, false, fmt.Errorf("decrypt %s.%s: %w", loc.Table, loc.Column, kind)
 	}
 
 	undecryptableReads.Inc()
 	logger.DBLog.Warn("A stored secret cannot be decrypted", zap.String("table", loc.Table), zap.String("column", loc.Column),
-		zap.String("row", loc.Row), zap.Error(err))
+		zap.String("row", loc.Row), zap.String("reason", kind.Error()))
 
 	if mode == requireSecret {
-		return nil, false, fmt.Errorf("%w: %s.%s: %w", ErrUndecryptable, loc.Table, loc.Column, err)
+		return nil, false, fmt.Errorf("%w: %s.%s: %w", ErrUndecryptable, loc.Table, loc.Column, kind)
 	}
 
 	return nil, false, nil
+}
+
+var (
+	errSecretUnreadable = errors.New("the stored secret cannot be read")
+
+	secretFailures = []error{
+		ErrPrunedDataKey,
+		encryption.ErrLocked,
+		encryption.ErrNotEncrypted,
+		encryption.ErrUnsupportedVersion,
+		encryption.ErrMalformed,
+		encryption.ErrAuthentication,
+		encryption.ErrInvalidLocation,
+	}
+)
+
+func secretFailure(err error) error {
+	for _, kind := range secretFailures {
+		if errors.Is(err, kind) {
+			return kind
+		}
+	}
+
+	return errSecretUnreadable
 }
 
 func (db *Database) openText(ctx context.Context, stored []byte, loc encryption.Location, mode secretRead) (string, bool, error) {

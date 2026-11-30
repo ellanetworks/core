@@ -226,27 +226,25 @@ func (m *Manager) record(ctx context.Context) error {
 }
 
 func (m *Manager) unlockLocked(ctx context.Context) error {
-	if err := m.rejectedErr(); err != nil {
-		return err
-	}
-
 	st, err := m.store.EncryptionKeys(ctx)
 	if err != nil {
 		m.setDetail(err)
 		return err
 	}
 
+	rejected := m.rejectedErr()
+
 	if !st.Initialized() {
 		m.lockKeys()
 		m.installed = [sha256.Size]byte{}
 		m.set(Status{}, nil)
 
-		return nil
+		return rejected
 	}
 
 	digest := digestOf(st)
 	if m.keys.Unlocked() && digest == m.installed {
-		return nil
+		return rejected
 	}
 
 	if err := m.checkHighWater(st); err != nil {
@@ -266,6 +264,13 @@ func (m *Manager) unlockLocked(ctx context.Context) error {
 		if m.isConfigured() {
 			return nil
 		}
+	}
+
+	switch {
+	case rejected != nil && advanced:
+		return rejected
+	case rejected != nil:
+		return m.fail(st, "", rejected)
 	}
 
 	err = m.unlockWithKey(ctx, st, digest)
@@ -341,12 +346,19 @@ func (m *Manager) unlockWithKey(ctx context.Context, st db.EncryptionKeys, diges
 func (m *Manager) fail(st db.EncryptionKeys, fingerprint string, err error) error {
 	if errors.Is(err, encryption.ErrPINRejected) {
 		m.mu.Lock()
-		m.rejected = fmt.Errorf("%w: fix the PIN and restart Ella Core", err)
+		if m.rejected == nil {
+			m.rejected = fmt.Errorf("%w: fix the PIN and restart Ella Core", err)
+		}
 		m.mu.Unlock()
 	}
 
+	held, termErr := m.keys.ActiveTerm()
+	if termErr == nil && held < st.ActiveTerm {
+		err = fmt.Errorf("this node holds the data keys up to term %d, but the cluster encrypts under term %d: %w", held, st.ActiveTerm, err)
+	}
+
 	id, idErr := m.keys.KeyringID()
-	if idErr == nil && bytes.Equal(id, st.KeyringID) {
+	if idErr == nil && bytes.Equal(id, st.KeyringID) && termErr == nil && held >= st.ActiveTerm {
 		s := m.Status()
 		if s.Detail != err.Error() {
 			logger.EllaLog.Warn("Cannot reload the encryption keys: this node keeps its current keys", zap.Error(err))

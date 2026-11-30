@@ -58,7 +58,7 @@ Ella Core carries IP data sessions for 4G and 5G subscribers.
 - **Authentication.** EPS-AKA on 4G, 5G-AKA on 5G.
 - **Subscriber identity concealment.** SUCI with the null scheme, Profile A, and Profile B, on 5G.
 - **Ciphering and integrity.** The null, SNOW 3G, and AES algorithms: EEA0/1/2 and EIA0/1/2 on 4G, NEA0/1/2 and NIA0/1/2 on 5G.
-- **Credentials at rest.** K, OPc, OP and the home network private keys are encrypted at rest (TS 33.117 §4.2.3.2.3, TS 33.501 §5.8.1, §5.8.2). See [Encryption at Rest](../explanation/encryption_at_rest.md).
+- **Credentials at rest.** K, OPc, OP and the home network private keys are encrypted at rest (TS 33.117 §4.2.3.2.3, TS 33.501 §5.8.1, §5.8.2). For protection from physical attacks, keep the encryption key on an [HSM](../how_to/use_an_hsm.md). See [Encryption at Rest](../explanation/encryption_at_rest.md).
 
 ### SMS
 

@@ -294,6 +294,54 @@ func TestRestoreEncryptsAPreEncryptionBackup(t *testing.T) {
 	requireSameKeys(t, before, target.db)
 }
 
+func TestRestoreRefusesPlaintextSecretsInAnEncryptedBackup(t *testing.T) {
+	source := newEncryptedNode(t, "")
+	createRestoredSubscriber(t, source.db, restoredIMSI)
+
+	if _, err := source.db.PlainDB().ExecContext(t.Context(), "UPDATE subscribers SET permanentKey = ? WHERE imsi = ?", restoredKi, restoredIMSI); err != nil {
+		t.Fatal(err)
+	}
+
+	backup := backupOf(t, source.db)
+
+	target := newEncryptedNode(t, source.keyPath)
+	catchUp(t, target.db, source.db)
+
+	err := target.db.Restore(t.Context(), backup)
+	if !errors.Is(err, db.ErrUnrestorableBackup) || !strings.Contains(err.Error(), "not encrypted") {
+		t.Fatalf("restore = %v, want %v naming the plaintext secret", err, db.ErrUnrestorableBackup)
+	}
+
+	if _, err := target.db.GetSubscriberCredentials(t.Context(), restoredIMSI); !errors.Is(err, db.ErrNotFound) {
+		t.Fatalf("a refused restore changed the database: %v", err)
+	}
+}
+
+func TestRestoreKeepsPlaintextSecretsOfABackupTakenDuringTheMigration(t *testing.T) {
+	source := newEncryptedNode(t, "")
+	createRestoredSubscriber(t, source.db, restoredIMSI)
+
+	for _, stmt := range []string{
+		"UPDATE subscribers SET permanentKey = '" + restoredKi + "' WHERE imsi = '" + restoredIMSI + "'",
+		"UPDATE encryption_keyring SET state = 'migrating'",
+	} {
+		if _, err := source.db.PlainDB().ExecContext(t.Context(), stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	backup := backupOf(t, source.db)
+
+	target := newEncryptedNode(t, source.keyPath)
+	catchUp(t, target.db, source.db)
+
+	if err := target.db.Restore(t.Context(), backup); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	requireRestoredCredentials(t, target.db)
+}
+
 func TestRestoreOnALockedNode(t *testing.T) {
 	node := newEncryptedNode(t, "")
 	createRestoredSubscriber(t, node.db, restoredIMSI)

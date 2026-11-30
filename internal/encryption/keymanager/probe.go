@@ -5,12 +5,16 @@ package keymanager
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/ellanetworks/core/internal/encryption"
 	"github.com/ellanetworks/core/internal/logger"
 	"go.uber.org/zap"
 )
+
+var probeLoad = load
 
 func (m *Manager) Probe(ctx context.Context) {
 	interval := probeInterval
@@ -32,7 +36,7 @@ func (m *Manager) Probe(ctx context.Context) {
 		m.available.Store(err == nil)
 
 		switch {
-		case err != nil && available:
+		case err != nil && available && !errors.Is(err, encryption.ErrPINRejected):
 			logger.EllaLog.Warn("The encryption key is unavailable: this node keeps its loaded keys", zap.Error(err))
 		case err == nil && !available:
 			logger.EllaLog.Info("The encryption key is available again")
@@ -53,7 +57,11 @@ func (m *Manager) probeKey() error {
 		return err
 	}
 
-	k, err := load(m.cfg.Key)
+	k, err := probeLoad(m.cfg.Key)
+	if errors.Is(err, encryption.ErrPINRejected) {
+		return m.rejectPIN(err)
+	}
+
 	if err != nil {
 		return err
 	}
@@ -67,4 +75,27 @@ func (m *Manager) probeKey() error {
 	}
 
 	return nil
+}
+
+func (m *Manager) rejectPIN(err error) error {
+	m.mu.Lock()
+
+	first := m.rejected == nil
+	if first {
+		m.rejected = fmt.Errorf("%w: fix the PIN and restart Ella Core", err)
+		m.status.Detail = m.rejected.Error()
+	}
+
+	rejected := m.rejected
+
+	m.mu.Unlock()
+
+	m.available.Store(false)
+
+	if first {
+		logger.EllaLog.Error("The token rejected the PIN of the encryption key: Ella Core no longer logs in to it "+
+			"until it restarts, so that it does not lock the token's user PIN", zap.Error(err))
+	}
+
+	return rejected
 }
