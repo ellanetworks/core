@@ -54,8 +54,7 @@ jobs:
       - name: Package the tarball
         id: package
         run: |
-          version="$(cat version/VERSION)"
-          name="ella-core-${version}-linux-${ARCH}"
+          name="ella-core-linux-${ARCH}"
           mkdir -p "dist/${name}"
           cp core LICENSE NOTICE "dist/${name}/"
           cp -r LICENSES "dist/${name}/"

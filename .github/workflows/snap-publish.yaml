@@ -25,6 +25,13 @@ jobs:
         with:
           name: snap-${{ matrix.arch }}
 
+      - name: Determine snap track
+        id: track
+        run: |
+          version="$(cat version/VERSION)"
+          version="${version#v}"
+          echo "track=${version%.*}" >>$GITHUB_OUTPUT
+
       - name: Determine snap file name
         id: find-snap
         run: |
@@ -38,4 +45,4 @@ jobs:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         with:
           snap: ${{ steps.find-snap.outputs.snap_file }}
-          release: 1.23/edge
+          release: ${{ steps.track.outputs.track }}/edge
