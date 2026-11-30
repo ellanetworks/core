@@ -1,17 +1,7 @@
 name: CNTi Essential
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'charts/**'
-      - '.github/cnti/**'
-      - '.github/workflows/cnti.yaml'
-  pull_request:
-    paths:
-      - 'charts/**'
-      - '.github/cnti/**'
-      - '.github/workflows/cnti.yaml'
+  workflow_call:
   workflow_dispatch:
   schedule:
     - cron: '23 8 * * 1'
@@ -22,10 +12,6 @@ permissions:
 defaults:
   run:
     shell: bash
-
-concurrency:
-  group: cnti-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   essential:
@@ -46,6 +32,22 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Download Ella Core image
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        uses: actions/download-artifact@v8
+        with:
+          name: ellacore-image-amd64
+
+      - name: Select Ella Core image
+        run: |
+          if [[ -f ellacore_latest-amd64.tar ]]; then
+            docker load -i ellacore_latest-amd64.tar
+            docker tag ella-core:latest ghcr.io/ellanetworks/ella-core:ci
+            echo "ELLA_CORE_TAG=ci" >> "$GITHUB_ENV"
+          else
+            echo "ELLA_CORE_TAG=main" >> "$GITHUB_ENV"
+          fi
+
       - name: Install kind
         run: |
           mkdir -p "$RUNNER_TEMP/kind-bin"
@@ -60,6 +62,9 @@ jobs:
           mkdir -p /tmp/kind-shared-storage
           sudo modprobe sctp
           kind create cluster --name cnti-testsuite --config .github/cnti/kind.yaml --image "$KIND_NODE_IMAGE" --wait 5m
+          if [[ "$ELLA_CORE_TAG" == ci ]]; then
+            kind load docker-image ghcr.io/ellanetworks/ella-core:ci --name cnti-testsuite
+          fi
 
       - name: Configure the Multus RAN attachment
         run: |
@@ -105,7 +110,7 @@ jobs:
           {
             printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: ella\n  labels:\n    pod-security.kubernetes.io/enforce: privileged\n---\n'
             printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: ella-core-encryption\n  namespace: ella\nstringData:\n  key: %s\n---\n' "$(head -c 32 /dev/urandom | base64)"
-            helm template ella-core charts/ella-core --namespace ella --skip-tests --set image.tag=main
+            helm template ella-core charts/ella-core --namespace ella --skip-tests --set image.tag="$ELLA_CORE_TAG"
           } > .github/cnti/rendered/ella-core.yaml
 
       - name: Run CNTi essential tests
@@ -125,7 +130,7 @@ jobs:
           kubectl create namespace ella
           kubectl label namespace ella pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/warn=privileged
           kubectl -n ella create secret generic ella-core-encryption --from-literal=key="$(head -c 32 /dev/urandom | base64)"
-          helm install ella-core charts/ella-core --namespace ella --set image.tag=main
+          helm install ella-core charts/ella-core --namespace ella --set image.tag="$ELLA_CORE_TAG"
           kubectl -n ella wait --for=jsonpath='{.status.phase}'=Running pod/ella-core-0 --timeout=10m
           kubectl -n ella port-forward pod/ella-core-0 5002:5002 &
           sleep 5
