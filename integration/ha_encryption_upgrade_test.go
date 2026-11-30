@@ -21,6 +21,7 @@ const (
 	migrationBulkSubscribers = 5000
 	migrationAuthTester      = "ella-core-tester-1"
 	disruptionGrace          = 30 * time.Second
+	s1enbScenarioIMSI        = "001017271246600"
 )
 
 var migrationAuthScenarios = []string{
@@ -222,6 +223,21 @@ func (a *authLoop) report(t *testing.T) {
 	}
 
 	HALogf(t, "authentications during the upgrade: %v succeeded, %d failed while a node restarted", ok, tolerated)
+}
+
+func (a *authLoop) lastFailures() map[string]string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	out := map[string]string{}
+
+	for _, r := range a.runs {
+		if r.err != nil {
+			out[r.scenario] = r.err.Error()
+		}
+	}
+
+	return out
 }
 
 func (a *authLoop) succeededSince(since time.Time) map[string]int {
@@ -458,6 +474,13 @@ func TestIntegrationHAEncryptionUpgradeFailover(t *testing.T) {
 
 	setUpUpgradeTraffic(t, ctx, dc, haRollingComposeDir, clients)
 
+	if err := clients[0].CreateSubscriber(ctx, &client.CreateSubscriberOptions{
+		Imsi: s1enbScenarioIMSI, Key: scenarios.DefaultKey, OPc: scenarios.DefaultOPC,
+		SequenceNumber: scenarios.DefaultSequenceNumber, ProfileName: scenarios.DefaultProfileName,
+	}); err != nil {
+		t.Fatalf("create the 4G subscriber: %v", err)
+	}
+
 	assertPlaintextPresent(t, ctx, containers, secrets, "on the baseline")
 
 	auth := startAuthLoop(t, ctx, dc, clients, []int{1, 2, 3})
@@ -552,7 +575,7 @@ func TestIntegrationHAEncryptionUpgradeFailover(t *testing.T) {
 		}
 
 		if time.Since(since) > 5*time.Minute {
-			t.Fatalf("authentications after the migration: %v", ok)
+			t.Fatalf("authentications after the migration: %v; last failures: %v", ok, auth.lastFailures())
 		}
 
 		time.Sleep(2 * time.Second)
@@ -606,7 +629,9 @@ func TestIntegrationHAEncryptionUpgradeMemberDown(t *testing.T) {
 	order := rollingOrder(t, ctx, clients)
 	down := order[0]
 
-	HALogf(t, "=== upgrade node %d, then stop it ===", down)
+	up := order[1:]
+
+	HALogf(t, "=== upgrade node %d, give it another key file, and drain it ===", down)
 
 	swapNodeImage(t, ctx, dc, down, rollingTargetImage)
 
@@ -614,28 +639,11 @@ func TestIntegrationHAEncryptionUpgradeMemberDown(t *testing.T) {
 		t.Fatalf("node %d not ready on the target image: %v", down, err)
 	}
 
-	downID, err := nodeIDOf(ctx, clients[down-1])
-	if err != nil {
-		t.Fatalf("resolve node %d: %v", down, err)
-	}
+	writeNodeFile(t, ctx, dc, containers[down-1], encryptionKeyPath, newFileKey(t))
+	drainNode(t, ctx, clients[up[0]-1], down)
 
-	if err := waitForSchemaCondition(ctx, clients[down-1], func(s *client.Status) error {
-		if p := s.Cluster.PendingMigration; p == nil || p.LaggardNodeId == downID {
-			return fmt.Errorf("node %d is not recorded on the target schema yet: %+v", down, p)
-		}
-
-		return nil
-	}, 2*time.Minute); err != nil {
-		t.Fatal(err)
-	}
-
-	stopNode(t, ctx, dc, haRollingComposeDir, down)
-
-	stray := newFileKey(t)
-	writeNodeFile(t, ctx, dc, containers[down-1], encryptionKeyPath, stray)
-
-	for _, n := range order[1:] {
-		HALogf(t, "=== upgrade node %d while node %d is down ===", n, down)
+	for _, n := range up {
+		HALogf(t, "=== upgrade node %d ===", n)
 
 		swapNodeImage(t, ctx, dc, n, rollingTargetImage)
 
@@ -644,10 +652,13 @@ func TestIntegrationHAEncryptionUpgradeMemberDown(t *testing.T) {
 		}
 	}
 
-	up := order[1:]
-	leaderNode := waitForLeaderAmong(t, ctx, clients, up, 2*time.Minute)
-
 	waitForAudit(t, ctx, clients, "initialize_encryption", 1, 3*time.Minute)
+
+	leaderNode := waitForLeaderAmong(t, ctx, clients, up, time.Minute)
+
+	HALogf(t, "=== node %d is locked by its own key file, then goes down ===", down)
+
+	waitForLockReason(t, ctx, down, "matches none of the cluster's keys", 2*time.Minute)
 
 	upContainers := []string{containers[up[0]-1], containers[up[1]-1]}
 
@@ -665,11 +676,13 @@ func TestIntegrationHAEncryptionUpgradeMemberDown(t *testing.T) {
 		waitForMember(t, ctx, clients[leaderNode-1], n, "at a local term", func(m client.ClusterMember) bool { return m.LocalTerm >= 1 }, 2*time.Minute)
 	}
 
-	time.Sleep(15 * time.Second)
-
 	waitForMember(t, ctx, clients[leaderNode-1], down, "locked without a local term", func(m client.ClusterMember) bool {
 		return m.Locked && m.LocalTerm == 0
 	}, time.Minute)
+
+	stopNode(t, ctx, dc, haRollingComposeDir, down)
+
+	time.Sleep(15 * time.Second)
 
 	assertPlaintextPresent(t, ctx, upContainers, secrets, "while the migration waits for the down node")
 
@@ -677,9 +690,14 @@ func TestIntegrationHAEncryptionUpgradeMemberDown(t *testing.T) {
 		assertCredentials(t, ctx, clients[n-1], secrets.imsi, secrets.key, secrets.opc, fmt.Sprintf("on node %d during the migration", n))
 	}
 
-	HALogf(t, "=== node %d returns with another key file, and is locked ===", down)
+	HALogf(t, "=== node %d returns, still locked by its own key file ===", down)
 
 	startNode(t, ctx, dc, haRollingComposeDir, down)
+
+	if err := waitForNodeReady(ctx, clients[down-1]); err != nil {
+		t.Fatalf("node %d not ready after its restart: %v", down, err)
+	}
+
 	waitForLockReason(t, ctx, down, "matches none of the cluster's keys", 2*time.Minute)
 
 	HALog(t, "=== following the upgrade guide, delete its key file: it fetches the cluster's ===")
@@ -687,6 +705,7 @@ func TestIntegrationHAEncryptionUpgradeMemberDown(t *testing.T) {
 	mustNodeShell(t, ctx, containers[down-1], "rm /data/encryption.key")
 
 	waitForEncryptionCheck(t, ctx, down, true, 2*time.Minute)
+	resumeNode(t, ctx, clients[leaderNode-1], down)
 
 	clusterKey := mustReadNodeFile(t, ctx, containers[leaderNode-1], encryptionKeyPath)
 	if got := mustReadNodeFile(t, ctx, containers[down-1], encryptionKeyPath); string(got) != string(clusterKey) {
