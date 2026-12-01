@@ -458,6 +458,27 @@ func (s NetLocAccessSupport) String() string {
 
 func (s NetLocAccessSupport) Known() bool { return netLocAccessSupportNames.Has(uint32(s)) }
 
+type AFRequestedData uint32
+
+const AFRequestedEPCLevelIdentities AFRequestedData = 1 << 0
+
+type UserEquipmentInfoType uint32
+
+const (
+	UserEquipmentIMEISV        UserEquipmentInfoType = 0
+	UserEquipmentMAC           UserEquipmentInfoType = 1
+	UserEquipmentEUI64         UserEquipmentInfoType = 2
+	UserEquipmentModifiedEUI64 UserEquipmentInfoType = 3
+)
+
+var userEquipmentInfoTypeNames = tgpp.EnumNames{"IMEISV", "MAC", "EUI64", "MODIFIED_EUI64"}
+
+func (t UserEquipmentInfoType) String() string {
+	return userEquipmentInfoTypeNames.Name("UserEquipmentInfoType", uint32(t))
+}
+
+func (t UserEquipmentInfoType) Known() bool { return userEquipmentInfoTypeNames.Has(uint32(t)) }
+
 type RequiredAccessInfo uint32
 
 const (
