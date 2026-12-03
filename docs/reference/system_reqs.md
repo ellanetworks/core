@@ -37,3 +37,4 @@ Ella Core should work with most PKCS#11 HSMs. It has been validated on:
 | **Google Cloud HSM** | — | `rsa-oaep` |
 | **Thales Luna Cloud HSM** | FIPS | `aes-gcm`, `rsa-oaep` |
 | **YubiHSM 2** | — | `rsa-oaep` |
+| **SoftHSM** | — | `aes-gcm` |
