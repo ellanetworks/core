@@ -86,8 +86,6 @@ Shrinking is symmetric. Drain the node, then remove it.
 
 Every inter-node connection is mutually authenticated over TLS. Each node owns a long-lived, self-signed cluster certificate. Removing a node immediately revokes its access cluster-wide.
 
-A removed node may miss its own removal, for example when it is partitioned at that moment. Without help, it would keep serving radios and advertising routes on stale state. The cluster therefore remembers every removed node's certificate. Peers refuse it everything except an answer that it was removed, and a node that loses its leader asks its peers. On that answer, or on seeing its own removal, the node stops and records that it was removed, so it does not rejoin on restart. etcd and Vault follow the same approach.
-
 ## Disaster recovery
 
 HA clusters recover from total loss through an offline, backup-driven path. An operator stops every node, seeds one node from a backup archive, and starts it. The remaining voters then rejoin with fresh join tokens. The step-by-step procedure lives in [Backup and Restore](../how_to/backup_and_restore.md).
