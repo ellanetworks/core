@@ -28,13 +28,8 @@ func init() {
 			return runIMSEmergencyCall(ctx, env)
 		},
 		Fixture: func(env scenarios.Env) scenarios.FixtureSpec {
-			emergency := true
-
 			f := scenarios.IMSFixture(env, imsEmergencyCaller)
-			f.DataNetworks = append(f.DataNetworks, scenarios.DataNetworkSpec{
-				Name: imsEmergencyAPN, IPv4Pool: imsEmergencyPool, DNS: scenarios.DefaultDNS, MTU: scenarios.DefaultMTU,
-				Emergency: &emergency, Slice: scenarios.DefaultSliceName,
-			})
+			f.DataNetworks = append(f.DataNetworks, scenarios.EmergencyDataNetwork(env, imsEmergencyAPN, imsEmergencyPool, imsEmergencyV6Pool))
 
 			return f
 		},

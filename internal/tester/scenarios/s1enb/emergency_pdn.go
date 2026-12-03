@@ -6,10 +6,8 @@ package s1enb
 import (
 	"context"
 	"fmt"
-	"net/netip"
 
 	"github.com/ellanetworks/core/internal/tester/scenarios"
-	"github.com/ellanetworks/core/nas/eps"
 	"github.com/spf13/pflag"
 )
 
@@ -17,6 +15,7 @@ const (
 	emergencyPDNIMSI    = "001017271246951"
 	emergencyAPN        = "sos"
 	emergencyUEIPv4Pool = "10.48.0.0/24"
+	emergencyUEIPv6Pool = "fd58::/48"
 )
 
 func init() {
@@ -28,14 +27,9 @@ func init() {
 	})
 }
 
-func fixtureS1ENBEmergencyPDN(scenarios.Env) scenarios.FixtureSpec {
-	emergency := true
-
+func fixtureS1ENBEmergencyPDN(env scenarios.Env) scenarios.FixtureSpec {
 	return scenarios.FixtureSpec{
-		DataNetworks: []scenarios.DataNetworkSpec{{
-			Name: emergencyAPN, IPv4Pool: emergencyUEIPv4Pool, DNS: scenarios.DefaultDNS, MTU: scenarios.DefaultMTU,
-			Emergency: &emergency, Slice: scenarios.DefaultSliceName,
-		}},
+		DataNetworks:   []scenarios.DataNetworkSpec{scenarios.EmergencyDataNetwork(env, emergencyAPN, emergencyUEIPv4Pool, emergencyUEIPv6Pool)},
 		Subscribers:    []scenarios.SubscriberSpec{scenarios.DefaultSubscriberWith(emergencyPDNIMSI, "")},
 		PCSCFAddresses: scenarios.PCSCFAddresses,
 	}
@@ -55,7 +49,7 @@ func runS1ENBEmergencyPDN(_ context.Context, env scenarios.Env, _ any) error {
 	defer func() { _ = e.Close() }()
 
 	ue := e.NewUE(emergencyPDNIMSI, k, opc)
-	ue.RequestPDNType(uint8(eps.PDNTypeIPv4))
+	ue.RequestPDNType(env.PDUSessionType())
 	ue.RequestPCSCFAddresses()
 
 	res, err := e.Attach(ue, attachTimeout)
@@ -67,20 +61,16 @@ func runS1ENBEmergencyPDN(_ context.Context, env scenarios.Env, _ any) error {
 		return fmt.Errorf("attach accept without EMC BS")
 	}
 
-	pdn, err := e.OpenEmergencyPDN(ue, res.MMEUES1APID, res.ENBUES1APID, uint8(eps.PDNTypeIPv4), attachTimeout)
+	pdn, err := e.OpenEmergencyPDN(ue, res.MMEUES1APID, res.ENBUES1APID, env.PDUSessionType(), attachTimeout)
 	if err != nil {
 		return fmt.Errorf("open the emergency PDN connection: %w", err)
 	}
 
-	if err := assertPDN(pdn, expectedAttach{
-		UEIPv4Subnet:        netip.MustParsePrefix(emergencyUEIPv4Pool),
-		APN:                 emergencyAPN,
-		PDNType:             eps.PDNTypeIPv4,
-		QCI:                 5,
-		ARP:                 1,
-		SessAmbrUplinkBps:   960_000,
-		SessAmbrDownlinkBps: 960_000,
-	}); err != nil {
+	exp := familyExpect(env, emergencyAPN, emergencyUEIPv4Pool)
+	exp.QCI, exp.ARP, exp.RequireGUTI = 5, 1, false
+	exp.SessAmbrUplinkBps, exp.SessAmbrDownlinkBps = 960_000, 960_000
+
+	if err := assertPDN(pdn, exp); err != nil {
 		return fmt.Errorf("emergency PDN connection: %w", err)
 	}
 

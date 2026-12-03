@@ -74,3 +74,14 @@ func RequireEmergencyCallToPSAP(ctx context.Context, ep IMSEndpoint, transport s
 
 	return nil
 }
+
+func EmergencyDataNetwork(env Env, name, ipv4Pool, ipv6Pool string) DataNetworkSpec {
+	emergency := true
+
+	dn := DataNetworkSpec{Name: name, IPv4Pool: ipv4Pool, DNS: DefaultDNS, MTU: DefaultMTU, Emergency: &emergency, Slice: DefaultSliceName}
+	if env.HasIPv6() {
+		dn.IPv6Pool = ipv6Pool
+	}
+
+	return dn
+}

@@ -18,6 +18,7 @@ const (
 	emergencySessionIMSI = "001017271246950"
 	emergencyDNN         = "sos"
 	emergencyUEIPv4Pool  = "10.47.0.0/24"
+	emergencyUEIPv6Pool  = "fd57::/48"
 	emergencyPDUSession  = 2
 )
 
@@ -33,13 +34,8 @@ func init() {
 }
 
 func fixtureEmergencySession(env scenarios.Env) scenarios.FixtureSpec {
-	emergency := true
-
 	return scenarios.FixtureSpec{
-		DataNetworks: []scenarios.DataNetworkSpec{{
-			Name: emergencyDNN, IPv4Pool: emergencyUEIPv4Pool, DNS: scenarios.DefaultDNS, MTU: scenarios.DefaultMTU,
-			Emergency: &emergency, Slice: scenarios.DefaultSliceName,
-		}},
+		DataNetworks:   []scenarios.DataNetworkSpec{scenarios.EmergencyDataNetwork(env, emergencyDNN, emergencyUEIPv4Pool, emergencyUEIPv6Pool)},
 		Subscribers:    []scenarios.SubscriberSpec{scenarios.DefaultSubscriberWith(emergencySessionIMSI, scenarios.DefaultProfileName)},
 		PCSCFAddresses: scenarios.PCSCFAddresses,
 	}
