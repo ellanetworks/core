@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/netip"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -24,22 +23,22 @@ import (
 )
 
 type CreateDataNetworkParams struct {
-	Name      string  `json:"name"`
-	IPv4Pool  string  `json:"ipv4_pool"`
-	IPv6Pool  string  `json:"ipv6_pool,omitempty"`
-	DNS       string  `json:"dns"`
-	MTU       int32   `json:"mtu"`
-	IMS       *bool   `json:"ims,omitempty"`
-	Emergency *string `json:"emergency,omitempty"`
+	Name      string `json:"name"`
+	IPv4Pool  string `json:"ipv4_pool"`
+	IPv6Pool  string `json:"ipv6_pool,omitempty"`
+	DNS       string `json:"dns"`
+	MTU       int32  `json:"mtu"`
+	IMS       *bool  `json:"ims,omitempty"`
+	Emergency *bool  `json:"emergency,omitempty"`
 }
 
 type UpdateDataNetworkParams struct {
-	IPv4Pool  string  `json:"ipv4_pool"`
-	IPv6Pool  string  `json:"ipv6_pool,omitempty"`
-	DNS       string  `json:"dns"`
-	MTU       int32   `json:"mtu"`
-	IMS       *bool   `json:"ims,omitempty"`
-	Emergency *string `json:"emergency,omitempty"`
+	IPv4Pool  string `json:"ipv4_pool"`
+	IPv6Pool  string `json:"ipv6_pool,omitempty"`
+	DNS       string `json:"dns"`
+	MTU       int32  `json:"mtu"`
+	IMS       *bool  `json:"ims,omitempty"`
+	Emergency *bool  `json:"emergency,omitempty"`
 }
 
 type DataNetworkStatus struct {
@@ -59,7 +58,7 @@ type DataNetwork struct {
 	DNS            string                   `json:"dns"`
 	MTU            int32                    `json:"mtu"`
 	IMS            bool                     `json:"ims"`
-	Emergency      string                   `json:"emergency"`
+	Emergency      bool                     `json:"emergency"`
 	Status         DataNetworkStatus        `json:"status"`
 	IPAllocation   *DataNetworkIPAllocation `json:"ip_allocation,omitempty"`
 	IPv6Allocation *DataNetworkIPAllocation `json:"ipv6_allocation,omitempty"`
@@ -447,10 +446,10 @@ func CreateDataNetwork(dbInstance *db.Database) http.Handler {
 			DNS:       createDataNetworkParams.DNS,
 			MTU:       createDataNetworkParams.MTU,
 			IMS:       boolOr(createDataNetworkParams.IMS, createDataNetworkParams.Name == models.IMSDataNetworkName),
-			Emergency: stringOr(createDataNetworkParams.Emergency, db.EmergencyOff),
+			Emergency: boolOr(createDataNetworkParams.Emergency, false),
 		}
 
-		if dbDataNetwork.EmergencyEnabled() && createDataNetworkParams.IMS == nil {
+		if dbDataNetwork.Emergency && createDataNetworkParams.IMS == nil {
 			dbDataNetwork.IMS = false
 		}
 
@@ -540,7 +539,7 @@ func UpdateDataNetwork(dbInstance *db.Database, imsProfiles IMSProfileNotifier) 
 			DNS:       updateDataNetworkParams.DNS,
 			MTU:       updateDataNetworkParams.MTU,
 			IMS:       boolOr(updateDataNetworkParams.IMS, existing.IMS),
-			Emergency: stringOr(updateDataNetworkParams.Emergency, existing.Emergency),
+			Emergency: boolOr(updateDataNetworkParams.Emergency, existing.Emergency),
 		}
 
 		if status, err := checkEmergency(r.Context(), dbInstance, dn, existing); err != nil {
@@ -581,23 +580,9 @@ func UpdateDataNetwork(dbInstance *db.Database, imsProfiles IMSProfileNotifier) 
 	})
 }
 
-var emergencyValues = []string{db.EmergencyOff, db.EmergencySIMRequired, db.EmergencyAnyPhone}
-
-func stringOr(v *string, fallback string) string {
-	if v == nil {
-		return fallback
-	}
-
-	return *v
-}
-
 func checkEmergency(ctx context.Context, dbInstance *db.Database, dn *db.DataNetwork, existing *db.DataNetwork) (int, error) {
-	if !slices.Contains(emergencyValues, dn.Emergency) {
-		return http.StatusBadRequest, fmt.Errorf("invalid emergency - must be %q, %q or %q", db.EmergencyOff, db.EmergencySIMRequired, db.EmergencyAnyPhone)
-	}
-
-	if !dn.EmergencyEnabled() || (existing != nil && existing.EmergencyEnabled()) {
-		if dn.EmergencyEnabled() && dn.IMS {
+	if !dn.Emergency || (existing != nil && existing.Emergency) {
+		if dn.Emergency && dn.IMS {
 			return http.StatusBadRequest, errors.New("an emergency data network gets the IMS handling of an ims data network; ims must be false")
 		}
 
@@ -614,7 +599,7 @@ func checkEmergency(ctx context.Context, dbInstance *db.Database, dn *db.DataNet
 	}
 
 	for _, other := range all {
-		if other.Name != dn.Name && other.EmergencyEnabled() {
+		if other.Name != dn.Name && other.Emergency {
 			return http.StatusConflict, fmt.Errorf("data network %s already serves emergency calls", other.Name)
 		}
 	}

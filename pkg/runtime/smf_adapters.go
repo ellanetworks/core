@@ -485,7 +485,7 @@ func (s *smfDNNStore) Config(ctx context.Context, snssai models.Snssai) (smf.Dat
 		IPv4Pool:         s.dn.IPv4Pool,
 		IPv6Pool:         s.dn.IPv6Pool,
 		IMS:              s.dn.ServesIMS(),
-		Emergency:        s.dn.EmergencyEnabled(),
+		Emergency:        s.dn.Emergency,
 		NAT:              forwarding.NAT,
 		LocalSwitch:      forwarding.LocalSwitch,
 		SliceDataNetwork: forwarding.Key(),

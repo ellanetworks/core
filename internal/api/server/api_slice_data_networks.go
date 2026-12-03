@@ -134,7 +134,7 @@ func CreateSliceDataNetwork(dbInstance *db.Database) http.Handler {
 			return
 		}
 
-		if dataNetwork.EmergencyEnabled() {
+		if dataNetwork.Emergency {
 			served, err := slicesServing(r.Context(), dbInstance, dataNetwork.ID)
 			if err != nil {
 				writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list the slices of the data network", err, logger.APILog)
@@ -313,7 +313,7 @@ func checkSliceServesDataNetwork(ctx context.Context, dbInstance *db.Database, s
 }
 
 func validateForwarding(dn *db.DataNetwork, nat, localSwitch *bool) error {
-	if !dn.EmergencyEnabled() {
+	if !dn.Emergency {
 		return validateIMSForwarding(dn.IMS, nat, localSwitch)
 	}
 

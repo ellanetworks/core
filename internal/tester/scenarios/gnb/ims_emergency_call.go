@@ -30,7 +30,7 @@ func init() {
 			return runIMSEmergencyCall(ctx, env)
 		},
 		Fixture: func(env scenarios.Env) scenarios.FixtureSpec {
-			emergency := "sim_required"
+			emergency := true
 
 			f := scenarios.IMSFixture(env, imsEmergencyCaller)
 			f.DataNetworks = append(f.DataNetworks, scenarios.DataNetworkSpec{

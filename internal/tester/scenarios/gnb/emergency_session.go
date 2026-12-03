@@ -33,7 +33,7 @@ func init() {
 }
 
 func fixtureEmergencySession(env scenarios.Env) scenarios.FixtureSpec {
-	emergency := "sim_required"
+	emergency := true
 
 	return scenarios.FixtureSpec{
 		DataNetworks: []scenarios.DataNetworkSpec{{

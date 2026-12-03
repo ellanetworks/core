@@ -21,7 +21,7 @@ func (db *Database) EmergencyConfig(ctx context.Context) (models.EmergencyConfig
 	}
 
 	for _, dn := range dataNetworks {
-		if !dn.EmergencyEnabled() {
+		if !dn.Emergency {
 			continue
 		}
 
@@ -45,7 +45,7 @@ func (db *Database) EmergencyConfig(ctx context.Context) (models.EmergencyConfig
 				snssai.Sd = *slice.Sd
 			}
 
-			return models.EmergencyConfig{DataNetwork: dn.Name, Snssai: snssai, SIMRequired: dn.Emergency == EmergencySIMRequired}, true, nil
+			return models.EmergencyConfig{DataNetwork: dn.Name, Snssai: snssai}, true, nil
 		}
 
 		return models.EmergencyConfig{}, false, nil
@@ -65,7 +65,7 @@ func (db *Database) EmergencyIsolation(ctx context.Context) ([]string, string, b
 	}
 
 	for _, dn := range dataNetworks {
-		if !dn.EmergencyEnabled() {
+		if !dn.Emergency {
 			continue
 		}
 

@@ -35,7 +35,7 @@ type DataNetwork struct {
 	DNS            string                   `json:"dns,omitempty"`
 	MTU            int32                    `json:"mtu,omitempty"`
 	IMS            bool                     `json:"ims"`
-	Emergency      string                   `json:"emergency"`
+	Emergency      bool                     `json:"emergency"`
 	IPAllocation   *DataNetworkIPAllocation `json:"ip_allocation,omitempty"`
 	IPv6Allocation *DataNetworkIPAllocation `json:"ipv6_allocation,omitempty"`
 }
@@ -46,13 +46,13 @@ type GetDataNetworkResponse struct {
 }
 
 type CreateDataNetworkParams struct {
-	Name      string  `json:"name"`
-	IPv4Pool  string  `json:"ipv4_pool,omitempty"`
-	IPv6Pool  string  `json:"ipv6_pool,omitempty"`
-	DNS       string  `json:"dns,omitempty"`
-	MTU       int32   `json:"mtu,omitempty"`
-	IMS       *bool   `json:"ims,omitempty"`
-	Emergency *string `json:"emergency,omitempty"`
+	Name      string `json:"name"`
+	IPv4Pool  string `json:"ipv4_pool,omitempty"`
+	IPv6Pool  string `json:"ipv6_pool,omitempty"`
+	DNS       string `json:"dns,omitempty"`
+	MTU       int32  `json:"mtu,omitempty"`
+	IMS       *bool  `json:"ims,omitempty"`
+	Emergency *bool  `json:"emergency,omitempty"`
 }
 
 type CreateDataNetworkResponse struct {
@@ -61,12 +61,12 @@ type CreateDataNetworkResponse struct {
 }
 
 type UpdateDataNetworkParams struct {
-	IPv4Pool  string  `json:"ipv4_pool,omitempty"`
-	IPv6Pool  string  `json:"ipv6_pool,omitempty"`
-	DNS       string  `json:"dns,omitempty"`
-	MTU       int32   `json:"mtu,omitempty"`
-	IMS       *bool   `json:"ims,omitempty"`
-	Emergency *string `json:"emergency,omitempty"`
+	IPv4Pool  string `json:"ipv4_pool,omitempty"`
+	IPv6Pool  string `json:"ipv6_pool,omitempty"`
+	DNS       string `json:"dns,omitempty"`
+	MTU       int32  `json:"mtu,omitempty"`
+	IMS       *bool  `json:"ims,omitempty"`
+	Emergency *bool  `json:"emergency,omitempty"`
 }
 
 type DeleteDataNetworkResponseResult struct {

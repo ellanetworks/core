@@ -18,7 +18,6 @@ var (
 type EmergencyConfig struct {
 	DataNetwork string
 	Snssai      Snssai
-	SIMRequired bool
 }
 
 const EmergencyPolicyID = "emergency"

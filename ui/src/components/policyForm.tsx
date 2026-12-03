@@ -148,7 +148,7 @@ export const useNetworkOptions = (open: boolean, slice?: string) => {
 
   return {
     dataNetworks: dataNetworksQuery.data
-      ?.filter((dn) => (dn.emergency ?? "off") === "off")
+      ?.filter((dn) => !dn.emergency)
       .map((dn) => dn.name),
     servedDataNetworks: servedQuery.data?.items.map((dn) => dn.data_network),
     imsDataNetworks: dataNetworksQuery.data

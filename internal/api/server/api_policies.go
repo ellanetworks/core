@@ -671,7 +671,7 @@ func CreatePolicy(dbInstance *db.Database, imsProfiles IMSProfileNotifier) http.
 			return
 		}
 
-		if dataNetwork.EmergencyEnabled() {
+		if dataNetwork.Emergency {
 			writeError(r.Context(), w, http.StatusConflict, "Data network "+dataNetwork.Name+" serves emergency calls; policies cannot use it", nil, logger.APILog)
 			return
 		}
@@ -818,7 +818,7 @@ func UpdatePolicy(dbInstance *db.Database, imsProfiles IMSProfileNotifier) http.
 			return
 		}
 
-		if dataNetwork.EmergencyEnabled() {
+		if dataNetwork.Emergency {
 			writeError(r.Context(), w, http.StatusConflict, "Data network "+dataNetwork.Name+" serves emergency calls; policies cannot use it", nil, logger.APILog)
 			return
 		}

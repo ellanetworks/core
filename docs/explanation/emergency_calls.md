@@ -34,6 +34,6 @@ When the IMS asks over Rx, Ella Core returns the caller's IMSI, MSISDN and IMEIS
 
 ## Not supported yet
 
-- Emergency attach and emergency registration, for phones without service, such as phones without a SIM or with a SIM the network does not know.
+- Emergency attach and emergency registration, for phones without service, such as phones without a SIM or with a SIM the network does not know. Ella Core rejects them, and the phone tries another network.
 - The Emergency Number List.
 - Network-provided location to the IMS over Rx.

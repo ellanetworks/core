@@ -108,7 +108,7 @@ describe("CreateDataNetworkModal", () => {
       dns: "8.8.8.8",
       mtu: 1400,
       ims: false,
-      emergency: "off",
+      emergency: false,
     });
   });
 
@@ -182,7 +182,7 @@ describe("EditDataNetworkModal", () => {
     dns: "8.8.8.8",
     mtu: 1456,
     ims: false,
-    emergency: "off" as const,
+    emergency: false,
   };
 
   it("seeds from initialData and locks the name", () => {
@@ -227,7 +227,7 @@ describe("EditDataNetworkModal", () => {
       dns: "8.8.8.8",
       mtu: 1456,
       ims: false,
-      emergency: "off",
+      emergency: false,
     });
   });
 
@@ -271,8 +271,7 @@ describe("EditDataNetworkModal", () => {
       { auth: {} },
     );
 
-    await user.click(screen.getByRole("combobox", { name: "Emergency calls" }));
-    await user.click(screen.getByRole("option", { name: "Phones with a SIM" }));
+    await user.click(screen.getByRole("switch", { name: "Emergency calls" }));
     expect(screen.queryByRole("switch", { name: IMS_SWITCH })).toBeNull();
     await waitFor(() => expect(button(/^Update$/)).toBeEnabled());
     await user.click(button(/^Update$/));
@@ -280,7 +279,7 @@ describe("EditDataNetworkModal", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(api.lastRequest(`${PATH}/sos`)?.body).toMatchObject({
       ims: false,
-      emergency: "sim_required",
+      emergency: true,
     });
   });
 });

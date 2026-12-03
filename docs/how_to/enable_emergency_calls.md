@@ -15,7 +15,7 @@ This guide lets phones on your network make emergency calls over 4G and 5G, thro
 
 Go to the **Networking** page and open the **Data Networks** tab.
 
-Click **Create**, enter `sos` as the **Name**, set the IP pool, set **Emergency calls** to **Phones with a SIM**, and click **Create**.
+Click **Create**, enter `sos` as the **Name**, set the IP pool, turn on **Emergency calls**, and click **Create**.
 
 ## 2. Serve it on a slice
 

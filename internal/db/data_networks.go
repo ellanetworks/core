@@ -19,10 +19,6 @@ import (
 const DataNetworksTableName = "data_networks"
 
 const (
-	EmergencyOff         = "off"
-	EmergencySIMRequired = "sim_required"
-	EmergencyAnyPhone    = "any_phone"
-
 	EmergencyARP    = 1
 	LowestPolicyARP = 2
 
@@ -31,7 +27,7 @@ const (
 
 const (
 	dataNetworkColumns       = "id, name, ipPool, ipv6Pool, dns, mtu, ims, emergency"
-	dataNetworkColumnsV31    = "id, name, ipPool, ipv6Pool, dns, mtu, ims, '" + EmergencyOff + "'"
+	dataNetworkColumnsV31    = "id, name, ipPool, ipv6Pool, dns, mtu, ims, FALSE"
 	listDataNetworksPagedSQL = "SELECT %s, COUNT(*) OVER() from " + DataNetworksTableName + " ORDER BY id LIMIT ? OFFSET ?"
 	listAllDataNetworksSQL   = "SELECT %s FROM " + DataNetworksTableName + " ORDER BY id ASC"
 	getDataNetworkSQL        = "SELECT %s from " + DataNetworksTableName + " WHERE name==?"
@@ -52,16 +48,8 @@ func (db *Database) dataNetworkSQL(query string) string {
 	return fmt.Sprintf(query, dataNetworkColumns)
 }
 
-func dataNetworkEmergency(dn *DataNetwork) string {
-	if dn.Emergency == "" {
-		return EmergencyOff
-	}
-
-	return dn.Emergency
-}
-
 func isOneEmergencyError(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "idx_data_networks_one_emergency")
+	return err != nil && strings.Contains(err.Error(), DataNetworksTableName+".emergency")
 }
 
 func (db *Database) EmergencySupported() bool {
@@ -76,7 +64,7 @@ type DataNetwork struct {
 	DNS       string
 	MTU       int32
 	IMS       bool
-	Emergency string
+	Emergency bool
 }
 
 type dataNetworkV31 struct {
@@ -94,11 +82,7 @@ func (dn *DataNetwork) v31() *dataNetworkV31 {
 }
 
 func (dn DataNetwork) ServesIMS() bool {
-	return dn.IMS || dn.EmergencyEnabled()
-}
-
-func (dn DataNetwork) EmergencyEnabled() bool {
-	return dn.Emergency != "" && dn.Emergency != EmergencyOff
+	return dn.IMS || dn.Emergency
 }
 
 func (db *Database) ListDataNetworksPage(ctx context.Context, page, perPage int) (_ []DataNetwork, _ int, err error) {
@@ -181,7 +165,7 @@ func (db *Database) CreateDataNetwork(ctx context.Context, dataNetwork *DataNetw
 
 	if db.EmergencySupported() {
 		_, err = opCreateDataNetworkEmergency.Invoke(ctx, db, dataNetwork)
-	} else if dataNetwork.EmergencyEnabled() {
+	} else if dataNetwork.Emergency {
 		err = ErrMigrationPending
 	} else {
 		_, err = opCreateDataNetwork.Invoke(ctx, db, dataNetwork.v31())
@@ -200,7 +184,7 @@ func (db *Database) UpdateDataNetwork(ctx context.Context, dataNetwork *DataNetw
 
 	if db.EmergencySupported() {
 		_, err = opUpdateDataNetworkEmergency.Invoke(ctx, db, dataNetwork)
-	} else if dataNetwork.EmergencyEnabled() {
+	} else if dataNetwork.Emergency {
 		err = ErrMigrationPending
 	} else {
 		_, err = opUpdateDataNetwork.Invoke(ctx, db, dataNetwork.v31())

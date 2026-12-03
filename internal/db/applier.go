@@ -1036,7 +1036,7 @@ func (db *Database) applyDeleteNetworkSlice(ctx context.Context, p *stringPayloa
 }
 
 func (db *Database) applyCreateDataNetwork(ctx context.Context, dn *DataNetwork) (any, error) {
-	return db.insertDataNetwork(ctx, createDataNetworkSQL, dn.ID, dn.Name, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS, dataNetworkEmergency(dn))
+	return db.insertDataNetwork(ctx, createDataNetworkSQL, dn.ID, dn.Name, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS, dn.Emergency)
 }
 
 func (db *Database) applyCreateDataNetworkV31(ctx context.Context, dn *dataNetworkV31) (any, error) {
@@ -1061,7 +1061,7 @@ func (db *Database) insertDataNetwork(ctx context.Context, query string, args ..
 }
 
 func (db *Database) applyUpdateDataNetwork(ctx context.Context, dn *DataNetwork) (any, error) {
-	return db.editDataNetwork(ctx, editDataNetworkSQL, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS, dataNetworkEmergency(dn), dn.Name)
+	return db.editDataNetwork(ctx, editDataNetworkSQL, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS, dn.Emergency, dn.Name)
 }
 
 func (db *Database) applyUpdateDataNetworkV31(ctx context.Context, dn *dataNetworkV31) (any, error) {

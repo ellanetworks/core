@@ -13,8 +13,6 @@ export type DataNetworkIPAllocation = {
   available: number;
 };
 
-export type Emergency = "off" | "sim_required" | "any_phone";
-
 export type APIDataNetwork = {
   name: string;
   ipv4_pool: string;
@@ -22,7 +20,7 @@ export type APIDataNetwork = {
   dns: string;
   mtu: number;
   ims: boolean;
-  emergency: Emergency;
+  emergency: boolean;
   status?: DataNetworkStatus;
   ip_allocation?: DataNetworkIPAllocation;
   ipv6_allocation?: DataNetworkIPAllocation;
@@ -89,7 +87,7 @@ export const createDataNetwork = async (
   dns: string,
   mtu: number,
   ims: boolean,
-  emergency: Emergency,
+  emergency: boolean,
   ipv6Pool?: string,
 ): Promise<void> => {
   const body: Record<string, unknown> = {
@@ -117,7 +115,7 @@ export const updateDataNetwork = async (
   dns: string,
   mtu: number,
   ims: boolean,
-  emergency: Emergency,
+  emergency: boolean,
   ipv6Pool?: string,
 ): Promise<void> => {
   const body: Record<string, unknown> = {

@@ -12,7 +12,7 @@ import TextControl from "@/components/form/TextControl";
 import {
   DataNetworkFields,
   dataNetworkNameRegex,
-  EmergencySelect,
+  EmergencySwitch,
   emergencySchema,
   IMSSwitch,
   poolAndDnsSchema,
@@ -57,7 +57,7 @@ const CreateDataNetworkModal: React.FC<CreateDataNetworkModalProps> = ({
       dns: "8.8.8.8",
       mtu: 1400,
       ims: false,
-      emergency: "off",
+      emergency: false,
     },
   });
 
@@ -77,7 +77,7 @@ const CreateDataNetworkModal: React.FC<CreateDataNetworkModalProps> = ({
       values.ipv4_pool,
       values.dns,
       values.mtu,
-      values.emergency === "off" && values.ims,
+      !values.emergency && values.ims,
       values.emergency,
       values.ipv6_pool || undefined,
     );
@@ -98,10 +98,10 @@ const CreateDataNetworkModal: React.FC<CreateDataNetworkModalProps> = ({
     >
       <TextControl<FormValues> name="name" label="Name" autoFocus />
       <DataNetworkFields />
-      {emergency === "off" && (
+      {!emergency && (
         <IMSSwitch<FormValues> control={form.control} onChange={onIMSChange} />
       )}
-      <EmergencySelect<FormValues> />
+      <EmergencySwitch<FormValues> control={form.control} />
     </FormDialog>
   );
 };

@@ -11,7 +11,7 @@ import FormDialog from "@/components/form/FormDialog";
 import TextControl from "@/components/form/TextControl";
 import {
   DataNetworkFields,
-  EmergencySelect,
+  EmergencySwitch,
   emergencySchema,
   IMSSwitch,
   poolAndDnsSchema,
@@ -51,7 +51,7 @@ const EditDataNetworkModal: React.FC<EditDataNetworkModalProps> = ({
       dns: initialData.dns,
       mtu: initialData.mtu,
       ims: initialData.ims,
-      emergency: initialData.emergency ?? "off",
+      emergency: initialData.emergency ?? false,
     },
   });
 
@@ -65,7 +65,7 @@ const EditDataNetworkModal: React.FC<EditDataNetworkModalProps> = ({
       values.ipv4_pool,
       values.dns,
       values.mtu,
-      values.emergency === "off" && values.ims,
+      !values.emergency && values.ims,
       values.emergency,
       values.ipv6_pool || undefined,
     );
@@ -86,8 +86,8 @@ const EditDataNetworkModal: React.FC<EditDataNetworkModalProps> = ({
     >
       <TextControl<FormValues> name="name" label="Name" disabled />
       <DataNetworkFields autoFocusPool />
-      {emergency === "off" && <IMSSwitch<FormValues> control={form.control} />}
-      <EmergencySelect<FormValues> />
+      {!emergency && <IMSSwitch<FormValues> control={form.control} />}
+      <EmergencySwitch<FormValues> control={form.control} />
     </FormDialog>
   );
 };

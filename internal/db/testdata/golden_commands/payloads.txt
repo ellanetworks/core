@@ -116,7 +116,7 @@ op CreateDataNetworkWithEmergency schema 33
   DNS string
   MTU int32
   IMS bool
-  Emergency string
+  Emergency bool
 op CreateHomeNetworkKey schema 31
   ID string
   KeyIdentifier int
@@ -710,7 +710,7 @@ op UpdateDataNetworkWithEmergency schema 33
   DNS string
   MTU int32
   IMS bool
-  Emergency string
+  Emergency bool
 op UpdateIMSApplicationServer schema 31
   id string
   name string

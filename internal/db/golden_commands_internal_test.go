@@ -471,10 +471,10 @@ func runGoldenEmergencyWorkload(g *goldenRun) {
 	d := g.db
 	ctx := g.ctx
 
-	sos := &DataNetwork{Name: "golden-sos", IPv4Pool: "10.79.0.0/24", DNS: "8.8.8.8", MTU: 1400, Emergency: EmergencySIMRequired}
+	sos := &DataNetwork{Name: "golden-sos", IPv4Pool: "10.79.0.0/24", DNS: "8.8.8.8", MTU: 1400, Emergency: true}
 	g.must("CreateDataNetworkWithEmergency", d.CreateDataNetwork(ctx, sos))
 
-	sos.Emergency = EmergencyAnyPhone
+	sos.MTU = 1420
 	g.must("UpdateDataNetworkWithEmergency", d.UpdateDataNetwork(ctx, sos))
 }
 

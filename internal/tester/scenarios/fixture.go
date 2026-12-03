@@ -72,7 +72,7 @@ type DataNetworkSpec struct {
 	DNS       string
 	MTU       int32
 	IMS       *bool
-	Emergency *string
+	Emergency *bool
 	Slice     string
 }
 

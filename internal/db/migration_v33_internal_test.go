@@ -26,7 +26,7 @@ func TestMigrationV33ReservesARPOneAndAddsEmergency(t *testing.T) {
 		t.Fatalf("UpdatePolicy: %v", err)
 	}
 
-	if err := database.CreateDataNetwork(ctx, &DataNetwork{Name: "sos", IPv4Pool: "10.45.0.0/24", DNS: "8.8.8.8", MTU: 1400, Emergency: EmergencySIMRequired}); !errors.Is(err, ErrMigrationPending) {
+	if err := database.CreateDataNetwork(ctx, &DataNetwork{Name: "sos", IPv4Pool: "10.45.0.0/24", DNS: "8.8.8.8", MTU: 1400, Emergency: true}); !errors.Is(err, ErrMigrationPending) {
 		t.Fatalf("CreateDataNetwork(emergency) before the migration = %v, want ErrMigrationPending", err)
 	}
 
@@ -34,8 +34,8 @@ func TestMigrationV33ReservesARPOneAndAddsEmergency(t *testing.T) {
 		t.Fatalf("CreateDataNetwork before the migration: %v", err)
 	}
 
-	if dn, err := database.GetDataNetwork(ctx, "sos"); err != nil || dn.Emergency != EmergencyOff {
-		t.Fatalf("GetDataNetwork before the migration = %+v, %v, want emergency off", dn, err)
+	if dn, err := database.GetDataNetwork(ctx, "sos"); err != nil || dn.Emergency {
+		t.Fatalf("GetDataNetwork before the migration = %+v, %v, want no emergency calls", dn, err)
 	}
 
 	if _, err := opMigrateShared.Invoke(ctx, database, &migrateSharedPayload{TargetVersion: emergencySchema}); err != nil {
@@ -51,16 +51,16 @@ func TestMigrationV33ReservesARPOneAndAddsEmergency(t *testing.T) {
 		t.Fatalf("GetDataNetwork: %v", err)
 	}
 
-	dn.Emergency = EmergencyAnyPhone
+	dn.Emergency = true
 	if err := database.UpdateDataNetwork(ctx, dn); err != nil {
 		t.Fatalf("UpdateDataNetwork(emergency): %v", err)
 	}
 
-	if dn, err := database.GetDataNetwork(ctx, "sos"); err != nil || dn.Emergency != EmergencyAnyPhone {
-		t.Fatalf("GetDataNetwork = %+v, %v, want any_phone", dn, err)
+	if dn, err := database.GetDataNetwork(ctx, "sos"); err != nil || !dn.Emergency {
+		t.Fatalf("GetDataNetwork = %+v, %v, want emergency calls", dn, err)
 	}
 
-	err = database.CreateDataNetwork(ctx, &DataNetwork{Name: "sos2", IPv4Pool: "10.46.0.0/24", DNS: "8.8.8.8", MTU: 1400, Emergency: EmergencySIMRequired})
+	err = database.CreateDataNetwork(ctx, &DataNetwork{Name: "sos2", IPv4Pool: "10.46.0.0/24", DNS: "8.8.8.8", MTU: 1400, Emergency: true})
 	if !errors.Is(err, ErrEmergencyDataNetworkExists) {
 		t.Fatalf("second emergency data network = %v, want ErrEmergencyDataNetworkExists", err)
 	}

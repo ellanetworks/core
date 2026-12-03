@@ -11,10 +11,8 @@ import (
 
 func migrateV33(ctx context.Context, tx *sql.Tx) error {
 	for _, stmt := range []string{
-		fmt.Sprintf("ALTER TABLE %s ADD COLUMN emergency TEXT NOT NULL DEFAULT '%s' CHECK (emergency IN ('%s', '%s', '%s'))",
-			DataNetworksTableName, EmergencyOff, EmergencyOff, EmergencySIMRequired, EmergencyAnyPhone),
-		fmt.Sprintf("CREATE UNIQUE INDEX idx_data_networks_one_emergency ON %s((emergency != '%s')) WHERE emergency != '%s'",
-			DataNetworksTableName, EmergencyOff, EmergencyOff),
+		fmt.Sprintf("ALTER TABLE %s ADD COLUMN emergency BOOLEAN NOT NULL DEFAULT FALSE CHECK (emergency IN (0, 1))", DataNetworksTableName),
+		fmt.Sprintf("CREATE UNIQUE INDEX idx_data_networks_one_emergency ON %s(emergency) WHERE emergency", DataNetworksTableName),
 		fmt.Sprintf("UPDATE %s SET arp = %d WHERE arp < %d", PoliciesTableName, LowestPolicyARP, LowestPolicyARP),
 	} {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
