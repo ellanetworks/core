@@ -18,6 +18,7 @@ export type ClusterMember = {
   isLeader: boolean;
   drainState: DrainState;
   drainUpdatedAt?: string;
+  locked?: boolean;
 };
 
 export type AutopilotServer = {

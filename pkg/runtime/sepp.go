@@ -31,7 +31,7 @@ func newSEPP(dbInstance *db.Database, n32 config.N32Interface) *sepp.Manager {
 }
 
 func runSEPP(ctx context.Context, dbInstance *db.Database, m *sepp.Manager) {
-	wakeup, stop := dbInstance.Changefeed().Wakeup(db.TopicRoaming, db.TopicSEPPIdentity, db.TopicOperatorIdentity, db.TopicClusterMembers)
+	wakeup, stop := dbInstance.Changefeed().Wakeup(db.TopicRoaming, db.TopicSEPPIdentity, db.TopicOperatorIdentity, db.TopicClusterMembers, db.TopicEncryptionKeys)
 	defer stop()
 
 	m.Run(ctx, wakeup)
@@ -100,6 +100,10 @@ func seppIdentitySource(dbInstance *db.Database) sepp.IdentitySource {
 
 		if err != nil {
 			return nil, err
+		}
+
+		if identity.KeyUnavailable {
+			return nil, sepp.ErrKeyUnavailable
 		}
 
 		return &sepp.IdentityConfig{SEPPID: identity.SEPPID, FQDN: identity.FQDN, CertChainPEM: identity.CertChainPEM, KeyPEM: identity.KeyPEM, Generated: identity.Source == db.SEPPIdentityGenerated}, nil

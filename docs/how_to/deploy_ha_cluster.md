@@ -32,6 +32,12 @@ Ella Core can be deployed as a high-availability cluster to provide redundancy a
     kubectl label namespace ella pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/warn=privileged
     ```
 
+    Create the encryption key:
+
+    ```bash
+    kubectl -n ella create secret generic ella-core-encryption --from-literal=key="$(openssl rand -base64 32)"
+    ```
+
     Create `values.yaml`. Set `master` to the host interface that connects to your radios, and each node's `ranAddress` to its N2/N3 address:
 
     ```yaml

@@ -1,3 +1,10 @@
+op AddRootWrap schema 32
+  activeTerm uint32
+  keyringSum bytes
+  fingerprint string
+  keyType string
+  mechanism string
+  wrappedRoot bytes
 op AdvanceSubscriberSQN schema 31
   imsi string
   resyncAuts string
@@ -18,6 +25,20 @@ op AllocateIPv6Lease schema 31
   sessionId int
   nodeId pki.NodeID
   leaseId string
+op ChangeKeys schema 32
+  keyringSum bytes
+  term uint32
+  retire bool
+  fingerprint string
+  keyType string
+  mechanism string
+  wrappedRoot bytes
+  keyring bytes
+  upgrade bytes
+  secrets[].table string
+  secrets[].column string
+  secrets[].old bytes
+  secrets[].new bytes
 op ClearDailyUsage schema 31
 op ClearSMSMemoryFull schema 31
   imsi string
@@ -47,6 +68,8 @@ op CompareAndSwapIMSRegistrationSets schema 31
   next.sets{}.defaultIdentity string
   next.sets{}.profileDigest string
   next.sets{}.emergency bool
+op CompleteEncryptionMigration schema 32
+  keyringID bytes
 op ConsumeJoinToken schema 31
   ID string
   ClaimsJSON string
@@ -90,6 +113,12 @@ op CreateHomeNetworkKey schema 31
   KeyIdentifier int
   Scheme string
   PrivateKey string
+op CreateHomeNetworkKeyEncrypted schema 32
+  ID string
+  KeyIdentifier int
+  Scheme string
+  PrivateKey string
+  sealedPrivateKey bytes
 op CreateIMSApplicationServer schema 31
   id string
   name string
@@ -262,6 +291,18 @@ op CreateSubscriber schema 31
   Description string
   Msisdn string
   RoamingPartnerID string
+op CreateSubscriberEncrypted schema 32
+  ID string
+  Imsi string
+  SequenceNumber string
+  PermanentKey string
+  Opc string
+  ProfileID string
+  Description string
+  Msisdn string
+  RoamingPartnerID string
+  sealedPermanentKey bytes
+  sealedOpc bytes
 op CreateUser schema 31
   ID string
   Email string
@@ -369,6 +410,14 @@ op EditSubscriberSeqNum schema 31
   Description string
   Msisdn string
   RoamingPartnerID string
+op EncryptPlaintext schema 32
+  values[].table string
+  values[].column string
+  values[].row string
+  values[].old bytes
+  values[].new bytes
+op ForgetUpgrades schema 32
+  before int64
 op IncrementDailyUsage schema 31
   EpochDay int64
   IMSI string
@@ -389,6 +438,19 @@ op InitClusterJoinHMACKey schema 31
 op InitSEPPCA schema 31
   CertPEM string
   KeyPEM string
+op InitSEPPCAEncrypted schema 32
+  CertPEM string
+  KeyPEM string
+  sealedKeyPEM bytes
+op InitializeEncryption schema 32
+  fingerprint string
+  keyType string
+  mechanism string
+  wrappedRoot bytes
+  keyringID bytes
+  keyring bytes
+  jwtSecret bytes
+  joinHMACKey bytes
 op InitializeOperator schema 31
   ID int
   Mcc string
@@ -402,6 +464,20 @@ op InitializeOperator schema 31
   AmfRegionID int
   AmfSetID int
   ClusterID string
+op InitializeOperatorEncrypted schema 32
+  ID int
+  Mcc string
+  Mnc string
+  OperatorCode string
+  SupportedTACs string
+  Ciphering string
+  Integrity string
+  SpnFullName string
+  SpnShortName string
+  AmfRegionID int
+  AmfSetID int
+  ClusterID string
+  sealedOperatorCode bytes
 op LinkOIDCIdentity schema 31
   issuer string
   clientID string
@@ -435,6 +511,19 @@ op MintJoinToken schema 31
   ExpiresAt int64
   ConsumedAt int64
   ConsumedBy string
+op PruneTerms schema 32
+  keyringSum bytes
+  fingerprint string
+  keyType string
+  mechanism string
+  wrappedRoot bytes
+  keyring bytes
+  remove[] uint32
+  abandoned[].table string
+  abandoned[].column string
+  abandoned[].row string
+  abandoned[].old bytes
+  abandoned[].new bytes
 op PurgeUERegistration schema 31
   imsi string
   type string
@@ -445,6 +534,13 @@ op PutGeneratedSEPPIdentity schema 31
   Source string
   CertChainPEM string
   KeyPEM string
+op PutGeneratedSEPPIdentityEncrypted schema 32
+  SEPPID int
+  FQDN string
+  Source string
+  CertChainPEM string
+  KeyPEM string
+  sealedKeyPEM bytes
 op PutIPSMGWRegistration schema 31
   imsi string
   number string
@@ -456,6 +552,13 @@ op PutSEPPIdentity schema 31
   Source string
   CertChainPEM string
   KeyPEM string
+op PutSEPPIdentityEncrypted schema 32
+  SEPPID int
+  FQDN string
+  Source string
+  CertChainPEM string
+  KeyPEM string
+  sealedKeyPEM bytes
 op RecordSMSWaiting schema 31
   imsi string
   service_centre string
@@ -466,6 +569,12 @@ op RedeemJoinToken schema 31
   node_id pki.NodeID
   fingerprint string
   cert_pem string
+op Reencrypt schema 32
+  values[].table string
+  values[].column string
+  values[].row string
+  values[].old bytes
+  values[].new bytes
 op RegisterUE schema 31
   imsi string
   type string
@@ -497,6 +606,10 @@ op ReplacePCSCFAddresses schema 31
 op ReplaceSEPPCA schema 31
   CertPEM string
   KeyPEM string
+op ReplaceSEPPCAEncrypted schema 32
+  CertPEM string
+  KeyPEM string
+  sealedKeyPEM bytes
 op RotateJWTSecret schema 31
   value bytes
 op SetDefaultPolicy schema 31
@@ -530,6 +643,12 @@ op SetDrainState schema 31
   DrainUpdatedAt int64
 op SetJWTSecret schema 31
   value bytes
+op SetMemberEncryptionKey schema 32
+  nodeId pki.NodeID
+  encryptionKey string
+op SetMemberLocalTerm schema 32
+  nodeId pki.NodeID
+  localTerm uint32
 op SetProfileIMSServiceProfiles schema 31
   profile_id string
   service_profiles map[string]
@@ -661,6 +780,21 @@ op UpdateOIDC schema 31
   groupsClaim string
   groupRoles[].group string
   groupRoles[].roleID int
+op UpdateOIDCEncrypted schema 32
+  enabled bool
+  externalURL string
+  issuer string
+  clientID string
+  clientSecret string
+  displayName string
+  scopes[] string
+  sessionLifetime int64
+  trustUnverifiedEmail bool
+  caCertificate string
+  groupsClaim string
+  groupRoles[].group string
+  groupRoles[].roleID int
+  sealedClientSecret bytes
 op UpdateOperatorAMFIdentity schema 31
   ID int
   Mcc string
@@ -700,6 +834,20 @@ op UpdateOperatorCode schema 31
   AmfRegionID int
   AmfSetID int
   ClusterID string
+op UpdateOperatorCodeEncrypted schema 32
+  ID int
+  Mcc string
+  Mnc string
+  OperatorCode string
+  SupportedTACs string
+  Ciphering string
+  Integrity string
+  SpnFullName string
+  SpnShortName string
+  AmfRegionID int
+  AmfSetID int
+  ClusterID string
+  sealedOperatorCode bytes
 op UpdateOperatorID schema 31
   ID int
   Mcc string
@@ -874,6 +1022,15 @@ op UpdateUserPassword schema 31
   RoleID int
   HashedPassword string
   HasIdentity bool
+op UpgradeEncryption schema 32
+  fingerprint string
+  keyType string
+  mechanism string
+  wrappedRoot bytes
+  keyringID bytes
+  keyring bytes
+  jwtSecret bytes
+  joinHMACKey bytes
 op UpsertClusterMember schema 31
   NodeID string
   AMFPointer int

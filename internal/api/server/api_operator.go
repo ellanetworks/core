@@ -181,6 +181,11 @@ func GetOperator(dbInstance *db.Database) http.Handler {
 
 		keyResponses := make([]HomeNetworkKeyResponse, 0, len(hnKeys))
 		for _, k := range hnKeys {
+			if k.PrivateKey == "" {
+				keyResponses = append(keyResponses, HomeNetworkKeyResponse{ID: k.ID, KeyIdentifier: k.KeyIdentifier, Scheme: k.Scheme})
+				continue
+			}
+
 			pubKey, err := k.GetPublicKey()
 			if err != nil {
 				logger.APILog.Warn("Failed to derive public key", zap.String("id", k.ID), zap.Error(err))

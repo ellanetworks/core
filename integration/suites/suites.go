@@ -113,6 +113,8 @@ const (
 	IMSSMS           Name = "ims-sms"
 	Scale            Name = "scale"
 	RANTrace         Name = "ran-trace"
+	HAEncryption     Name = "ha-encryption"
+	EncryptUpgrade   Name = "encryption-upgrade"
 )
 
 type Definition struct {
@@ -129,6 +131,8 @@ const gobgpPeerBuild = "docker build -t gobgp-peer:latest " +
 	"-f integration/compose/bgp/Dockerfile.gobgp integration/compose/bgp/"
 
 const vrfImageBuild = "sh integration/compose/vrf/build-image.sh"
+
+const encryptionImageBuild = "sh integration/compose/ha-encryption/build-image.sh"
 
 var Definitions = map[Name]Definition{
 	Datapath4G:       {Profile: ProfileFull, Timeout: "30m", NeedsTester: true},
@@ -161,6 +165,8 @@ var Definitions = map[Name]Definition{
 	IMSSMS:           {Profile: ProfileMinimal, Timeout: "15m", NeedsTester: true, NeedsSMSC: true, NeedsIMS: true, Setup: "sudo modprobe -a esp4 esp6 xfrm_user"},
 	Scale:            {Profile: ProfileMinimal, Timeout: "20m", NeedsTester: true},
 	RANTrace:         {Profile: ProfileMinimal, Timeout: "15m", NeedsTester: true},
+	HAEncryption:     {Profile: ProfileMinimal, Timeout: "45m", Setup: encryptionImageBuild},
+	EncryptUpgrade:   {Profile: ProfileMinimal, Timeout: "45m", NeedsTester: true, Setup: "integration/compose/ha-rolling/build-images.sh"},
 }
 
 var Exempt = map[string]string{

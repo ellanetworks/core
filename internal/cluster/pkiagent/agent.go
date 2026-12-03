@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/ellanetworks/core/internal/cluster/listener"
+	"github.com/ellanetworks/core/internal/encryption/keymanager"
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/pki"
 	"go.uber.org/zap"
@@ -40,12 +41,20 @@ const (
 	peerPinsFile = "peer-pins.json"
 )
 
+var ErrJoinRefused = errors.New("the cluster refused this node")
+
+type KeyExchange interface {
+	JoinOffer(ctx context.Context) (*keymanager.JoinOffer, error)
+	TakeJoinReply(ctx context.Context, offer *keymanager.JoinOffer, reply *keymanager.JoinReply) error
+}
+
 // Agent manages the local node's cluster cert.
 type Agent struct {
 	NodeID      string
 	ClusterID   string
 	DataDir     string
 	BindAddress string
+	Keys        KeyExchange
 
 	current atomic.Pointer[tls.Certificate]
 }
@@ -191,10 +200,11 @@ func (a *Agent) GenerateAndPersist() error {
 
 // RegisterRequest is the wire format posted to /cluster/pki/register.
 type RegisterRequest struct {
-	CertPEM   string     `json:"certPEM"`
-	Token     string     `json:"token,omitempty"`
-	NodeID    pki.NodeID `json:"nodeID"`
-	ClusterID string     `json:"clusterID"`
+	CertPEM    string                `json:"certPEM"`
+	Token      string                `json:"token,omitempty"`
+	NodeID     pki.NodeID            `json:"nodeID"`
+	ClusterID  string                `json:"clusterID"`
+	Encryption *keymanager.JoinOffer `json:"encryption,omitempty"`
 }
 
 // PinRecord is one entry in cluster_node_certs as carried over the
@@ -210,8 +220,9 @@ type PinRecord struct {
 // registration committed; the caller persists it so its listener
 // can verify peers before Raft replication catches up.
 type RegisterResponse struct {
-	Fingerprint string      `json:"fingerprint"`
-	Pins        []PinRecord `json:"pins"`
+	Fingerprint string                `json:"fingerprint"`
+	Pins        []PinRecord           `json:"pins"`
+	Encryption  *keymanager.JoinReply `json:"encryption,omitempty"`
 }
 
 // JoinFlow runs on a fresh node. It reads the token's claims (without
@@ -257,8 +268,24 @@ func (a *Agent) JoinFlow(ctx context.Context, serverAddr, token string) error {
 
 	defer client.CloseIdleConnections()
 
-	if err := a.postRegister(ctx, client, "https://"+serverAddr+"/cluster/pki/register", token, certPEM); err != nil {
+	var offer *keymanager.JoinOffer
+
+	if a.Keys != nil {
+		if offer, err = a.Keys.JoinOffer(ctx); err != nil {
+			return fmt.Errorf("read this node's encryption key: %w", err)
+		}
+	}
+
+	reply, err := a.postRegister(ctx, client, "https://"+serverAddr+"/cluster/pki/register", token, certPEM, offer)
+	if err != nil {
 		return err
+	}
+
+	if a.Keys != nil {
+		if err := a.Keys.TakeJoinReply(ctx, offer, reply.Encryption); err != nil {
+			logger.EllaLog.Error("Joined, but could not take the cluster's encryption key file: this node stays locked until it can",
+				zap.Error(err))
+		}
 	}
 
 	if err := a.installCert(certPEM, keyPEM, cert); err != nil {
@@ -337,20 +364,21 @@ func (a *Agent) discardJoinCert() {
 	}
 }
 
-func (a *Agent) postRegister(ctx context.Context, client *http.Client, url, token string, certPEM []byte) error {
+func (a *Agent) postRegister(ctx context.Context, client *http.Client, url, token string, certPEM []byte, offer *keymanager.JoinOffer) (*RegisterResponse, error) {
 	body, err := json.Marshal(RegisterRequest{
-		CertPEM:   string(certPEM),
-		Token:     token,
-		NodeID:    pki.NodeID(a.NodeID),
-		ClusterID: a.ClusterID,
+		CertPEM:    string(certPEM),
+		Token:      token,
+		NodeID:     pki.NodeID(a.NodeID),
+		ClusterID:  a.ClusterID,
+		Encryption: offer,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -362,7 +390,7 @@ func (a *Agent) postRegister(ctx context.Context, client *http.Client, url, toke
 		logger.EllaLog.Warn("cluster PKI register request failed",
 			zap.String("url", url), zap.Error(err))
 
-		return errors.New("could not reach the cluster address")
+		return nil, errors.New("could not reach the cluster address")
 	}
 
 	defer func() { _ = resp.Body.Close() }()
@@ -374,22 +402,38 @@ func (a *Agent) postRegister(ctx context.Context, client *http.Client, url, toke
 			zap.String("url", url), zap.Int("status", resp.StatusCode),
 			zap.String("body", string(msg)))
 
-		return fmt.Errorf("the cluster rejected this node's registration (status %d)", resp.StatusCode)
+		if resp.StatusCode == http.StatusPreconditionFailed {
+			return nil, fmt.Errorf("%w: %s", ErrJoinRefused, refusal(msg))
+		}
+
+		return nil, fmt.Errorf("the cluster rejected this node's registration (status %d)", resp.StatusCode)
 	}
 
 	var out RegisterResponse
 
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 256<<10)).Decode(&out); err != nil {
-		return fmt.Errorf("decode register response: %w", err)
+		return nil, fmt.Errorf("decode register response: %w", err)
 	}
 
 	if len(out.Pins) > 0 {
 		if err := a.storePeerPins(out.Pins); err != nil {
-			return fmt.Errorf("persist peer pins: %w", err)
+			return nil, fmt.Errorf("persist peer pins: %w", err)
 		}
 	}
 
-	return nil
+	return &out, nil
+}
+
+func refusal(body []byte) string {
+	var e struct {
+		Error string `json:"error"`
+	}
+
+	if json.Unmarshal(body, &e) == nil && e.Error != "" {
+		return e.Error
+	}
+
+	return "no reason given"
 }
 
 func (a *Agent) path(name string) string {

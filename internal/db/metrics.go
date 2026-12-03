@@ -122,6 +122,7 @@ func RegisterMetrics(db *Database) {
 	prometheus.MustRegister(newMetricsCollector(db))
 	prometheus.MustRegister(DBQueryDuration)
 	prometheus.MustRegister(DBQueriesTotal)
+	prometheus.MustRegister(undecryptableReads)
 }
 
 // GetSize returns the on-disk size of the database file in bytes.

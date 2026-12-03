@@ -11,6 +11,7 @@ The cluster must meet the [Kubernetes requirements](https://docs.ellanetworks.co
 ```bash
 kubectl create namespace ella
 kubectl label namespace ella pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/warn=privileged
+kubectl create secret generic ella-core-encryption --namespace ella --from-literal=key="$(openssl rand -base64 32)"
 helm install ella-core oci://ghcr.io/ellanetworks/charts/ella-core --namespace ella -f values.yaml
 ```
 
@@ -51,7 +52,9 @@ See [Install](https://docs.ellanetworks.com/core/how_to/install/) and [Deploy a 
 | `ran.networkAttachment.master` | `eth1` | Host interface that connects to the radios. |
 | `ran.networkAttachment.mode` | `bridge` | macvlan mode. |
 | `ran.networkAttachment.routes` | `[]` | Routes through the N2/N3 interface, e.g. `{dst: 10.20.0.0/16, gw: 192.168.252.1}` for radios behind a router. |
-| `config` | logging to stdout, `tcx` datapath | [Configuration file](https://docs.ellanetworks.com/core/reference/config_file/) content, merged over the database, interface, API and cluster settings that the chart sets. |
+| `config` | logging to stdout, `tcx` datapath | [Configuration file](https://docs.ellanetworks.com/core/reference/config_file/) content, merged over the database, interface, API, cluster and encryption settings that the chart sets. |
+| `encryption.secretName` | `<release>-encryption` | Secret that holds the encryption key in its `key` key. Unused when `config.encryption.key` is set. |
+| `encryption.previousSecretName` | | Secret that holds the previous encryption key in its `key` key, while changing the encryption key. |
 | `image.repository` | `ghcr.io/ellanetworks/ella-core` | Image repository. |
 | `image.tag` | chart `appVersion` | Image tag. |
 | `image.tagSuffix` | | Suffix appended to the image tag. `-ubi` selects the image based on the Red Hat Universal Base Image. |
@@ -84,6 +87,9 @@ See [Install](https://docs.ellanetworks.com/core/how_to/install/) and [Deploy a 
 | `tolerations` | `[]` | Tolerations. |
 | `affinity` | one node per Kubernetes node in high availability | Affinity. Replaces the default anti-affinity. |
 | `priorityClassName` | | Priority class. |
+| `extraEnv` | `[]` | Extra environment variables of the Ella Core container. |
+| `extraVolumes` | `[]` | Extra pod volumes, such as an HSM PIN Secret. |
+| `extraVolumeMounts` | `[]` | Extra volume mounts of the Ella Core container. |
 | `podAnnotations` | `{}` | Extra pod annotations. |
 | `podLabels` | `{}` | Extra pod labels. |
 | `nameOverride` | | Overrides the chart name. |

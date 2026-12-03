@@ -152,6 +152,21 @@
       },
       "description": "N2/N3 network of the pods."
     },
+    "encryption": {
+      "type": "object",
+      "description": "Encryption at rest.",
+      "properties": {
+        "secretName": {
+          "type": "string",
+          "description": "Secret that holds the encryption key file in its key key, mounted on every pod. Defaults to <release>-encryption. Unused when config.encryption.key is set."
+        },
+        "previousSecretName": {
+          "type": "string",
+          "description": "Secret that holds the previous encryption key file in its key key, during a change of encryption key."
+        }
+      },
+      "additionalProperties": false
+    },
     "config": {
       "description": "Ella Core configuration file content, merged over the settings the chart manages.",
       "type": "object"
@@ -309,6 +324,27 @@
     "seLinuxOptions": {
       "type": "object",
       "description": "SELinux options of the container. Defaults to type spc_t on OpenShift."
+    },
+    "extraEnv": {
+      "type": "array",
+      "description": "Extra environment variables of the core container, e.g. for a PKCS#11 library.",
+      "items": {
+        "type": "object"
+      }
+    },
+    "extraVolumes": {
+      "type": "array",
+      "description": "Extra pod volumes, e.g. the HSM PIN Secret.",
+      "items": {
+        "type": "object"
+      }
+    },
+    "extraVolumeMounts": {
+      "type": "array",
+      "description": "Extra volume mounts of the core container.",
+      "items": {
+        "type": "object"
+      }
     },
     "podAnnotations": {
       "type": "object",

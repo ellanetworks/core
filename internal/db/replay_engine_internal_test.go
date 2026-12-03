@@ -23,17 +23,27 @@ import (
 const replayModeEnv = "ELLA_DB_REPLAY"
 
 var replayExclusions = map[string]string{
-	"TestApplyEntriesReturnsAnUnclassifiedErrorAsTheResult": "applies an operation registered only for the test",
-	"TestApplyEntriesHaltsOnAStorageError":                  "applies an operation registered only for the test",
-	"TestApplyEntriesRejectsOperationAboveTheAppliedSchema": "applies an operation registered only for the test",
-	"TestApplyEntriesHaltsOnUnknownOperation":               "applies an unregistered operation",
-	"TestApplyEntriesIsolatesAFailingCommand":               "applies an operation registered only for the test",
-	"TestApplyEntriesKeepsLeaderTimeMonotonic":              "applies an operation registered only for the test",
-	"TestApplyEntriesHaltsOnAPanickingCommand":              "applies an operation registered only for the test",
-	"TestApplyEntriesRunsForeignKeyCascades":                "applies an operation registered only for the test",
-	"TestFSMAppliesInterleavedMigrationAndCommandEntries":   "reuses the index of a migration entry for a command entry to check that entries at or below lastApplied are skipped",
-	"TestReaderPoolServesReadsWhileWriterIsHeld":            "writes network_slices with direct SQL",
-	"TestRegisterUE_RewritesRestoredRegistration":           "rewrites ue_registrations with direct SQL to simulate a restore",
+	"TestApplyEntriesReturnsAnUnclassifiedErrorAsTheResult":     "applies an operation registered only for the test",
+	"TestApplyEntriesHaltsOnAStorageError":                      "applies an operation registered only for the test",
+	"TestApplyEntriesRejectsOperationAboveTheAppliedSchema":     "applies an operation registered only for the test",
+	"TestApplyEntriesHaltsOnUnknownOperation":                   "applies an unregistered operation",
+	"TestApplyEntriesIsolatesAFailingCommand":                   "applies an operation registered only for the test",
+	"TestApplyEntriesKeepsLeaderTimeMonotonic":                  "applies an operation registered only for the test",
+	"TestApplyEntriesHaltsOnAPanickingCommand":                  "applies an operation registered only for the test",
+	"TestApplyEntriesRunsForeignKeyCascades":                    "applies an operation registered only for the test",
+	"TestFSMAppliesInterleavedMigrationAndCommandEntries":       "reuses the index of a migration entry for a command entry to check that entries at or below lastApplied are skipped",
+	"TestReaderPoolServesReadsWhileWriterIsHeld":                "writes network_slices with direct SQL",
+	"TestMigrationV32KeepsSubscribersAndLetsThemHoldCiphertext": "runs migration 32 and writes subscribers with direct SQL",
+	"TestCiphertextIsBoundToItsRow":                             "moves ciphertext between rows with direct SQL",
+	"TestPlaintextIsRefusedOnceEncrypted":                       "writes plaintext secrets with direct SQL",
+	"TestRegisterUE_RewritesRestoredRegistration":               "rewrites ue_registrations with direct SQL to simulate a restore",
+	"TestEncryptionKeysReadTheKeyring":                          "writes the encryption tables with direct SQL",
+	"TestGoldenCommandLog":                                      "applies the golden log's migration entries outside ApplyEntries, as the FSM does; the golden replay tests check its determinism",
+	"TestUndecryptableSecretsDoNotBlockRotation":                "corrupts stored secrets with direct SQL",
+	"TestReencryptionPagesPastUndecryptableRows":                "corrupts stored secrets with direct SQL",
+	"TestRotationIsRefusedDuringAKeyChangeOrMigration":          "writes the encryption tables with direct SQL",
+	"TestUndecryptableSecretsDoNotBlockThePrune":                "corrupts stored secrets with direct SQL",
+	"TestASchema31DatabaseUpgradesToEncryption":                 "applies migration 32 outside ApplyEntries, as the FSM does",
 }
 
 type replayPass struct {
