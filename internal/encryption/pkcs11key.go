@@ -484,27 +484,45 @@ func (k *PKCS11Key) wrap(root []byte) ([]byte, error) {
 		return append([]byte{wrapVersion}, wrapped...), nil
 	}
 
-	params := pkcs11.NewGCMParams(randomBytes(nonceSize), k.wrapAAD(), 8*tagSize)
-	defer params.Free()
+	sealed, iv, err := k.sealGCM(root, randomBytes(nonceSize))
+	if isCode(err, pkcs11.CKR_MECHANISM_PARAM_INVALID) {
+		empty := make([]byte, nonceSize)
 
-	if err := k.ctx.EncryptInit(k.session, []*pkcs11.Mechanism{pkcs11.NewMechanism(pkcs11.CKM_AES_GCM, params)},
-		k.key); err != nil {
-		return nil, fmt.Errorf("%w: wrap the root key: %w", ErrPKCS11, err)
+		sealed, iv, err = k.sealGCM(root, empty)
+		if err == nil && bytes.Equal(iv, empty) {
+			return nil, fmt.Errorf("%w: the token refused a GCM nonce and did not generate one", ErrPKCS11)
+		}
 	}
 
-	sealed, err := k.ctx.Encrypt(k.session, root)
 	if err != nil {
 		return nil, fmt.Errorf("%w: wrap the root key: %w", ErrPKCS11, err)
-	}
-
-	iv := params.IV()
-	if len(iv) != nonceSize {
-		return nil, fmt.Errorf("%w: the token used a %d-byte GCM nonce", ErrPKCS11, len(iv))
 	}
 
 	out := make([]byte, 0, 1+nonceSize+len(sealed))
 
 	return append(append(append(out, wrapVersion), iv...), sealed...), nil
+}
+
+func (k *PKCS11Key) sealGCM(root, nonce []byte) ([]byte, []byte, error) {
+	params := pkcs11.NewGCMParams(nonce, k.wrapAAD(), 8*tagSize)
+	defer params.Free()
+
+	if err := k.ctx.EncryptInit(k.session, []*pkcs11.Mechanism{pkcs11.NewMechanism(pkcs11.CKM_AES_GCM, params)},
+		k.key); err != nil {
+		return nil, nil, err
+	}
+
+	sealed, err := k.ctx.Encrypt(k.session, root)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	iv := params.IV()
+	if len(iv) != nonceSize {
+		return nil, nil, fmt.Errorf("the token used a %d-byte GCM nonce, want %d", len(iv), nonceSize)
+	}
+
+	return sealed, iv, nil
 }
 
 func (k *PKCS11Key) Unwrap(wrapped []byte) ([]byte, error) {
