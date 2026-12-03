@@ -272,7 +272,8 @@ describe("EditDataNetworkModal", () => {
     );
 
     await user.click(screen.getByRole("switch", { name: "Emergency calls" }));
-    expect(screen.queryByRole("switch", { name: IMS_SWITCH })).toBeNull();
+    expect(screen.getByRole("switch", { name: IMS_SWITCH })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: IMS_SWITCH })).not.toBeChecked();
     await waitFor(() => expect(button(/^Update$/)).toBeEnabled());
     await user.click(button(/^Update$/));
 

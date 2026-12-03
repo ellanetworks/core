@@ -142,7 +142,7 @@ The call's ARP comes from the Resource-Priority the MCPTT server sets.
 
 | Resource-Priority | ARP priority | Pre-emption capability | Pre-emption vulnerability |
 | ----------------- | ------------ | ---------------------- | ------------------------- |
-| `mcpttp.<n>` | 8 − ⌊n / 2⌋, at least 2, e.g. 2 for `mcpttp.15`; 1 is reserved for emergency sessions | May pre-empt | Not pre-emptable at priority 2, pre-emptable otherwise |
+| `mcpttp.<n>` | 8 − ⌊n / 2⌋, at least 2, e.g. 2 for `mcpttp.15` | May pre-empt | Not pre-emptable at priority 2, pre-emptable otherwise |
 | `mcpttq.<n>` | 8 − ⌊n / 2⌋, at least 2 | Shall not pre-empt | Not pre-emptable at priority 2, pre-emptable otherwise |
 | None | 8 | Shall not pre-empt | Pre-emptable |
 
@@ -154,7 +154,7 @@ Some 5G radios are configured not to carry voice calls. When a voice call starts
 
 ## Emergency calls
 
-Emergency calls use their own data network, with fixed QoS and the reserved ARP 1, instead of the IMS data network. See [Emergency Calls](emergency_calls.md).
+Emergency calls use the emergency data network instead of the IMS data network. See [Emergency Services](emergency_services.md).
 
 ## In an HA cluster
 

@@ -2,15 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  Alert,
-  Box,
-  Button,
-  Checkbox,
-  FormControlLabel,
-  InputAdornment,
-  TextField,
-} from "@mui/material";
+import { Alert, Box, Button, InputAdornment, TextField } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
 import { useController, useForm, useWatch } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
@@ -102,7 +94,6 @@ const CreateSubscriberModal: React.FC<CreateSubscriberModalProps> = ({
   onSuccess,
 }) => {
   const { accessToken, authReady } = useAuth();
-  const [customOPC, setCustomOPC] = useState(false);
   const [imsiMismatch, setImsiMismatch] = useState<string | null>(null);
 
   const operatorQuery = useQuery({
@@ -295,28 +286,11 @@ const CreateSubscriberModal: React.FC<CreateSubscriberModalProps> = ({
         maxRows={3}
       />
 
-      <FormControlLabel
-        control={
-          <Checkbox
-            checked={customOPC}
-            onChange={(event) => {
-              setCustomOPC(event.target.checked);
-              if (!event.target.checked) {
-                form.setValue("opc", "", { shouldValidate: true });
-              }
-            }}
-          />
-        }
-        label="Provide custom OPC"
+      <TextControl<FormValues>
+        name="opc"
+        label="OPC (optional)"
+        helperText="Leave blank to use centrally managed OP"
       />
-
-      {customOPC && (
-        <TextControl<FormValues>
-          name="opc"
-          label="OPC (optional)"
-          helperText="Leave blank to use centrally managed OP"
-        />
-      )}
     </FormDialog>
   );
 };

@@ -41,7 +41,7 @@ const TextControl = <
       label={label}
       fullWidth
       error={showError}
-      helperText={showError ? fieldState.error?.message : helperText}
+      helperText={showError ? fieldState.error?.message : (helperText ?? " ")}
     />
   );
 };

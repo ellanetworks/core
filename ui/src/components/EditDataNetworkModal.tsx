@@ -86,7 +86,7 @@ const EditDataNetworkModal: React.FC<EditDataNetworkModalProps> = ({
     >
       <TextControl<FormValues> name="name" label="Name" disabled />
       <DataNetworkFields autoFocusPool />
-      {!emergency && <IMSSwitch<FormValues> control={form.control} />}
+      <IMSSwitch<FormValues> control={form.control} disabled={emergency} />
       <EmergencySwitch<FormValues> control={form.control} />
     </FormDialog>
   );

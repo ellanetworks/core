@@ -98,9 +98,11 @@ const CreateDataNetworkModal: React.FC<CreateDataNetworkModalProps> = ({
     >
       <TextControl<FormValues> name="name" label="Name" autoFocus />
       <DataNetworkFields />
-      {!emergency && (
-        <IMSSwitch<FormValues> control={form.control} onChange={onIMSChange} />
-      )}
+      <IMSSwitch<FormValues>
+        control={form.control}
+        onChange={onIMSChange}
+        disabled={emergency}
+      />
       <EmergencySwitch<FormValues> control={form.control} />
     </FormDialog>
   );
