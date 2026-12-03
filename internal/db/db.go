@@ -87,6 +87,10 @@ type Database struct {
 
 	stateHash stateHashRecord
 	diverged  divergedNodes
+
+	clusterKeys ClusterKeys
+	encryption  encryptionState
+	installs    atomic.Uint64
 }
 
 // conn returns the current *sql.DB handle.
@@ -691,6 +695,7 @@ func (db *Database) refreshAppliedSchema(ctx context.Context) error {
 	}
 
 	db.appliedSchemaCache.Store(int64(v))
+	db.encryption.invalidate()
 
 	return nil
 }
@@ -1300,8 +1305,9 @@ func (db *Database) resolveAMFPointer(ctx context.Context, nodeID string) (int, 
 // NewDatabase opens (or creates) the SQLite database file at dbPath. The
 // parent directory is used for sibling artifacts (raft/, backup/restore
 // staging). A non-existent path is treated as a fresh install.
-func NewDatabase(ctx context.Context, dbPath string, raftCfg ellaraft.ClusterConfig, raftOpts ...ellaraft.ManagerOption) (*Database, error) {
+func NewDatabase(ctx context.Context, dbPath string, raftCfg ellaraft.ClusterConfig, opts ...Option) (*Database, error) {
 	dataDir := filepath.Dir(dbPath)
+	o := collectOptions(opts)
 
 	sqlConn, connector, err := openSQLitePool(ctx, dbPath)
 	if err != nil {
@@ -1333,6 +1339,7 @@ func NewDatabase(ctx context.Context, dbPath string, raftCfg ellaraft.ClusterCon
 	db.clusterEnabled = raftCfg.Enabled
 	db.migrationCeiling = baselineVersion
 	db.changefeed = NewChangefeed()
+	db.clusterKeys = o.clusterKeys
 
 	if err := db.openReaderPool(ctx); err != nil {
 		_ = sqlConn.Close()
@@ -1354,7 +1361,7 @@ func NewDatabase(ctx context.Context, dbPath string, raftCfg ellaraft.ClusterCon
 		return nil, err
 	}
 
-	raftMgr, err := ellaraft.NewManager(ctx, raftCfg, db, dataDir, raftOpts...)
+	raftMgr, err := ellaraft.NewManager(ctx, raftCfg, db, dataDir, o.raft...)
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("failed to start raft manager: %w", err)
@@ -1393,8 +1400,9 @@ func NewDatabase(ctx context.Context, dbPath string, raftCfg ellaraft.ClusterCon
 // instead of being replicated, so there is no leader election or bolt
 // store startup cost. Intended for unit tests
 // whose subject is not replication; production code must use NewDatabase.
-func NewDatabaseWithoutRaft(ctx context.Context, dbPath string) (*Database, error) {
+func NewDatabaseWithoutRaft(ctx context.Context, dbPath string, opts ...Option) (*Database, error) {
 	dataDir := filepath.Dir(dbPath)
+	o := collectOptions(opts)
 
 	sqlConn, connector, err := openSQLitePool(ctx, dbPath)
 	if err != nil {
@@ -1418,6 +1426,7 @@ func NewDatabaseWithoutRaft(ctx context.Context, dbPath string) (*Database, erro
 	db.dataDir = dataDir
 	db.migrationCeiling = 0
 	db.changefeed = NewChangefeed()
+	db.clusterKeys = o.clusterKeys
 
 	if err := db.openReaderPool(ctx); err != nil {
 		_ = sqlConn.Close()
@@ -1526,6 +1535,7 @@ func (db *Database) Initialize(ctx context.Context) error {
 		name string
 		fn   func() error
 	}{
+		{"encryption", func() error { return db.initializeEncryption(ctx) }},
 		{"JWT secret", func() error { return db.InitializeJWTSecret(ctx) }},
 	}
 

@@ -98,12 +98,28 @@ func (p *PSAP) Do(ctx context.Context, method, path string, body, out any) error
 	return nil
 }
 
-func (p *PSAP) NextCall(ctx context.Context) (PSAPCall, error) {
+func (p *PSAP) LastCallID(ctx context.Context) (int64, error) {
 	var l struct {
 		Items []PSAPCall `json:"items"`
 	}
 
-	if err := p.Do(ctx, http.MethodGet, "/api/v1/calls?order=desc&limit=1&wait=15", nil, &l); err != nil {
+	if err := p.Do(ctx, http.MethodGet, "/api/v1/calls?order=desc&limit=1", nil, &l); err != nil {
+		return 0, err
+	}
+
+	if len(l.Items) == 0 {
+		return 0, nil
+	}
+
+	return l.Items[0].ID, nil
+}
+
+func (p *PSAP) NextCall(ctx context.Context, after int64) (PSAPCall, error) {
+	var l struct {
+		Items []PSAPCall `json:"items"`
+	}
+
+	if err := p.Do(ctx, http.MethodGet, fmt.Sprintf("/api/v1/calls?after=%d&limit=1&wait=15", after), nil, &l); err != nil {
 		return PSAPCall{}, err
 	}
 

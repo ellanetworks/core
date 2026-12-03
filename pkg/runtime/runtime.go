@@ -38,6 +38,7 @@ import (
 	"github.com/ellanetworks/core/internal/db"
 	"github.com/ellanetworks/core/internal/dbwriter"
 	"github.com/ellanetworks/core/internal/diameternode"
+	"github.com/ellanetworks/core/internal/encryption/keymanager"
 	"github.com/ellanetworks/core/internal/hss"
 	"github.com/ellanetworks/core/internal/hss/psi"
 	"github.com/ellanetworks/core/internal/jobs"
@@ -215,23 +216,8 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		// SPIFFE URI.
 		pki = newPKIState(raftID, "", dataDir, cfg.Cluster.BindAddress)
 
-		// Join-token path runs before the listener comes up so raft
-		// can mTLS-handshake as soon as it forms.
-		if !pki.agent.HaveLeafOnDisk() {
-			if err := runJoinFlow(ctx, pki.agent, cfg.Cluster.Peers, cfg.Cluster.JoinToken); err != nil {
-				return fmt.Errorf("join flow: %w", err)
-			}
-		}
-
-		if pki.agent.HaveLeafOnDisk() {
-			if err := pki.agent.Load(); err != nil {
-				return fmt.Errorf("load leaf: %w", err)
-			}
-
-			// Seed the in-memory pin map with at least our own
-			// fingerprint, so the listener can answer handshakes
-			// before raft replication of cluster_node_certs lands.
-			pki.SeedPinsFromAgentDisk()
+		if err := pki.loadLeaf(); err != nil {
+			return err
 		}
 
 		clusterLn = listener.New(listener.Config{
@@ -244,9 +230,37 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		raftOpts = append(raftOpts, ellaraft.WithClusterListener(clusterLn))
 	}
 
-	dbInstance, err := db.NewDatabase(ctx, cfg.DB.Path, raftCfg, raftOpts...)
+	keyManager := keymanager.New(cfg.Encryption, filepath.Join(dataDir, "raft"))
+
+	dbInstance, err := db.NewDatabase(ctx, cfg.DB.Path, raftCfg, db.WithRaftOptions(raftOpts...), db.WithClusterKeys(keyManager))
 	if err != nil {
 		return fmt.Errorf("couldn't initialize database: %w", err)
+	}
+
+	encryptionWakeup, stopEncryptionWakeup := dbInstance.Changefeed().Wakeup(db.TopicEncryption, db.TopicClusterMembers)
+	defer stopEncryptionWakeup()
+
+	keyManager.Attach(dbInstance, encryptionWakeup)
+	keyManager.OnKeysChanged(func() { dbInstance.Changefeed().Publish(db.TopicEncryptionKeys, 0) })
+	keymanager.RegisterMetrics(keyManager)
+	server.SetClusterKeys(keyManager)
+
+	_ = keyManager.Unlock(ctx)
+
+	if pki != nil {
+		pki.agent.Keys = keyManager
+
+		// Join-token path runs before the listener comes up so raft
+		// can mTLS-handshake as soon as it forms.
+		if !pki.agent.HaveLeafOnDisk() {
+			if err := runJoinFlow(ctx, pki.agent, cfg.Cluster.Peers, cfg.Cluster.JoinToken); err != nil {
+				return fmt.Errorf("join flow: %w", err)
+			}
+
+			if err := pki.loadLeaf(); err != nil {
+				return err
+			}
+		}
 	}
 
 	bufferedWriter := startRadioEventWriter(dbInstance)
@@ -264,7 +278,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	// --- Phase A: start the HTTP server with discovery-only routes so
 	// peers can probe /api/v1/status and POST /api/v1/cluster/members
 	// during Raft cluster formation. ---
-	apiServer, err := api.StartDiscovery(ctx, dbInstance, cfg, rc.EmbedFS)
+	apiServer, err := api.StartDiscovery(ctx, dbInstance, cfg, rc.EmbedFS, keyManager)
 	if err != nil {
 		return fmt.Errorf("couldn't start API (discovery): %w", err)
 	}
@@ -314,6 +328,24 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	})
 
 	dbInstance.OnLeadership(server.LeadershipAudit(dbInstance.RaftID()))
+	dbInstance.OnLeadership(keyManager.Lead)
+	dbInstance.OnLeadership(keyManager.Maintain)
+	dbInstance.OnLeadership(keyManager.Upgrade)
+
+	wg.Go(func() {
+		keyManager.Run(ctx)
+	})
+
+	purgeWakeup, stopPurgeWakeup := dbInstance.Changefeed().Wakeup(db.TopicEncryption, db.TopicEncryptionKeys)
+	defer stopPurgeWakeup()
+
+	wg.Go(func() {
+		keyManager.Purge(ctx, purgeWakeup)
+	})
+
+	wg.Go(func() {
+		keyManager.Probe(ctx)
+	})
 
 	if pki != nil {
 		dbInstance.OnLeadership(newPKILeader(pki, dbInstance, raftID, ver.Version, restoredFromBundle).run)

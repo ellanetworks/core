@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/ellanetworks/core/internal/pki"
@@ -48,6 +49,16 @@ type SEPPCA struct {
 	KeyPEM  string
 }
 
+type seppCAPayload struct {
+	SEPPCA
+	SealedKeyPEM []byte `json:"sealedKeyPEM,omitempty"`
+}
+
+type seppCARow struct {
+	SEPPCA
+	key []byte
+}
+
 func (c SEPPCA) Validate() error {
 	if _, _, err := pki.ValidateSEPPCA([]byte(c.CertPEM), []byte(c.KeyPEM)); err != nil {
 		return err
@@ -61,11 +72,26 @@ func (c SEPPCA) Certificate() (*x509.Certificate, error) {
 }
 
 type SEPPIdentity struct {
-	SEPPID       int
-	FQDN         string
-	Source       string
-	CertChainPEM string
-	KeyPEM       string
+	SEPPID         int
+	FQDN           string
+	Source         string
+	CertChainPEM   string
+	KeyPEM         string
+	KeyUnavailable bool `json:"-"`
+}
+
+type seppIdentityPayload struct {
+	SEPPIdentity
+	SealedKeyPEM []byte `json:"sealedKeyPEM,omitempty"`
+}
+
+type seppIdentityRow struct {
+	SEPPIdentity
+	key []byte
+}
+
+func seppIdentityRowKey(seppID int) string {
+	return strconv.Itoa(seppID)
 }
 
 func ValidSEPPID(id int) bool {
@@ -166,7 +192,11 @@ func (db *Database) GetSEPPCA(ctx context.Context) (_ *SEPPCA, err error) {
 	ctx, finish := startDBQuery(ctx, SEPPCATableName, "SELECT")
 	defer func() { finish(err) }()
 
-	ca, err := scanSEPPCA(db.reader().QueryRowContext(ctx, getSEPPCASQL))
+	return db.seppCA(ctx, omitUnavailable)
+}
+
+func (db *Database) seppCA(ctx context.Context, mode secretRead) (*SEPPCA, error) {
+	row, err := scanSEPPCA(db.reader().QueryRowContext(ctx, getSEPPCASQL))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -175,20 +205,44 @@ func (db *Database) GetSEPPCA(ctx context.Context) (_ *SEPPCA, err error) {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
+	ca := row.SEPPCA
+
+	if ca.KeyPEM, _, err = db.openText(ctx, row.key, seppCAKeyColumn.at(""), mode); err != nil {
+		return nil, fmt.Errorf("SEPP CA: %w", err)
+	}
+
 	return &ca, nil
+}
+
+func (db *Database) openSEPPIdentity(ctx context.Context, row seppIdentityRow) (SEPPIdentity, error) {
+	identity := row.SEPPIdentity
+
+	key, ok, err := db.openText(ctx, row.key, seppIdentityKeyColumn.at(seppIdentityRowKey(row.SEPPID)), omitUnavailable)
+	if err != nil {
+		return SEPPIdentity{}, fmt.Errorf("SEPP identity %d: %w", row.SEPPID, err)
+	}
+
+	identity.KeyPEM, identity.KeyUnavailable = key, !ok
+
+	return identity, nil
 }
 
 func (db *Database) GetSEPPIdentity(ctx context.Context, seppID int) (_ *SEPPIdentity, err error) {
 	ctx, finish := startDBQuery(ctx, SEPPIdentitiesTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	identity, err := scanSEPPIdentity(db.reader().QueryRowContext(ctx, getSEPPIdentitySQL, seppID))
+	row, err := scanSEPPIdentity(db.reader().QueryRowContext(ctx, getSEPPIdentitySQL, seppID))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 
 		return nil, fmt.Errorf("query failed: %w", err)
+	}
+
+	identity, err := db.openSEPPIdentity(ctx, row)
+	if err != nil {
+		return nil, err
 	}
 
 	return &identity, nil
@@ -198,9 +252,20 @@ func (db *Database) ListSEPPIdentities(ctx context.Context) (_ []SEPPIdentity, e
 	ctx, finish := startDBQuery(ctx, SEPPIdentitiesTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	identities, err := queryAll(ctx, db.reader(), listSEPPIdentitiesSQL, scanSEPPIdentity)
+	rows, err := queryAll(ctx, db.reader(), listSEPPIdentitiesSQL, scanSEPPIdentity)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
+	}
+
+	identities := make([]SEPPIdentity, 0, len(rows))
+
+	for _, row := range rows {
+		identity, err := db.openSEPPIdentity(ctx, row)
+		if err != nil {
+			return nil, err
+		}
+
+		identities = append(identities, identity)
 	}
 
 	return identities, nil
@@ -214,19 +279,60 @@ func (db *Database) PutSEPPIdentity(ctx context.Context, identity *SEPPIdentity)
 	ctx, finish := startDBQuery(ctx, SEPPIdentitiesTableName, "UPSERT")
 	defer func() { finish(err) }()
 
-	if _, err := opPutSEPPIdentity.Invoke(ctx, db, identity); err != nil {
+	return db.withSealer(ctx, func(s sealer) error {
+		if !s.on {
+			_, err := opPutSEPPIdentity.Invoke(ctx, db, identity)
+			return err
+		}
+
+		p, err := sealSEPPIdentity(s, identity)
+		if err != nil {
+			return err
+		}
+
+		_, err = opPutSEPPIdentityEncrypted.Invoke(ctx, db, p)
+
 		return err
+	})
+}
+
+func sealSEPPIdentity(s sealer, identity *SEPPIdentity) (*seppIdentityPayload, error) {
+	p := &seppIdentityPayload{SEPPIdentity: *identity}
+
+	var err error
+
+	if p.KeyPEM, p.SealedKeyPEM, err = s.sealText(identity.KeyPEM, seppIdentityKeyColumn.at(seppIdentityRowKey(identity.SEPPID))); err != nil {
+		return nil, err
 	}
 
-	return nil
+	return p, nil
 }
 
 func (db *Database) applyPutSEPPIdentity(ctx context.Context, s *SEPPIdentity) (any, error) {
+	return db.putSEPPIdentity(ctx, &seppIdentityPayload{SEPPIdentity: *s})
+}
+
+func (db *Database) applyPutSEPPIdentityEncrypted(ctx context.Context, p *seppIdentityPayload) (any, error) {
+	if err := requireKeyring(ctx, db.runner(ctx)); err != nil {
+		return nil, err
+	}
+
+	return db.putSEPPIdentity(ctx, p)
+}
+
+func (db *Database) putSEPPIdentity(ctx context.Context, p *seppIdentityPayload) (any, error) {
+	s := &p.SEPPIdentity
+
 	if err := db.checkSEPPIdentity(ctx, s); err != nil {
 		return nil, err
 	}
 
-	if _, err := db.runner(ctx).ExecContext(ctx, upsertSEPPIdentitySQL, s.SEPPID, s.FQDN, s.Source, s.CertChainPEM, s.KeyPEM); err != nil {
+	key, err := storedText(ctx, db.runner(ctx), s.KeyPEM, p.SealedKeyPEM, seppIdentityKeyColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := db.runner(ctx).ExecContext(ctx, upsertSEPPIdentitySQL, s.SEPPID, s.FQDN, s.Source, s.CertChainPEM, key); err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
@@ -234,6 +340,20 @@ func (db *Database) applyPutSEPPIdentity(ctx context.Context, s *SEPPIdentity) (
 }
 
 func (db *Database) applyPutGeneratedSEPPIdentity(ctx context.Context, s *SEPPIdentity) (any, error) {
+	return db.putGeneratedSEPPIdentity(ctx, &seppIdentityPayload{SEPPIdentity: *s})
+}
+
+func (db *Database) applyPutGeneratedSEPPIdentityEncrypted(ctx context.Context, p *seppIdentityPayload) (any, error) {
+	if err := requireKeyring(ctx, db.runner(ctx)); err != nil {
+		return nil, err
+	}
+
+	return db.putGeneratedSEPPIdentity(ctx, p)
+}
+
+func (db *Database) putGeneratedSEPPIdentity(ctx context.Context, p *seppIdentityPayload) (any, error) {
+	s := &p.SEPPIdentity
+
 	if s.Source != SEPPIdentityGenerated {
 		return nil, invalidCommand(fmt.Errorf("a generated SEPP identity must have source %q, got %q", SEPPIdentityGenerated, s.Source))
 	}
@@ -242,7 +362,12 @@ func (db *Database) applyPutGeneratedSEPPIdentity(ctx context.Context, s *SEPPId
 		return nil, err
 	}
 
-	if _, err := db.runner(ctx).ExecContext(ctx, upsertGeneratedSEPPIdentSQL, s.SEPPID, s.FQDN, s.Source, s.CertChainPEM, s.KeyPEM); err != nil {
+	key, err := storedText(ctx, db.runner(ctx), s.KeyPEM, p.SealedKeyPEM, seppIdentityKeyColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := db.runner(ctx).ExecContext(ctx, upsertGeneratedSEPPIdentSQL, s.SEPPID, s.FQDN, s.Source, s.CertChainPEM, key); err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
@@ -258,7 +383,24 @@ func (db *Database) applyDeleteSEPPIdentity(ctx context.Context, s *SEPPIdentity
 }
 
 func (db *Database) applyInitSEPPCA(ctx context.Context, ca *SEPPCA) (any, error) {
-	res, err := db.runner(ctx).ExecContext(ctx, insertSEPPCAIfAbsentSQL, ca.CertPEM, ca.KeyPEM)
+	return db.initSEPPCA(ctx, &seppCAPayload{SEPPCA: *ca})
+}
+
+func (db *Database) applyInitSEPPCAEncrypted(ctx context.Context, p *seppCAPayload) (any, error) {
+	if err := requireKeyring(ctx, db.runner(ctx)); err != nil {
+		return false, err
+	}
+
+	return db.initSEPPCA(ctx, p)
+}
+
+func (db *Database) initSEPPCA(ctx context.Context, p *seppCAPayload) (any, error) {
+	key, err := storedText(ctx, db.runner(ctx), p.KeyPEM, p.SealedKeyPEM, seppCAKeyColumn)
+	if err != nil {
+		return false, err
+	}
+
+	res, err := db.runner(ctx).ExecContext(ctx, insertSEPPCAIfAbsentSQL, p.CertPEM, key)
 	if err != nil {
 		return false, fmt.Errorf("query failed: %w", err)
 	}
@@ -272,7 +414,24 @@ func (db *Database) applyInitSEPPCA(ctx context.Context, ca *SEPPCA) (any, error
 }
 
 func (db *Database) applyReplaceSEPPCA(ctx context.Context, ca *SEPPCA) (any, error) {
-	if _, err := db.runner(ctx).ExecContext(ctx, upsertSEPPCASQL, ca.CertPEM, ca.KeyPEM); err != nil {
+	return db.replaceSEPPCA(ctx, &seppCAPayload{SEPPCA: *ca})
+}
+
+func (db *Database) applyReplaceSEPPCAEncrypted(ctx context.Context, p *seppCAPayload) (any, error) {
+	if err := requireKeyring(ctx, db.runner(ctx)); err != nil {
+		return nil, err
+	}
+
+	return db.replaceSEPPCA(ctx, p)
+}
+
+func (db *Database) replaceSEPPCA(ctx context.Context, p *seppCAPayload) (any, error) {
+	key, err := storedText(ctx, db.runner(ctx), p.KeyPEM, p.SealedKeyPEM, seppCAKeyColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := db.runner(ctx).ExecContext(ctx, upsertSEPPCASQL, p.CertPEM, key); err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
@@ -336,15 +495,42 @@ func (db *Database) RegenerateSEPPCA(ctx context.Context) (*SEPPCA, error) {
 		return nil, err
 	}
 
-	if _, err := opReplaceSEPPCA.Invoke(ctx, db, ca); err != nil {
+	err = db.withSealer(ctx, func(s sealer) error {
+		if !s.on {
+			_, err := opReplaceSEPPCA.Invoke(ctx, db, ca)
+			return err
+		}
+
+		p, err := sealSEPPCA(s, ca)
+		if err != nil {
+			return err
+		}
+
+		_, err = opReplaceSEPPCAEncrypted.Invoke(ctx, db, p)
+
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 
 	return ca, nil
 }
 
+func sealSEPPCA(s sealer, ca *SEPPCA) (*seppCAPayload, error) {
+	p := &seppCAPayload{SEPPCA: *ca}
+
+	var err error
+
+	if p.KeyPEM, p.SealedKeyPEM, err = s.sealText(ca.KeyPEM, seppCAKeyColumn.at("")); err != nil {
+		return nil, err
+	}
+
+	return p, nil
+}
+
 func (db *Database) ensureSEPPCA(ctx context.Context) (*SEPPCA, error) {
-	ca, err := db.GetSEPPCA(ctx)
+	ca, err := db.seppCA(ctx, requireSecret)
 	if err == nil || !errors.Is(err, ErrNotFound) {
 		return ca, err
 	}
@@ -354,11 +540,26 @@ func (db *Database) ensureSEPPCA(ctx context.Context) (*SEPPCA, error) {
 		return nil, err
 	}
 
-	if _, err := opInitSEPPCA.Invoke(ctx, db, fresh); err != nil {
+	err = db.withSealer(ctx, func(s sealer) error {
+		if !s.on {
+			_, err := opInitSEPPCA.Invoke(ctx, db, fresh)
+			return err
+		}
+
+		p, err := sealSEPPCA(s, fresh)
+		if err != nil {
+			return err
+		}
+
+		_, err = opInitSEPPCAEncrypted.Invoke(ctx, db, p)
+
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 
-	return db.GetSEPPCA(ctx)
+	return db.seppCA(ctx, requireSecret)
 }
 
 func (db *Database) issueSEPPIdentity(ctx context.Context, seppID int) (*SEPPIdentity, error) {
@@ -399,8 +600,9 @@ func (db *Database) issueSEPPIdentity(ctx context.Context, seppID int) (*SEPPIde
 }
 
 var (
-	opPutGeneratedSEPPIdentity = registerChangesetOp("PutGeneratedSEPPIdentity", (*Database).applyPutGeneratedSEPPIdentity, AffectsTopic(TopicSEPPIdentity))
-	opDeleteSEPPIdentity       = registerChangesetOp("DeleteSEPPIdentity", (*Database).applyDeleteSEPPIdentity, AffectsTopic(TopicSEPPIdentity))
+	opPutGeneratedSEPPIdentity          = registerChangesetOp("PutGeneratedSEPPIdentity", (*Database).applyPutGeneratedSEPPIdentity, AffectsTopic(TopicSEPPIdentity))
+	opPutGeneratedSEPPIdentityEncrypted = registerChangesetOp("PutGeneratedSEPPIdentityEncrypted", (*Database).applyPutGeneratedSEPPIdentityEncrypted, AffectsTopic(TopicSEPPIdentity), RequireSchema(encryptionSchema))
+	opDeleteSEPPIdentity                = registerChangesetOp("DeleteSEPPIdentity", (*Database).applyDeleteSEPPIdentity, AffectsTopic(TopicSEPPIdentity))
 )
 
 func (db *Database) PutGeneratedSEPPIdentity(ctx context.Context, seppID int) error {
@@ -413,14 +615,28 @@ func (db *Database) PutGeneratedSEPPIdentity(ctx context.Context, seppID int) er
 		return err
 	}
 
-	_, err = opPutGeneratedSEPPIdentity.Invoke(ctx, db, identity)
+	return db.withSealer(ctx, func(s sealer) error {
+		if !s.on {
+			_, err := opPutGeneratedSEPPIdentity.Invoke(ctx, db, identity)
+			return err
+		}
 
-	return err
+		p, err := sealSEPPIdentity(s, identity)
+		if err != nil {
+			return err
+		}
+
+		_, err = opPutGeneratedSEPPIdentityEncrypted.Invoke(ctx, db, p)
+
+		return err
+	})
 }
 
 func (db *Database) DeleteSEPPIdentity(ctx context.Context, seppID int) error {
-	if _, err := db.GetSEPPIdentity(ctx, seppID); err != nil {
-		return err
+	if _, err := scanSEPPIdentity(db.reader().QueryRowContext(ctx, getSEPPIdentitySQL, seppID)); errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	} else if err != nil {
+		return fmt.Errorf("query failed: %w", err)
 	}
 
 	_, err := opDeleteSEPPIdentity.Invoke(ctx, db, &SEPPIdentity{SEPPID: seppID})
@@ -428,21 +644,21 @@ func (db *Database) DeleteSEPPIdentity(ctx context.Context, seppID int) error {
 	return err
 }
 
-func scanSEPPIdentity(row scanner) (SEPPIdentity, error) {
-	var v SEPPIdentity
+func scanSEPPIdentity(row scanner) (seppIdentityRow, error) {
+	var v seppIdentityRow
 
-	if err := row.Scan(&v.SEPPID, &v.FQDN, &v.Source, &v.CertChainPEM, &v.KeyPEM); err != nil {
-		return SEPPIdentity{}, err
+	if err := row.Scan(&v.SEPPID, &v.FQDN, &v.Source, &v.CertChainPEM, &v.key); err != nil {
+		return seppIdentityRow{}, err
 	}
 
 	return v, nil
 }
 
-func scanSEPPCA(row scanner) (SEPPCA, error) {
-	var v SEPPCA
+func scanSEPPCA(row scanner) (seppCARow, error) {
+	var v seppCARow
 
-	if err := row.Scan(&v.CertPEM, &v.KeyPEM); err != nil {
-		return SEPPCA{}, err
+	if err := row.Scan(&v.CertPEM, &v.key); err != nil {
+		return seppCARow{}, err
 	}
 
 	return v, nil

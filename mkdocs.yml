@@ -80,6 +80,8 @@ nav:
     - Integrate with a Radio: how_to/integrate_with_radio.md
     - Integrate with an IMS: how_to/integrate_with_ims.md
     - Backup and Restore: how_to/backup_and_restore.md
+    - Use an HSM: how_to/use_an_hsm.md
+    - Change the Encryption Key: how_to/change_the_encryption_key.md
     - Configure Single Sign-On: how_to/configure_single_sign_on.md
     - Manage Single Sign-On Users: how_to/manage_single_sign_on_users.md
     - Scale Up a High Availability Cluster: how_to/scale_up_ha_cluster.md
@@ -100,6 +102,7 @@ nav:
       - Authentication: reference/api/auth.md
       - Backup: reference/api/backup.md
       - Cluster: reference/api/cluster.md
+      - Encryption: reference/api/encryption.md
       - Initialization: reference/api/initialize.md
       - Integrations: reference/api/integrations.md
       - Location (beta): reference/api/location.md
@@ -160,6 +163,7 @@ nav:
     - Architecture: explanation/architecture.md
     - High Availability: explanation/high_availability.md
     - Platform Security: explanation/platform_security.md
+    - Encryption at Rest: explanation/encryption_at_rest.md
     - Single Sign-On: explanation/single_sign_on.md
     - Subscriber Security: explanation/subscriber_security.md
     - User Plane Packet processing with eBPF: explanation/user_plane_packet_processing_with_ebpf.md

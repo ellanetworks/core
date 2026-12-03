@@ -32,12 +32,17 @@ func RequireEmergencyCallToPSAP(ctx context.Context, ep IMSEndpoint, transport s
 		return err
 	}
 
+	last, err := psap.LastCallID(ctx)
+	if err != nil {
+		return err
+	}
+
 	call, err := u.MMTel().Invite(EmergencyServiceURN, testue.CallOptions{})
 	if err != nil {
 		return fmt.Errorf("emergency INVITE: %w", err)
 	}
 
-	at, err := psap.NextCall(ctx)
+	at, err := psap.NextCall(ctx, last)
 	if err != nil {
 		return err
 	}

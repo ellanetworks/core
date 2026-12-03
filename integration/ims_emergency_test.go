@@ -12,7 +12,7 @@ import (
 	"github.com/ellanetworks/core/internal/tester/scenarios"
 )
 
-const imsEmergencyScenario = "ims/5g_emergency_call"
+const imsEmergencySuffix = "_emergency_call"
 
 func setUpEmergencyCalls(ctx context.Context, t *testing.T) {
 	t.Helper()

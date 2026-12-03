@@ -28,15 +28,28 @@ configs:
         attach-mode: "xdp-generic"
 
 services:
+  core-certs:
+    image: busybox:1.37.0
+    command:
+      - sh
+      - -c
+      - install -o 0 -g 0 -m 0644 /src/core.pem /certs/core.pem && install -o 0 -g 0 -m 0600 /src/core-key.pem /certs/core-key.pem
+    volumes:
+      - ${ELLA_E2E_OIDC_DIR:-../.build/oidc}:/src:ro
+      - core-certs:/certs
+
   ella-core:
     image: ${ELLA_CORE_IMAGE:-ella-core:latest}
+    depends_on:
+      core-certs:
+        condition: service_completed_successfully
     configs:
       - source: ella_config
         target: /core.yaml
     entrypoint: /bin/core --config /core.yaml
     privileged: true
     volumes:
-      - ${ELLA_E2E_OIDC_DIR:-../.build/oidc}:/certs:ro
+      - core-certs:/certs:ro
     ports:
       - "${ELLA_E2E_OIDC_PORT:-15444}:5002"
     networks:
@@ -62,6 +75,9 @@ services:
       - ./realm.json:/opt/keycloak/data/import/realm.json:ro
     ports:
       - "${KEYCLOAK_E2E_PORT:-18444}:${KEYCLOAK_E2E_PORT:-18444}"
+
+volumes:
+  core-certs:
 
 networks:
   n3:

@@ -183,6 +183,12 @@ Ensure your system meets the [requirements](../reference/system_reqs.md). Then, 
     kubectl label namespace ella pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/warn=privileged
     ```
 
+    Create the encryption key:
+
+    ```bash
+    kubectl -n ella create secret generic ella-core-encryption --from-literal=key="$(openssl rand -base64 32)"
+    ```
+
     Create `values.yaml`. Set `master` to the host interface that connects to your radios, and `ranAddress` to the N2/N3 address:
 
     ```yaml

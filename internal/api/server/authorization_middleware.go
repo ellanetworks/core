@@ -229,6 +229,8 @@ const (
 	PermManageCluster     = "cluster:manage"
 	PermReadClusterHealth = "cluster:read_health"
 
+	PermManageEncryption = "encryption:manage"
+
 	// Location permissions
 	PermReadLocation = "location:read"
 

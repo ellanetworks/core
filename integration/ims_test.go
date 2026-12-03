@@ -87,7 +87,7 @@ func TestIntegrationIMS(t *testing.T) {
 			continue
 		}
 
-		if name == imsEmergencyScenario && !emergency {
+		if strings.HasSuffix(name, imsEmergencySuffix) && !emergency {
 			t.Run(name, func(t *testing.T) { t.Skip("Ella PSAP is reachable over IPv4 only") })
 			continue
 		}

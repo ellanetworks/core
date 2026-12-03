@@ -26,7 +26,7 @@ const (
 	EmergencyARP    = 1
 	LowestPolicyARP = 2
 
-	emergencySchema = 32
+	emergencySchema = 33
 )
 
 const (

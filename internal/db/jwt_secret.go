@@ -18,6 +18,8 @@ const (
 	upsertJWTSecretSQL = `INSERT INTO ` + JWTSecretTableName + ` (singleton, secret) VALUES (TRUE, ?) ON CONFLICT(singleton) DO UPDATE SET secret=excluded.secret` // #nosec: G101
 )
 
+const countJWTSecretSQL = `SELECT COUNT(*) FROM ` + JWTSecretTableName + ` WHERE singleton=TRUE`
+
 type JWTSecret struct {
 	Secret []byte
 }
@@ -25,21 +27,30 @@ type JWTSecret struct {
 // InitializeJWTSecret generates and stores a JWT secret if one does not already exist.
 // If a secret already exists, this is a no-op.
 func (db *Database) InitializeJWTSecret(ctx context.Context) error {
-	_, err := db.GetJWTSecret(ctx)
-	if err == nil {
-		return nil
-	}
-
-	if !errors.Is(err, ErrNotFound) {
+	exists, err := db.jwtSecretExists(ctx)
+	if err != nil {
 		return fmt.Errorf("failed to check for existing JWT secret: %w", err)
 	}
 
-	secret := make([]byte, 32)
+	if exists {
+		return nil
+	}
+
+	secret := make([]byte, jwtSecretSize)
 	if _, err := rand.Read(secret); err != nil {
 		return fmt.Errorf("failed to generate JWT secret: %w", err)
 	}
 
 	return db.SetJWTSecret(ctx, secret)
+}
+
+func (db *Database) jwtSecretExists(ctx context.Context) (bool, error) {
+	n, err := queryCount(ctx, db.reader(), countJWTSecretSQL)
+	if err != nil {
+		return false, fmt.Errorf("query failed: %w", err)
+	}
+
+	return n > 0, nil
 }
 
 func (db *Database) GetJWTSecret(ctx context.Context) (_ []byte, err error) {
@@ -57,19 +68,28 @@ func (db *Database) GetJWTSecret(ctx context.Context) (_ []byte, err error) {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
-	return row.Secret, nil
+	secret, _, err := db.openSecret(ctx, row.Secret, jwtSecretColumn.at(""), requireSecret)
+	if err != nil {
+		return nil, err
+	}
+
+	return secret, nil
 }
 
 func (db *Database) SetJWTSecret(ctx context.Context, secret []byte) (err error) {
 	ctx, finish := startDBQuery(ctx, JWTSecretTableName, "UPSERT")
 	defer func() { finish(err) }()
 
-	_, err = opSetJWTSecret.Invoke(ctx, db, &bytesPayload{Value: secret})
-	if err != nil {
-		return err
-	}
+	return db.withSealer(ctx, func(s sealer) error {
+		sealed, err := s.seal(secret, jwtSecretColumn.at(""))
+		if err != nil {
+			return err
+		}
 
-	return nil
+		_, err = opSetJWTSecret.Invoke(ctx, db, &bytesPayload{Value: sealed})
+
+		return err
+	})
 }
 
 // RotateJWTSecret atomically updates the JWT secret and deletes all sessions
@@ -78,9 +98,14 @@ func (db *Database) RotateJWTSecret(ctx context.Context, newSecret []byte) (err 
 	ctx, finish := startDBQuery(ctx, JWTSecretTableName, "ROTATE")
 	defer func() { finish(err) }()
 
-	if _, err := opRotateJWTSecret.Invoke(ctx, db, &bytesPayload{Value: newSecret}); err != nil {
-		return err
-	}
+	return db.withSealer(ctx, func(s sealer) error {
+		sealed, err := s.seal(newSecret, jwtSecretColumn.at(""))
+		if err != nil {
+			return err
+		}
 
-	return nil
+		_, err = opRotateJWTSecret.Invoke(ctx, db, &bytesPayload{Value: sealed})
+
+		return err
+	})
 }

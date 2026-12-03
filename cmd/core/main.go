@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/ellanetworks/core/pkg/runtime"
 	"github.com/ellanetworks/core/ui"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -23,6 +25,10 @@ const (
 
 func main() {
 	log.SetOutput(os.Stderr)
+
+	if err := noCoreDumps(); err != nil {
+		log.Fatal(err)
+	}
 
 	goruntime.SetMutexProfileFraction(mutexProfileFraction)
 	goruntime.SetBlockProfileRate(blockProfileRateNs)
@@ -45,4 +51,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+func noCoreDumps() error {
+	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}); err != nil {
+		return fmt.Errorf("disable core dumps: %w", err)
+	}
+
+	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+		return fmt.Errorf("disable core dumps: %w", err)
+	}
+
+	return nil
 }

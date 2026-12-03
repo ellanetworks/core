@@ -24,6 +24,10 @@ ran:
     mode: bridge
     routes: []
 
+encryption:
+  secretName: ""
+  previousSecretName: ""
+
 config:
   logging:
     system:
@@ -73,6 +77,10 @@ openshift:
     create: auto
 
 seLinuxOptions: {}
+
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []
 
 podAnnotations: {}
 podLabels: {}

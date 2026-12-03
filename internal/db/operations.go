@@ -467,6 +467,11 @@ var forwardCodes = []struct {
 	{ellaraft.ForwardCodeNoRows, sql.ErrNoRows},
 	{ellaraft.ForwardCodeInvalidCommand, ErrInvalidCommand},
 	{ellaraft.ForwardCodeRetiredOp, ErrRetiredOperation},
+	{ellaraft.ForwardCodeEncryptionInit, ErrEncryptionInitialized},
+	{ellaraft.ForwardCodeStaleDataKey, ErrStaleDataKey},
+	{ellaraft.ForwardCodeKeysChanged, ErrKeysChanged},
+	{ellaraft.ForwardCodeKeyChange, ErrKeyChange},
+	{ellaraft.ForwardCodeEncryptionMigr, ErrEncryptionMigrating},
 	{ellaraft.ForwardCodeEmergencyDN, ErrEmergencyDataNetworkExists},
 }
 

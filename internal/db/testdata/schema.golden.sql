@@ -140,7 +140,7 @@ CREATE TABLE "audit_logs"(id TEXT PRIMARY KEY,timestamp INTEGER NOT NULL,level T
 CREATE TABLE bgp_import_prefixes(id INTEGER PRIMARY KEY AUTOINCREMENT,peerID INTEGER NOT NULL REFERENCES bgp_peers(id)ON DELETE CASCADE,prefix TEXT NOT NULL,maxLength INTEGER NOT NULL);
 
 -- table bgp_peers
-CREATE TABLE bgp_peers(id INTEGER PRIMARY KEY AUTOINCREMENT,address TEXT NOT NULL UNIQUE,remoteAS INTEGER NOT NULL,holdTime INTEGER NOT NULL DEFAULT 90,password TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '');
+CREATE TABLE bgp_peers(id INTEGER PRIMARY KEY AUTOINCREMENT,address TEXT NOT NULL UNIQUE,remoteAS INTEGER NOT NULL,holdTime INTEGER NOT NULL DEFAULT 90,password TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '',cipherID BLOB CHECK(cipherID IS NULL OR length(cipherID)= 16));
 
 -- table bgp_settings
 CREATE TABLE bgp_settings(singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK(singleton = TRUE),enabled BOOLEAN NOT NULL DEFAULT FALSE,localAS INTEGER NOT NULL DEFAULT 64512,routerID TEXT NOT NULL DEFAULT '',listenAddress TEXT NOT NULL DEFAULT ':179');
@@ -155,7 +155,7 @@ CREATE TABLE cluster_join_hmac(id INTEGER PRIMARY KEY CHECK(id = 1),hmacKey BLOB
 CREATE TABLE "cluster_join_tokens"(id TEXT PRIMARY KEY,claimsJSON TEXT NOT NULL,expiresAt INTEGER NOT NULL,consumedAt INTEGER NOT NULL DEFAULT 0,consumedBy TEXT NOT NULL DEFAULT '');
 
 -- table cluster_members
-CREATE TABLE "cluster_members"(nodeID TEXT PRIMARY KEY,apiAddress TEXT NOT NULL,binaryVersion TEXT NOT NULL DEFAULT '',drainState TEXT NOT NULL DEFAULT 'active' CHECK(drainState IN('active','draining','drained')),drainUpdatedAt INTEGER NOT NULL DEFAULT 0,amfPointer INTEGER NOT NULL DEFAULT 0,displayName TEXT NOT NULL DEFAULT '');
+CREATE TABLE "cluster_members"(nodeID TEXT PRIMARY KEY,apiAddress TEXT NOT NULL,binaryVersion TEXT NOT NULL DEFAULT '',drainState TEXT NOT NULL DEFAULT 'active' CHECK(drainState IN('active','draining','drained')),drainUpdatedAt INTEGER NOT NULL DEFAULT 0,amfPointer INTEGER NOT NULL DEFAULT 0,displayName TEXT NOT NULL DEFAULT '',encryptionKey TEXT NOT NULL DEFAULT '',localTerm INTEGER NOT NULL DEFAULT 0 CHECK(localTerm BETWEEN 0 AND 4294967295));
 
 -- table cluster_node_certs
 CREATE TABLE "cluster_node_certs"(nodeID TEXT PRIMARY KEY,fingerprint TEXT NOT NULL UNIQUE,certPEM TEXT NOT NULL,addedAt INTEGER NOT NULL);
@@ -171,6 +171,15 @@ CREATE TABLE deferred_location_requests(id TEXT PRIMARY KEY,supi TEXT NOT NULL C
 
 -- table diameter_peers
 CREATE TABLE "diameter_peers"(id TEXT PRIMARY KEY,role TEXT NOT NULL CHECK(role IN('smsc','roaming')),diameterIdentity TEXT NOT NULL,address TEXT NOT NULL,port INTEGER NOT NULL,smscId TEXT REFERENCES sms_smscs(id)ON DELETE CASCADE,CHECK((role = 'smsc')=(smscId IS NOT NULL)));
+
+-- table encryption_keyring
+CREATE TABLE encryption_keyring(id INTEGER PRIMARY KEY CHECK(id = 1),keyringID BLOB NOT NULL CHECK(length(keyringID)= 16),activeTerm INTEGER NOT NULL CHECK(activeTerm BETWEEN 1 AND 4294967295),sealed BLOB NOT NULL CHECK(length(sealed)> 0),state TEXT NOT NULL CHECK(state IN('migrating','enabled')));
+
+-- table encryption_root_wraps
+CREATE TABLE encryption_root_wraps(fingerprint TEXT PRIMARY KEY CHECK(fingerprint != ''),keyType TEXT NOT NULL CHECK(keyType != ''),mechanism TEXT NOT NULL CHECK(mechanism != ''),wrappedRoot BLOB NOT NULL CHECK(length(wrappedRoot)> 0))WITHOUT ROWID;
+
+-- table encryption_terms
+CREATE TABLE encryption_terms(term INTEGER PRIMARY KEY CHECK(term BETWEEN 1 AND 4294967295),upgrade BLOB CHECK(upgrade IS NULL OR length(upgrade)> 0),createdAt INTEGER NOT NULL);
 
 -- table flow_accounting_settings
 CREATE TABLE flow_accounting_settings(singleton BOOLEAN PRIMARY KEY DEFAULT TRUE,enabled BOOLEAN NOT NULL DEFAULT TRUE,CHECK(singleton));
@@ -314,7 +323,7 @@ CREATE TABLE subscriber_count(singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK(s
 CREATE TABLE subscriber_framed_routes(id TEXT PRIMARY KEY,imsi TEXT NOT NULL,dataNetworkID TEXT NOT NULL,prefix TEXT NOT NULL UNIQUE,FOREIGN KEY(imsi)REFERENCES subscribers(imsi)ON DELETE CASCADE,FOREIGN KEY(dataNetworkID)REFERENCES data_networks(id)ON DELETE RESTRICT);
 
 -- table subscribers
-CREATE TABLE "subscribers"(id TEXT PRIMARY KEY,imsi TEXT NOT NULL UNIQUE CHECK(length(imsi)BETWEEN 6 AND 15 AND imsi GLOB '[0-9]*'),sequenceNumber TEXT NOT NULL CHECK(length(sequenceNumber)= 12),permanentKey TEXT NOT NULL CHECK(length(permanentKey)= 32),opc TEXT NOT NULL CHECK(length(opc)= 32),profileID TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',msisdn TEXT NOT NULL DEFAULT '',FOREIGN KEY(profileID)REFERENCES profiles(id)ON DELETE RESTRICT);
+CREATE TABLE "subscribers"(id TEXT PRIMARY KEY,imsi TEXT NOT NULL UNIQUE CHECK(length(imsi)BETWEEN 6 AND 15 AND imsi GLOB '[0-9]*'),sequenceNumber TEXT NOT NULL CHECK(length(sequenceNumber)= 12),permanentKey NOT NULL CHECK(typeof(permanentKey)= 'blob' OR length(permanentKey)= 32),opc NOT NULL CHECK(typeof(opc)= 'blob' OR length(opc)= 32),profileID TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',msisdn TEXT NOT NULL DEFAULT '',FOREIGN KEY(profileID)REFERENCES profiles(id)ON DELETE RESTRICT);
 
 -- table ue_registrations
 CREATE TABLE "ue_registrations"(imsi TEXT NOT NULL CHECK(length(imsi)BETWEEN 6 AND 15 AND imsi NOT GLOB '*[^0-9]*'),type TEXT NOT NULL,nodeID TEXT NOT NULL,purged INTEGER NOT NULL DEFAULT 0,version INTEGER NOT NULL,PRIMARY KEY(imsi,type));

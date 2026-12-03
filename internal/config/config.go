@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ellanetworks/core/internal/encryption"
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/models"
 	"github.com/ellanetworks/core/internal/netutil"
@@ -205,6 +206,7 @@ type ConfigYAML struct {
 	Datapath   DatapathYaml   `yaml:"datapath"`
 	Telemetry  TelemetryYaml  `yaml:"telemetry"`
 	Cluster    ClusterYaml    `yaml:"cluster"`
+	Encryption EncryptionYaml `yaml:"encryption"`
 }
 
 type N2Interface struct {
@@ -314,6 +316,7 @@ type Config struct {
 	Datapath   Datapath
 	Telemetry  Telemetry
 	Cluster    Cluster
+	Encryption Encryption
 }
 
 type VlanConfig struct {
@@ -451,6 +454,10 @@ func Validate(filePath string) (Config, error) {
 			return Config{}, fmt.Errorf("key file %s does not exist", c.Interfaces.API.TLS.Key)
 		}
 
+		if err := encryption.CheckPrivate(c.Interfaces.API.TLS.Key); err != nil {
+			return Config{}, fmt.Errorf("interfaces.api.tls.key: %w", err)
+		}
+
 		config.Interfaces.API.TLS.Key = c.Interfaces.API.TLS.Key
 	}
 
@@ -581,6 +588,13 @@ func Validate(filePath string) (Config, error) {
 	}
 
 	config.Cluster = cluster
+
+	enc, err := validateEncryption(c.Encryption, c.DB.Path)
+	if err != nil {
+		return Config{}, err
+	}
+
+	config.Encryption = enc
 
 	return config, nil
 }

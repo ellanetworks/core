@@ -6,7 +6,7 @@ description: RESTful API reference for managing database backups.
 
 This path creates a backup of the Ella Core database.
 
-The backup archive contains sensitive secrets. Store and transfer it encrypted, and treat it as you would an admin credential.
+The backup archive holds the secrets encrypted, but not the encryption key. Store and transfer it encrypted.
 
 ## Create a Backup
 

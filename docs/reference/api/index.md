@@ -40,6 +40,7 @@ GET /api/v1/openapi.yaml  # Unauthenticated
 - 403 - Forbidden.
 - 404 - Not found.
 - 409 - Conflict.
+- 421 - Misdirected request. The node is not the cluster leader.
 - 429 - Too many requests.
 - 500 - Internal server error.
 - 501 - Not implemented.

@@ -34,6 +34,8 @@ type ClusterMemberResponse struct {
 	IsLeader       bool       `json:"isLeader"`
 	DrainState     string     `json:"drainState"`
 	DrainUpdatedAt string     `json:"drainUpdatedAt,omitempty"`
+	Locked         bool       `json:"locked"`
+	LocalTerm      uint32     `json:"localTerm"`
 }
 
 func toClusterMemberResponse(m db.ClusterMember, srv *ellaraft.Server, leaderNodeID string) ClusterMemberResponse {
@@ -79,9 +81,31 @@ type AddClusterMemberRequest struct {
 	Suffrage      string     `json:"suffrage,omitempty"`
 }
 
-func ListClusterMembers(dbInstance *db.Database) http.Handler {
+func ListClusterMembers(dbInstance *db.Database, enc EncryptionNode) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		members, err := dbInstance.ListClusterMembers(r.Context())
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list cluster members", err, logger.APILog)
+			return
+		}
+
+		encryptionKeys, err := dbInstance.EncryptionKeys(r.Context())
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to read the encryption keys", err, logger.APILog)
+			return
+		}
+
+		memberKeys, err := dbInstance.ClusterMemberEncryptionKeys(r.Context())
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list cluster members", err, logger.APILog)
+			return
+		}
+
+		if enc != nil {
+			memberKeys[dbInstance.RaftID()] = enc.UnlockedWith()
+		}
+
+		localTerms, err := dbInstance.ClusterMemberLocalTerms(r.Context())
 		if err != nil {
 			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list cluster members", err, logger.APILog)
 			return
@@ -102,7 +126,11 @@ func ListClusterMembers(dbInstance *db.Database) http.Handler {
 				srv = &s
 			}
 
-			result = append(result, toClusterMemberResponse(m, srv, leaderNodeID))
+			member := toClusterMemberResponse(m, srv, leaderNodeID)
+			member.Locked = encryptionKeys.Initialized() && memberKeys[m.NodeID] == ""
+			member.LocalTerm = localTerms[m.NodeID]
+
+			result = append(result, member)
 		}
 
 		writeResponse(r.Context(), w, result, http.StatusOK, logger.APILog)
