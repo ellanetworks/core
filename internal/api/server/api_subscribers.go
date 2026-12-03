@@ -558,22 +558,24 @@ func GetSubscriberCredentials(dbInstance *db.Database) http.Handler {
 			return
 		}
 
-		dbSubscriber, err := dbInstance.GetSubscriber(r.Context(), imsi)
+		dbCredentials, err := dbInstance.GetSubscriberCredentials(r.Context(), imsi)
 		if err != nil {
-			if errors.Is(err, db.ErrNotFound) {
+			switch {
+			case errors.Is(err, db.ErrNotFound):
 				writeError(r.Context(), w, http.StatusNotFound, "Subscriber not found", nil, logger.APILog)
-				return
+			case errors.Is(err, db.ErrUndecryptable):
+				writeError(r.Context(), w, http.StatusInternalServerError, "The stored credentials cannot be decrypted", err, logger.APILog)
+			default:
+				writeError(r.Context(), w, http.StatusInternalServerError, "Failed to retrieve subscriber", err, logger.APILog)
 			}
-
-			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to retrieve subscriber", err, logger.APILog)
 
 			return
 		}
 
 		creds := SubscriberCredentials{
-			Key:            dbSubscriber.PermanentKey,
-			Opc:            dbSubscriber.Opc,
-			SequenceNumber: dbSubscriber.SequenceNumber,
+			Key:            dbCredentials.PermanentKey,
+			Opc:            dbCredentials.Opc,
+			SequenceNumber: dbCredentials.SequenceNumber,
 		}
 
 		writeResponse(r.Context(), w, creds, http.StatusOK, logger.APILog)

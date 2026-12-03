@@ -84,6 +84,24 @@ type Subscriber struct {
 	RoamingPartnerID *string
 }
 
+type createSubscriberPayload struct {
+	Subscriber
+	SealedPermanentKey []byte `json:"sealedPermanentKey,omitempty"`
+	SealedOpc          []byte `json:"sealedOpc,omitempty"`
+}
+
+type SubscriberCredentials struct {
+	PermanentKey   string
+	Opc            string
+	SequenceNumber string
+}
+
+type subscriberRow struct {
+	Subscriber
+	permanentKey []byte
+	opc          []byte
+}
+
 type SubscriberFilters struct {
 	Search        *string
 	DataNetworkID *string
@@ -235,12 +253,63 @@ func (db *Database) CreateSubscriber(ctx context.Context, subscriber *Subscriber
 		subscriber.ID = id.String()
 	}
 
-	_, err = opCreateSubscriber.Invoke(ctx, db, subscriber)
-	if err != nil {
+	return db.withSealer(ctx, func(s sealer) error {
+		if !s.on {
+			_, err := opCreateSubscriber.Invoke(ctx, db, subscriber)
+			return err
+		}
+
+		p := &createSubscriberPayload{Subscriber: *subscriber}
+
+		var err error
+
+		if p.PermanentKey, p.SealedPermanentKey, err = s.sealText(subscriber.PermanentKey, permanentKeyColumn.at(subscriber.ID)); err != nil {
+			return err
+		}
+
+		if p.Opc, p.SealedOpc, err = s.sealText(subscriber.Opc, opcColumn.at(subscriber.ID)); err != nil {
+			return err
+		}
+
+		_, err = opCreateSubscriberEncrypted.Invoke(ctx, db, p)
+
 		return err
+	})
+}
+
+func (db *Database) GetSubscriberCredentials(ctx context.Context, imsi string) (_ *SubscriberCredentials, err error) {
+	ctx, finish := startDBQueryNamed(ctx, "SELECT "+SubscribersTableName+" (credentials)", SubscribersTableName, "SELECT")
+	defer func() { finish(err) }()
+
+	row, err := scanSubscriberRow(db.reader().QueryRowContext(ctx, getSubscriberSQL, imsi))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+
+		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
-	return nil
+	k, opc, err := db.openSubscriberKeys(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+
+	return &SubscriberCredentials{PermanentKey: k, Opc: opc, SequenceNumber: row.SequenceNumber}, nil
+}
+
+func (db *Database) openSubscriberKeys(ctx context.Context, row subscriberRow) (string, string, error) {
+	k, _, err := db.openText(ctx, row.permanentKey, permanentKeyColumn.at(row.ID), requireSecret)
+	if err != nil {
+		return "", "", fmt.Errorf("subscriber %s: %w", row.Imsi, err)
+	}
+
+	opc, _, err := db.openText(ctx, row.opc, opcColumn.at(row.ID), requireSecret)
+	if err != nil {
+		return "", "", fmt.Errorf("subscriber %s: %w", row.Imsi, err)
+	}
+
+	return k, opc, nil
 }
 
 func (db *Database) UpdateSubscriberProfile(ctx context.Context, subscriber *Subscriber) (err error) {
@@ -341,10 +410,19 @@ func (db *Database) subscriberCap() int {
 }
 
 func scanSubscriber(row scanner) (Subscriber, error) {
-	var v Subscriber
-
-	if err := row.Scan(&v.ID, &v.Imsi, &v.SequenceNumber, &v.PermanentKey, &v.Opc, &v.ProfileID, &v.Description, &v.Msisdn); err != nil {
+	v, err := scanSubscriberRow(row)
+	if err != nil {
 		return Subscriber{}, err
+	}
+
+	return v.Subscriber, nil
+}
+
+func scanSubscriberRow(row scanner) (subscriberRow, error) {
+	var v subscriberRow
+
+	if err := row.Scan(&v.ID, &v.Imsi, &v.SequenceNumber, &v.permanentKey, &v.opc, &v.ProfileID, &v.Description, &v.Msisdn); err != nil {
+		return subscriberRow{}, err
 	}
 
 	return v, nil

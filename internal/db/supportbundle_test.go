@@ -874,9 +874,9 @@ func readSupportBundleFiles(t *testing.T, archive []byte) map[string][]byte {
 func TestWriteSupportBundle_SecretsOnly(t *testing.T) {
 	database := setupTestDB(t)
 
-	operator, err := database.GetOperator(context.Background())
+	operatorCode, err := database.GetOperatorCode(context.Background())
 	if err != nil {
-		t.Fatalf("GetOperator failed: %v", err)
+		t.Fatalf("GetOperatorCode failed: %v", err)
 	}
 
 	homeKeys, err := database.ListHomeNetworkKeys(context.Background())
@@ -1138,7 +1138,7 @@ func TestWriteSupportBundle_SecretsOnly(t *testing.T) {
 	}
 
 	secrets := map[string]string{
-		"operator code":         operator.OperatorCode,
+		"operator code":         operatorCode,
 		"subscriber key":        sub.PermanentKey,
 		"subscriber OPC":        sub.Opc,
 		"subscriber SQN":        sub.SequenceNumber,

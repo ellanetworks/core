@@ -27,6 +27,7 @@ type MemberOverrides = {
   drainState?: "active" | "draining" | "drained";
   isLeader?: boolean;
   binaryVersion?: string;
+  locked?: boolean;
 };
 
 const member = (o: MemberOverrides) => ({
@@ -38,6 +39,7 @@ const member = (o: MemberOverrides) => ({
   suffrage: "voter",
   isLeader: o.isLeader ?? false,
   drainState: o.drainState ?? "active",
+  ...(o.locked === undefined ? {} : { locked: o.locked }),
 });
 
 const seedJoin = (state = "unavailable", error?: string) =>
@@ -522,6 +524,62 @@ describe("Cluster page node health", () => {
         name: /The leader has not reported on this node yet/,
       }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Cluster page locked nodes", () => {
+  const healthyServer = (nodeId: number) => ({
+    nodeId,
+    raftAddress: `10.0.0.${nodeId}:7000`,
+    nodeStatus: "alive",
+    healthy: true,
+    isLeader: nodeId === 1,
+    hasVotingRights: true,
+  });
+
+  it("shows a node that cannot unlock its encryption keys as locked", async () => {
+    const user = userEvent.setup();
+    seedStatus();
+    seedAutopilot({
+      servers: [healthyServer(1), healthyServer(2), healthyServer(3)],
+    });
+    api.get(MEMBERS, () => [
+      member({ nodeId: 1, isLeader: true, locked: false }),
+      member({ nodeId: 2, locked: true }),
+      member({ nodeId: 3 }),
+    ]);
+
+    await renderCluster();
+
+    const chip = await waitFor(() => within(row(2)).getByText("Locked"));
+    expect(within(row(2)).queryByText("Healthy")).not.toBeInTheDocument();
+    expect(within(row(1)).getByText("Healthy")).toBeInTheDocument();
+    expect(within(row(1)).queryByText("Locked")).not.toBeInTheDocument();
+    expect(within(row(3)).getByText("Healthy")).toBeInTheDocument();
+    expect(within(row(3)).queryByText("Locked")).not.toBeInTheDocument();
+
+    await user.hover(chip);
+    expect(
+      await screen.findByRole("tooltip", {
+        name: /This node cannot unlock its encryption keys.*Its logs give the reason\./,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a locked node as locked before the leader reports on it", async () => {
+    seedStatus();
+    seedAutopilot({ servers: [] });
+    api.get(MEMBERS, () => [
+      member({ nodeId: 1, isLeader: true }),
+      member({ nodeId: 2, locked: true }),
+    ]);
+
+    await renderCluster();
+
+    await waitFor(() =>
+      expect(within(row(2)).getByText("Locked")).toBeInTheDocument(),
+    );
+    expect(within(row(1)).getByText("—")).toBeInTheDocument();
   });
 });
 

@@ -14,10 +14,13 @@ import (
 	"time"
 
 	"github.com/ellanetworks/core/internal/db"
+	"github.com/ellanetworks/core/internal/encryption"
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/oidc"
 	"go.uber.org/zap"
 )
+
+var errOIDCSecretLocked = errors.New("the OIDC client secret is locked")
 
 type OIDCSettings interface {
 	Get() db.OIDC
@@ -77,7 +80,7 @@ func newOIDCSettings(ctx context.Context, dbInstance *db.Database) *oidc.Live {
 		ctx = context.Background()
 	}
 
-	wakeup, stop := dbInstance.Changefeed().Wakeup(db.TopicOIDC)
+	wakeup, stop := dbInstance.Changefeed().Wakeup(db.TopicOIDC, db.TopicEncryptionKeys)
 
 	initial, err := dbInstance.GetOIDC(ctx)
 	if err != nil {
@@ -96,13 +99,17 @@ func newOIDCSettings(ctx context.Context, dbInstance *db.Database) *oidc.Live {
 			case <-ctx.Done():
 				return
 			case <-wakeup:
-				o, err := dbInstance.GetOIDC(ctx)
-				if err != nil {
-					logger.APILog.Warn("couldn't reload the OIDC settings after a replicated change", zap.Error(err))
-					continue
-				}
+				err := live.Reload(ctx, func(ctx context.Context) (db.OIDC, error) {
+					o, err := dbInstance.GetOIDC(ctx)
+					if err == nil && o.ClientSecretLocked && dbInstance.EncryptionUnlocked() {
+						return db.OIDC{}, errOIDCSecretLocked
+					}
 
-				live.Reload(o)
+					return o, err
+				})
+				if err != nil && !errors.Is(err, errOIDCSecretLocked) {
+					logger.APILog.Warn("couldn't reload the OIDC settings after a replicated change", zap.Error(err))
+				}
 			}
 		}
 	}()
@@ -133,6 +140,10 @@ func UpdateOIDC(oidcSettings OIDCSettings) http.Handler {
 		}
 
 		current := oidcSettings.Get()
+		if current.ClientSecretLocked {
+			writeError(r.Context(), w, http.StatusServiceUnavailable, "The encryption keys are locked", encryption.ErrLocked, logger.APILog)
+			return
+		}
 
 		o := db.OIDC{
 			Enabled:              params.Enabled,
@@ -289,7 +300,7 @@ func oidcResponse(o db.OIDC) OIDCSettingsResponse {
 		ExternalURL:            o.ExternalURL,
 		Issuer:                 o.Issuer,
 		ClientID:               o.ClientID,
-		ClientSecretSet:        o.ClientSecret != "",
+		ClientSecretSet:        o.ClientSecret != "" || o.ClientSecretLocked,
 		DisplayName:            o.DisplayName,
 		Scopes:                 o.Scopes,
 		SessionLifetimeSeconds: int64(o.SessionLifetime / time.Second),

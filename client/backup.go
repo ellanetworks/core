@@ -5,11 +5,13 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type CreateBackupParams struct {
@@ -42,6 +44,10 @@ func (c *Client) CreateBackup(ctx context.Context, p *CreateBackupParams) error 
 	defer func() {
 		_ = resp.Body.Close()
 	}()
+
+	if err := rawResponseError(resp); err != nil {
+		return fmt.Errorf("failed to create backup: %w", err)
+	}
 
 	out, err := os.Create(p.Path)
 	if err != nil {
@@ -120,5 +126,20 @@ func (c *Client) RestoreBackup(ctx context.Context, p *RestoreBackupParams) erro
 		_ = resp.Body.Close()
 	}()
 
-	return nil
+	return rawResponseError(resp)
+}
+
+func rawResponseError(resp *RequestResponse) error {
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
+
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+
+	var r response
+	if json.Unmarshal(body, &r) == nil && r.Error != "" {
+		return r.err(resp.StatusCode)
+	}
+
+	return fmt.Errorf("server error %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ellanetworks/core/internal/db"
+	"github.com/ellanetworks/core/internal/encryption/keymanager"
 	"github.com/ellanetworks/core/internal/logger"
 )
 
@@ -23,7 +24,13 @@ const (
 	CheckDatabase    = "database"
 	CheckLeader      = "leader"
 	CheckCluster     = "cluster"
+	CheckEncryption  = "encryption"
 )
+
+type EncryptionNode interface {
+	Status() keymanager.Status
+	UnlockedWith() string
+}
 
 type Check struct {
 	Name   string `json:"name"`
@@ -37,10 +44,11 @@ type Readiness struct {
 }
 
 type readinessProbe struct {
-	ctx       context.Context
-	db        *db.Database
-	discovery bool
-	now       func() time.Time
+	ctx        context.Context
+	db         *db.Database
+	discovery  bool
+	encryption EncryptionNode
+	now        func() time.Time
 }
 
 func pass(name string) Check {
@@ -57,12 +65,13 @@ func Livez() http.Handler {
 	})
 }
 
-func Readyz(ctx context.Context, dbInstance *db.Database, discovery bool) http.Handler {
+func Readyz(ctx context.Context, dbInstance *db.Database, discovery bool, enc EncryptionNode) http.Handler {
 	p := readinessProbe{
-		ctx:       ctx,
-		db:        dbInstance,
-		discovery: discovery,
-		now:       time.Now,
+		ctx:        ctx,
+		db:         dbInstance,
+		discovery:  discovery,
+		encryption: enc,
+		now:        time.Now,
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -102,6 +111,7 @@ func (p readinessProbe) checks(ctx context.Context, withCluster bool) []Check {
 		p.checkDrain(ctx),
 		p.checkDatabase(ctx),
 		p.checkLeader(),
+		p.checkEncryption(),
 	}
 
 	if withCluster {
@@ -190,6 +200,18 @@ func (p readinessProbe) checkLeader() Check {
 	}
 
 	return pass(CheckLeader)
+}
+
+func (p readinessProbe) checkEncryption() Check {
+	if p.encryption == nil {
+		return pass(CheckEncryption)
+	}
+
+	if s := p.encryption.Status(); s.Locked {
+		return fail(CheckEncryption, "the encryption keys are locked: "+s.Detail)
+	}
+
+	return pass(CheckEncryption)
 }
 
 func (p readinessProbe) checkCluster(ctx context.Context) Check {

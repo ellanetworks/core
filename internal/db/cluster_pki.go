@@ -234,7 +234,12 @@ func (db *Database) applyDeleteJoinTokensStale(ctx context.Context, cutoff *Clus
 }
 
 func (db *Database) applyInitJoinHMAC(ctx context.Context, r *ClusterJoinHMAC) (any, error) {
-	_, err := db.runner(ctx).ExecContext(ctx, initJoinHMACSQL, r.HMACKey)
+	key, err := storedBytes(ctx, db.runner(ctx), r.HMACKey, joinHMACColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = db.runner(ctx).ExecContext(ctx, initJoinHMACSQL, key)
 
 	return nil, err
 }
@@ -444,7 +449,12 @@ func (db *Database) GetClusterJoinHMACKey(ctx context.Context) (_ []byte, err er
 		return nil, fmt.Errorf("get cluster join hmac key: %w", err)
 	}
 
-	return row.HMACKey, nil
+	key, _, err := db.openSecret(ctx, row.HMACKey, joinHMACColumn.at(""), requireSecret)
+	if err != nil {
+		return nil, fmt.Errorf("get cluster join hmac key: %w", err)
+	}
+
+	return key, nil
 }
 
 // InitClusterJoinHMACKey seeds the singleton HMAC key on first
@@ -456,12 +466,16 @@ func (db *Database) InitClusterJoinHMACKey(ctx context.Context, key []byte) (err
 	ctx, finish := startDBQueryNamed(ctx, querySummary, ClusterJoinHMACTableName, "INSERT")
 	defer func() { finish(err) }()
 
-	_, err = opInitJoinHMAC.Invoke(ctx, db, &ClusterJoinHMAC{HMACKey: key})
-	if err != nil {
-		return err
-	}
+	return db.withSealer(ctx, func(s sealer) error {
+		sealed, err := s.seal(key, joinHMACColumn.at(""))
+		if err != nil {
+			return err
+		}
 
-	return nil
+		_, err = opInitJoinHMAC.Invoke(ctx, db, &ClusterJoinHMAC{HMACKey: sealed})
+
+		return err
+	})
 }
 
 func scanClusterNodeCert(row scanner) (ClusterNodeCert, error) {

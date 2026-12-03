@@ -53,6 +53,12 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- default (printf "%s-ran" (include "ella-core.fullname" .)) .Values.ran.networkAttachment.name }}
 {{- end }}
 
+{{- define "ella-core.encryptionSecret" -}}
+{{- if not ((.Values.config.encryption | default dict).key) }}
+{{- default (printf "%s-encryption" (include "ella-core.fullname" .)) .Values.encryption.secretName }}
+{{- end }}
+{{- end }}
+
 {{- define "ella-core.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create }}
 {{- default (include "ella-core.fullname" .) .Values.serviceAccount.name }}
@@ -92,7 +98,30 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if $root.Values.api.tls.secretName }}
 {{- $_ := set $base.interfaces.api "tls" (dict "cert" "/tls/api/tls.crt" "key" "/tls/api/tls.key") }}
 {{- end }}
+{{- $encryption := dict }}
+{{- if include "ella-core.encryptionSecret" $root }}
+{{- $_ := set $encryption "key" (dict "type" "file" "file" (dict "path" "/secrets/encryption/key")) }}
+{{- end }}
+{{- if $root.Values.encryption.previousSecretName }}
+{{- $_ := set $encryption "previous-key" (dict "type" "file" "file" (dict "path" "/secrets/encryption-previous/key")) }}
+{{- end }}
+{{- if $encryption }}
+{{- $_ := set $base "encryption" $encryption }}
+{{- end }}
 {{- toYaml (mustMergeOverwrite $base (deepCopy $root.Values.config)) }}
+{{- end }}
+
+{{- define "ella-core.validate" -}}
+{{- $configured := (.Values.config.encryption | default dict) }}
+{{- if and .Values.encryption.secretName $configured.key }}
+{{- fail "encryption.secretName and config.encryption.key both set the encryption key: keep one" }}
+{{- end }}
+{{- if and .Values.encryption.previousSecretName (eq .Values.encryption.previousSecretName (include "ella-core.encryptionSecret" .)) }}
+{{- fail "encryption.previousSecretName must name another Secret than the encryption key's" }}
+{{- end }}
+{{- if and .Values.encryption.previousSecretName (get $configured "previous-key") }}
+{{- fail "encryption.previousSecretName and config.encryption.previous-key both set the previous encryption key: keep one" }}
+{{- end }}
 {{- end }}
 
 {{- define "ella-core.apiScheme" -}}

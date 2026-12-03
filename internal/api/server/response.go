@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/ellanetworks/core/internal/db"
+	"github.com/ellanetworks/core/internal/encryption"
 	"github.com/ellanetworks/core/internal/logger"
 	"go.uber.org/zap"
 )
@@ -74,6 +75,20 @@ func writeError(ctx context.Context, w http.ResponseWriter, status int, message 
 		message = "cluster is upgrading; feature unavailable until schema migration completes"
 
 		w.Header().Set("Retry-After", "10")
+	}
+
+	if errors.Is(err, db.ErrStaleDataKey) {
+		status = http.StatusServiceUnavailable
+		message = "The encryption keys changed during the request"
+
+		w.Header().Set("Retry-After", "1")
+	}
+
+	if status >= http.StatusInternalServerError && errors.Is(err, encryption.ErrLocked) {
+		status = http.StatusServiceUnavailable
+		message = "The encryption keys are locked"
+
+		w.Header().Set("Retry-After", "5")
 	}
 
 	log := logger.From(ctx, l)

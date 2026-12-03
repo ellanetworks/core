@@ -310,3 +310,24 @@ func equalBoolSlices(a, b []bool) bool {
 
 	return true
 }
+
+func TestSettingsReconcile_ReconfiguresWhenAPasswordBecomesAvailable(t *testing.T) {
+	locked := []BGPPeer{{ID: 1, Address: "10.0.0.1", RemoteAS: 100, PasswordUnavailable: true}}
+	store := &fakeSettingsStore{settings: BGPSettings{Enabled: true, LocalAS: 65000}, peers: locked}
+	svc := &fakeService{running: true}
+
+	r := NewSettingsReconciler(svc, store, nil, nil)
+	r.MarkApplied(BGPSettings{Enabled: true, LocalAS: 65000}, locked, true)
+
+	store.mu.Lock()
+	store.peers = []BGPPeer{{ID: 1, Address: "10.0.0.1", RemoteAS: 100, Password: "pw"}}
+	store.mu.Unlock()
+
+	if err := r.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if svc.reconfigCalls != 1 {
+		t.Fatalf("Reconfigure calls after the password became available = %d, want 1", svc.reconfigCalls)
+	}
+}

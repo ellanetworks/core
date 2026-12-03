@@ -303,6 +303,11 @@ func (m *Manager) load(ctx context.Context) (*snapshot, error) {
 	snap.op = op
 
 	idCfg, err := m.cfg.Identity(ctx)
+	if errors.Is(err, ErrKeyUnavailable) {
+		snap.problem = err.Error()
+		return snap, nil
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("read SEPP identity: %w", err)
 	}

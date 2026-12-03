@@ -374,6 +374,15 @@ const ClusterPage: React.FC = () => {
         headerName: "Healthy",
         width: 100,
         renderCell: (p: GridRenderCellParams<JoinedRow>) => {
+          if (p.row.locked) {
+            return (
+              <CenteredCell>
+                <Tooltip title="This node cannot unlock its encryption keys: it refuses logins and procedures that need a secret. Its logs give the reason.">
+                  <Chip label="Locked" size="small" color="error" />
+                </Tooltip>
+              </CenteredCell>
+            );
+          }
           const ap = p.row.autopilot;
           if (!ap) {
             return (

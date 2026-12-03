@@ -48,6 +48,7 @@ type HandlerConfig struct {
 	DatapathAttachMode  func() string
 	Context             context.Context
 	OIDC                OIDCSettings
+	Encryption          EncryptionNode
 }
 
 func NewHandler(cfg HandlerConfig) http.Handler {
@@ -82,7 +83,7 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 
 	mux.HandleFunc("GET /api/v1/status", GetStatus(dbInstance, ready, cfg.DatapathAttachMode).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/livez", Livez().ServeHTTP)
-	mux.HandleFunc("GET /api/v1/readyz", Readyz(cfg.Context, dbInstance, false).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/readyz", Readyz(cfg.Context, dbInstance, false, cfg.Encryption).ServeHTTP)
 
 	// OpenAPI Specification (Unauthenticated)
 	mux.HandleFunc("GET /api/v1/openapi.yaml", OpenAPISpec().ServeHTTP)
@@ -104,8 +105,8 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 		})
 	}
 
-	mux.HandleFunc("POST /api/v1/auth/login", Login(dbInstance, jwtSecret, secureCookie, loginLimiter).ServeHTTP)
-	mux.HandleFunc("POST /api/v1/auth/refresh", Refresh(dbInstance, jwtSecret, secureCookie).ServeHTTP)
+	mux.HandleFunc("POST /api/v1/auth/login", Login(dbInstance, jwtSecret, cfg.Encryption, secureCookie, loginLimiter).ServeHTTP)
+	mux.HandleFunc("POST /api/v1/auth/refresh", Refresh(dbInstance, jwtSecret, cfg.Encryption, secureCookie).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/auth/logout", Logout(dbInstance, oidcSettings, secureCookie).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/auth/lookup-token", rateLimit(lookupTokenLimiter, LookupToken(dbInstance, jwtSecret)).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/auth/oidc", GetOIDCLogin(oidcSettings).ServeHTTP)
@@ -328,12 +329,14 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 	mux.HandleFunc("DELETE /api/beta/cell-positions/{id}", Authenticate(jwtSecret, dbInstance, Authorize(PermDeleteCellPosition, DeleteCellPosition(dbInstance))).ServeHTTP)
 
 	// Cluster (Authenticated; admin only except the health read)
-	mux.HandleFunc("GET /api/v1/cluster/members", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, ListClusterMembers(dbInstance))).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/cluster/members", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, ListClusterMembers(dbInstance, cfg.Encryption))).ServeHTTP)
 	mux.HandleFunc("DELETE /api/v1/cluster/members/{id}", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, LeaderOnly(dbInstance, RemoveClusterMember(dbInstance)))).ServeHTTP)
 	mux.HandleFunc("PUT /api/v1/cluster/members/{id}/display-name", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, SetClusterMemberDisplayName(dbInstance))).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/cluster/members/{id}/promote", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, LeaderOnly(dbInstance, PromoteClusterMember(dbInstance)))).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/cluster/members/{id}/drain", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, DrainClusterMember(dbInstance))).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/cluster/members/{id}/resume", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, ResumeClusterMember(dbInstance))).ServeHTTP)
+
+	mux.HandleFunc("POST /api/v1/encryption/rotate", Authenticate(jwtSecret, dbInstance, Authorize(PermManageEncryption, RequireLogin(LeaderOnly(dbInstance, RotateEncryptionKeys(cfg.Encryption))))).ServeHTTP)
 
 	mux.HandleFunc("GET /api/v1/cluster/autopilot", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, GetAutopilotState(dbInstance))).ServeHTTP)
 
@@ -383,6 +386,7 @@ type DiscoveryHandlerConfig struct {
 	Config      config.Config
 	FrontendFS  fs.FS
 	APIUpgraded <-chan struct{}
+	Encryption  EncryptionNode
 }
 
 // NewDiscoveryHandler returns an HTTP handler serving only the routes
@@ -400,7 +404,7 @@ func NewDiscoveryHandler(cfg DiscoveryHandlerConfig) http.Handler {
 	// The datapath is not attached during discovery, so the mode is absent.
 	mux.HandleFunc("GET /api/v1/status", GetStatus(dbInstance, ready, nil).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/livez", Livez().ServeHTTP)
-	mux.HandleFunc("GET /api/v1/readyz", Readyz(cfg.Context, dbInstance, true).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/readyz", Readyz(cfg.Context, dbInstance, true, cfg.Encryption).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/metrics", GetMetrics().ServeHTTP)
 	mux.HandleFunc("GET /api/v1/openapi.yaml", OpenAPISpec().ServeHTTP)
 

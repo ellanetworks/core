@@ -920,7 +920,7 @@ func TestRegisterVisitorUE(t *testing.T) {
 		t.Fatalf("visitor over a home subscriber: err = %v, want ErrAlreadyExists", err)
 	}
 
-	if own, err := f.db.GetSubscriber(ctx, "208930000000005"); err != nil || own.PermanentKey == "" {
+	if own, err := f.db.GetSubscriberCredentials(ctx, "208930000000005"); err != nil || own.PermanentKey == "" {
 		t.Fatalf("home subscriber touched: %+v, %v", own, err)
 	}
 

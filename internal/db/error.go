@@ -49,7 +49,7 @@ var (
 )
 
 func IsUnavailable(err error) bool {
-	return errors.Is(err, ErrProposeTimeout) || errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, ErrMigrationPending) ||
+	return errors.Is(err, ErrProposeTimeout) || errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, ErrMigrationPending) || errors.Is(err, ErrStaleDataKey) ||
 		errors.Is(err, hraft.ErrNotLeader) || errors.Is(err, hraft.ErrLeadershipLost)
 }
 

@@ -199,7 +199,33 @@ func (b *BGPService) Start(ctx context.Context, settings BGPSettings, peers []BG
 
 	b.advertising = advertising
 
-	return b.startLocked(ctx, settings, peers)
+	return b.startLocked(ctx, settings, b.withAvailablePasswords(peers))
+}
+
+func (b *BGPService) withAvailablePasswords(desired []BGPPeer) []BGPPeer {
+	current := make(map[string]BGPPeer, len(b.peers))
+	for _, p := range b.peers {
+		current[p.Address] = p
+	}
+
+	out := make([]BGPPeer, 0, len(desired))
+
+	for _, p := range desired {
+		if !p.PasswordUnavailable {
+			out = append(out, p)
+			continue
+		}
+
+		if kept, ok := current[p.Address]; ok && kept.ID == p.ID && kept.RemoteAS == p.RemoteAS && kept.HoldTime == p.HoldTime &&
+			kept.Description == p.Description {
+			out = append(out, kept)
+			continue
+		}
+
+		b.logger.Warn("Not adding a BGP peer until this node can decrypt its password", zap.Int("id", p.ID), zap.String("address", p.Address))
+	}
+
+	return out
 }
 
 // resolveListenPort returns the TCP port for the BGP speaker.
@@ -513,6 +539,8 @@ func (b *BGPService) Reconfigure(ctx context.Context, settings BGPSettings, peer
 	if !b.running {
 		return nil
 	}
+
+	peers = b.withAvailablePasswords(peers)
 
 	needsRestart := settings.LocalAS != b.settings.LocalAS ||
 		settings.RouterID != b.settings.RouterID ||

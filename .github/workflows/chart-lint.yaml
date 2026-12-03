@@ -46,6 +46,12 @@ jobs:
           helm template ella-core charts/ella-core --namespace ella > /dev/null
           helm template ella-core charts/ella-core --namespace ella --set ingress.enabled=true --set ingress.host=ella.example.com > /dev/null
           helm template ella-core charts/ella-core --namespace ella --set api.tls.secretName=api-tls > /dev/null
+          helm template ella-core charts/ella-core --namespace ella --set encryption.previousSecretName=ella-core-encryption-previous > /dev/null
+          helm template ella-core charts/ella-core --namespace ella \
+            --set-json 'config.encryption.key={"type":"pkcs11","pkcs11":{"library":"/hsm/lib/pkcs11.so","token-label":"ella","pin-file":"/hsm/pin/pin","key-label":"ella-core","mechanism":"aes-gcm"}}' \
+            --set-json 'extraVolumes=[{"name":"hsm-pin","secret":{"secretName":"hsm-pin","defaultMode":288}}]' \
+            --set-json 'extraVolumeMounts=[{"name":"hsm-pin","mountPath":"/hsm/pin","readOnly":true}]' \
+            --set-json 'extraEnv=[{"name":"YUBIHSM_PKCS11_CONF","value":"/hsm/lib/yubihsm_pkcs11.conf"}]' > /dev/null
           helm template ella-core charts/ella-core --namespace ella \
             --set-json 'nodes=[{"ranAddress":"192.168.252.3/24"},{"ranAddress":"192.168.252.4/24"},{"ranAddress":"192.168.252.5/24"}]' > /dev/null
           helm template ella-core charts/ella-core --namespace ella \

@@ -6,11 +6,13 @@ package db
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -19,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ellanetworks/core/internal/encryption"
 	ellaraft "github.com/ellanetworks/core/internal/raft"
 )
 
@@ -31,53 +34,55 @@ var goldenRejectedOperations = map[string]string{
 	"CreateSMSCPeer": "SMSC peers became SMSC nodes in schema 26; a forwarded legacy write is rejected with ErrRetiredOperation",
 	"UpdateSMSCPeer": "SMSC peers became SMSC nodes in schema 26; a forwarded legacy write is rejected with ErrRetiredOperation",
 	"DeleteSMSCPeer": "SMSC peers became SMSC nodes in schema 26; a forwarded legacy write is rejected with ErrRetiredOperation",
+	"UpgradeEncryption": "a database initializes its encryption once, and the golden database does it with InitializeEncryption; " +
+		"the upgrade of the plaintext secrets it holds then runs with EncryptPlaintext and CompleteEncryptionMigration",
 }
+
+const goldenMigrateKind = "migrate"
 
 type goldenEntry struct {
-	Index   uint64          `json:"index,omitempty"`
-	Term    uint64          `json:"term,omitempty"`
-	Entry   json.RawMessage `json:"entry,omitempty"`
-	Migrate int             `json:"migrate,omitempty"`
-}
-
-type goldenMigration struct {
-	afterCalls int
-	version    int
+	Index uint64          `json:"index"`
+	Term  uint64          `json:"term"`
+	Kind  string          `json:"kind,omitempty"`
+	Entry json.RawMessage `json:"entry"`
 }
 
 type goldenRun struct {
 	t          *testing.T
 	ctx        context.Context
 	db         *Database
-	migrations []goldenMigration
+	migrations []goldenEntry
 }
 
 func (g *goldenRun) migrate(version int) {
 	g.t.Helper()
 
-	calls := 0
-
-	if rec := testRecorder.recordingFor(g.db); rec != nil {
-		rec.mu.Lock()
-		calls = len(rec.calls)
-		rec.mu.Unlock()
+	payload, err := json.Marshal(migrateSharedPayload{TargetVersion: version})
+	if err != nil {
+		g.t.Fatalf("marshal migration %d: %v", version, err)
 	}
 
-	applyGoldenMigration(g.t, g.db, version)
+	var index, term uint64
+	if err := g.db.writer().QueryRowContext(g.ctx, "SELECT lastApplied, lastAppliedTerm FROM fsm_state WHERE id = 1").Scan(&index, &term); err != nil {
+		g.t.Fatalf("read fsm_state: %v", err)
+	}
 
-	g.migrations = append(g.migrations, goldenMigration{afterCalls: calls, version: version})
+	e := goldenEntry{Index: index + 1, Term: max(term, 1), Kind: goldenMigrateKind, Entry: payload}
+	applyGoldenMigration(g.t, g.db, e)
+	g.migrations = append(g.migrations, e)
 }
 
-func applyGoldenMigration(t *testing.T, database *Database, version int) {
+func applyGoldenMigration(t *testing.T, database *Database, e goldenEntry) {
 	t.Helper()
 
-	cmd, err := ellaraft.NewCommand(ellaraft.CmdMigrateShared, migrateSharedPayload{TargetVersion: version})
-	if err != nil {
-		t.Fatalf("encode migration %d: %v", version, err)
+	ctx := t.Context()
+
+	if _, err := database.ApplyCommand(ctx, &ellaraft.Command{Type: ellaraft.CmdMigrateShared, Payload: e.Entry}, e.Index, e.Term); err != nil {
+		t.Fatalf("apply golden migration entry %d: %v", e.Index, err)
 	}
 
-	if _, err := database.ApplyCommand(t.Context(), cmd, 0, 0); err != nil {
-		t.Fatalf("apply migration %d: %v", version, err)
+	if _, err := database.writer().ExecContext(ctx, "UPDATE fsm_state SET lastApplied = ?, lastAppliedTerm = ? WHERE id = 1", int64(e.Index), int64(e.Term)); err != nil {
+		t.Fatalf("record golden migration entry %d: %v", e.Index, err)
 	}
 }
 
@@ -102,7 +107,7 @@ func (g *goldenRun) raw(op string, payload any) error {
 	return err
 }
 
-func runGoldenWorkload(t *testing.T, database *Database) []goldenMigration {
+func runGoldenWorkload(t *testing.T, database *Database) []goldenEntry {
 	g := &goldenRun{t: t, ctx: t.Context(), db: database}
 	ctx := g.ctx
 	d := database
@@ -317,8 +322,6 @@ func runGoldenWorkload(t *testing.T, database *Database) []goldenMigration {
 	g.must("RedeemJoinToken", err)
 	g.must("UpsertClusterNodeCert", d.UpsertClusterNodeCert(ctx, &ClusterNodeCert{NodeID: "5", Fingerprint: "sha256:55", CertPEM: "PEM-5", AddedAt: 1767225600}))
 	g.must("DeleteClusterNodeCert", d.DeleteClusterNodeCert(ctx, "5"))
-	g.migrate(RemovedNodesSchema)
-	g.must("RecordRemovedClusterNode", d.RecordRemovedClusterNode(ctx, &RemovedClusterNode{NodeID: "5", Fingerprint: "sha256:55", RemovedAt: 1767225600}))
 	g.must("DeleteStaleJoinTokens", d.DeleteStaleJoinTokens(ctx, time.Unix(2000, 0)))
 
 	_, err = d.RegisterUE(ctx, imsi, UERegistrationTypeMME, "1", "")
@@ -454,10 +457,256 @@ func runGoldenWorkload(t *testing.T, database *Database) []goldenMigration {
 		t.Fatalf("grouped entry results = %+v, want success, ErrAlreadyExists, success", out[0])
 	}
 
+	for version := commandSchema + 1; version <= SchemaVersion(); version++ {
+		g.migrate(version)
+	}
+
+	g.must("RecordRemovedClusterNode", d.RecordRemovedClusterNode(ctx, &RemovedClusterNode{NodeID: "5", Fingerprint: "sha256:55", RemovedAt: 1767225600}))
+
+	runGoldenEncryptionWorkload(g)
+
 	return g.migrations
 }
 
-func goldenEntries(t *testing.T, database *Database, migrations []goldenMigration) []goldenEntry {
+func runGoldenEncryptionWorkload(g *goldenRun) {
+	d := g.db
+
+	keys := &initializeEncryptionPayload{
+		Fingerprint: "00112233445566778899aabbccddeeff",
+		KeyType:     "file",
+		Mechanism:   "aes-gcm",
+		WrappedRoot: bytes.Repeat([]byte{0x11}, 61),
+		KeyringID:   bytes.Repeat([]byte{0x22}, 16),
+		Keyring:     bytes.Repeat([]byte{0x33}, 74),
+	}
+
+	identity, err := d.issueSEPPIdentity(g.ctx, 1)
+	g.must("issueSEPPIdentity", err)
+
+	g.must("InitializeEncryption", g.raw("InitializeEncryption", keys))
+
+	if err := g.raw("InitializeEncryption", keys); !errors.Is(err, ErrEncryptionInitialized) {
+		g.t.Fatalf("InitializeEncryption again: %v, want %v", err, ErrEncryptionInitialized)
+	}
+
+	g.must("SetMemberEncryptionKey", d.SetClusterMemberEncryptionKey(g.ctx, "2", keys.Fingerprint))
+
+	runGoldenEncryptedSecrets(g, identity)
+	runGoldenEncryptionUpgrade(g, keys)
+	runGoldenKeyRotation(g, keys)
+	runGoldenKeyChange(g)
+}
+
+func runGoldenEncryptionUpgrade(g *goldenRun, keys *initializeEncryptionPayload) {
+	ctx, d := g.ctx, g.db
+
+	g.refused("UpgradeEncryption of an encrypted database", ErrEncryptionInitialized, g.raw("UpgradeEncryption", keys))
+
+	withSecrets := *keys
+	withSecrets.JWTSecret = goldenSealed(1, 0x60)
+	g.refused("UpgradeEncryption with cluster secrets", ErrInvalidCommand, g.raw("UpgradeEncryption", &withSecrets))
+
+	complete := &completeMigrationPayload{KeyringID: keys.KeyringID}
+	g.refused("CompleteEncryptionMigration with plaintext secrets", ErrEncryptionMigrating, g.raw("CompleteEncryptionMigration", complete))
+
+	rows, err := plaintextRows(ctx, d.reader(), secretColumnsWhere(true), maxReencryptValues)
+	g.must("plaintextRows", err)
+
+	if len(rows) == 0 {
+		g.t.Fatal("the golden database holds no plaintext secrets to encrypt")
+	}
+
+	batch := &reencryptPayload{}
+
+	for i, r := range rows {
+		r.value.New = goldenSealed(1, byte(0x61+i))
+		batch.Values = append(batch.Values, r.value)
+	}
+
+	g.refused("EncryptPlaintext of an encrypted value", ErrInvalidCommand, g.raw("EncryptPlaintext", &reencryptPayload{Values: []ReencryptedValue{{
+		Table: jwtSecretColumn.Table, Column: jwtSecretColumn.Column, Old: goldenSealed(1, 0x5e), New: goldenSealed(1, 0x5f),
+	}}}))
+	g.refused("EncryptPlaintext under an unknown term", ErrStaleDataKey, g.raw("EncryptPlaintext", &reencryptPayload{Values: []ReencryptedValue{{
+		Table: batch.Values[0].Table, Column: batch.Values[0].Column, Row: batch.Values[0].Row, Old: batch.Values[0].Old, New: goldenSealed(9, 0x5f),
+	}}}))
+	g.must("EncryptPlaintext", g.raw("EncryptPlaintext", batch))
+	g.refused("CompleteEncryptionMigration before member 2 encrypts its own secrets", ErrEncryptionMigrating, g.raw("CompleteEncryptionMigration", complete))
+	g.must("SetMemberLocalTerm", d.SetClusterMemberLocalTerm(ctx, "2", 1))
+	g.refused("CompleteEncryptionMigration of another keyring", ErrKeysChanged, g.raw("CompleteEncryptionMigration", &completeMigrationPayload{KeyringID: bytes.Repeat([]byte{0x23}, 16)}))
+	g.must("CompleteEncryptionMigration", g.raw("CompleteEncryptionMigration", complete))
+}
+
+func runGoldenKeyRotation(g *goldenRun, keys *initializeEncryptionPayload) {
+	ctx, d := g.ctx, g.db
+
+	var jwt []byte
+	if err := d.reader().QueryRowContext(ctx, "SELECT secret FROM "+JWTSecretTableName).Scan(&jwt); err != nil {
+		g.t.Fatalf("read the JWT secret: %v", err)
+	}
+
+	change := &KeyChange{
+		KeyringSum: KeyringSum(keys.Keyring), Term: 2, Fingerprint: keys.Fingerprint, KeyType: keys.KeyType,
+		Mechanism: keys.Mechanism, WrappedRoot: bytes.Repeat([]byte{0x12}, 61), Keyring: bytes.Repeat([]byte{0x34}, 114),
+		Upgrade: bytes.Repeat([]byte{0x56}, 61),
+		Secrets: []ResealedSecret{{Table: jwtSecretColumn.Table, Column: jwtSecretColumn.Column, Old: jwt, New: goldenSealed(2, 0x50)}},
+	}
+
+	g.must("ChangeKeys", g.raw("ChangeKeys", change))
+	g.refused("ChangeKeys again", ErrKeysChanged, g.raw("ChangeKeys", change))
+	g.must("ForgetUpgrades", g.raw("ForgetUpgrades", &forgetUpgradesPayload{Before: math.MaxInt64}))
+
+	rows, _, err := staleRows(ctx, d.reader(), secretColumnsWhere(true), 2, ReencryptCursor{}, maxReencryptValues)
+	g.must("staleRows", err)
+
+	batch := &reencryptPayload{}
+
+	for _, r := range rows {
+		r.value.New = goldenSealed(2, r.value.Old[len(r.value.Old)-1])
+		batch.Values = append(batch.Values, r.value)
+	}
+
+	prune := func(abandoned ...ReencryptedValue) error {
+		return g.raw("PruneTerms", &pruneTermsPayload{
+			KeyringSum: KeyringSum(change.Keyring), Fingerprint: keys.Fingerprint, KeyType: keys.KeyType, Mechanism: keys.Mechanism,
+			WrappedRoot: bytes.Repeat([]byte{0x13}, 61), Keyring: bytes.Repeat([]byte{0x35}, 74), Remove: []uint32{1},
+			Abandoned: abandoned,
+		})
+	}
+
+	abandoned := batch.Values[0]
+	abandoned.New = nil
+	batch.Values = batch.Values[1:]
+
+	g.refused("PruneTerms before member 2 reports", ErrKeysChanged, prune())
+	g.must("SetMemberLocalTerm", d.SetClusterMemberLocalTerm(ctx, "2", 2))
+	g.must("ForgetUpgrades once every member holds the term", g.raw("ForgetUpgrades", &forgetUpgradesPayload{Before: math.MaxInt64}))
+	g.refused("PruneTerms in use", ErrKeysChanged, prune())
+	g.must("Reencrypt", g.raw("Reencrypt", batch))
+	g.refused("PruneTerms with a value left out", ErrKeysChanged, prune())
+	g.must("PruneTerms", prune(abandoned))
+}
+
+func runGoldenKeyChange(g *goldenRun) {
+	ctx, d := g.ctx, g.db
+
+	keyring := bytes.Repeat([]byte{0x35}, 74)
+
+	var jwt []byte
+	if err := d.reader().QueryRowContext(ctx, "SELECT secret FROM "+JWTSecretTableName).Scan(&jwt); err != nil {
+		g.t.Fatalf("read the JWT secret: %v", err)
+	}
+
+	add := &addRootWrapPayload{
+		ActiveTerm: 2, KeyringSum: KeyringSum(keyring), Fingerprint: "ella-core/0011223344556677", KeyType: "pkcs11",
+		Mechanism: "rsa-oaep", WrappedRoot: bytes.Repeat([]byte{0x14}, 384),
+	}
+
+	g.refused("AddRootWrap from a stale keyring", ErrKeysChanged, g.raw("AddRootWrap", &addRootWrapPayload{
+		ActiveTerm: 1, KeyringSum: add.KeyringSum, Fingerprint: add.Fingerprint, KeyType: add.KeyType, Mechanism: add.Mechanism,
+		WrappedRoot: add.WrappedRoot,
+	}))
+	g.must("AddRootWrap", g.raw("AddRootWrap", add))
+	g.refused("AddRootWrap of a third key", ErrKeyChange, g.raw("AddRootWrap", &addRootWrapPayload{
+		ActiveTerm: 2, KeyringSum: add.KeyringSum, Fingerprint: "ffeeddccbbaa99887766554433221100", KeyType: "file",
+		Mechanism: "aes-gcm", WrappedRoot: bytes.Repeat([]byte{0x15}, 61),
+	}))
+
+	retire := &KeyChange{
+		KeyringSum: KeyringSum(keyring), Term: 3, Retire: true, Fingerprint: add.Fingerprint, KeyType: add.KeyType,
+		Mechanism: add.Mechanism, WrappedRoot: bytes.Repeat([]byte{0x16}, 384), Keyring: bytes.Repeat([]byte{0x36}, 114),
+		Secrets: []ResealedSecret{{Table: jwtSecretColumn.Table, Column: jwtSecretColumn.Column, Old: jwt, New: goldenSealed(3, 0x51)}},
+	}
+
+	rotation := *retire
+	rotation.Retire = false
+	rotation.Upgrade = bytes.Repeat([]byte{0x57}, 61)
+
+	g.refused("ChangeKeys rotating during a key change", ErrKeyChange, g.raw("ChangeKeys", &rotation))
+	g.refused("ChangeKeys retiring while a member uses the previous key", ErrKeysChanged, g.raw("ChangeKeys", retire))
+
+	members, err := d.ClusterMemberEncryptionKeys(ctx)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+
+	for id := range members {
+		g.must("SetMemberEncryptionKey "+id, d.SetClusterMemberEncryptionKey(ctx, id, add.Fingerprint))
+	}
+
+	g.must("ChangeKeys retiring the previous key", g.raw("ChangeKeys", retire))
+	g.refused("ChangeKeys retiring again", ErrKeysChanged, g.raw("ChangeKeys", retire))
+	g.must("AddRootWrap of the key in use", g.raw("AddRootWrap", &addRootWrapPayload{
+		ActiveTerm: 3, KeyringSum: KeyringSum(retire.Keyring), Fingerprint: add.Fingerprint, KeyType: add.KeyType,
+		Mechanism: add.Mechanism, WrappedRoot: retire.WrappedRoot,
+	}))
+}
+
+func goldenSealed(term uint32, fill byte) []byte {
+	return append([]byte{0xE1, 0x01, byte(term >> 24), byte(term >> 16), byte(term >> 8), byte(term)}, bytes.Repeat([]byte{fill}, encryption.Overhead)...)
+}
+
+func (g *goldenRun) refused(what string, want error, err error) {
+	g.t.Helper()
+
+	if !errors.Is(err, want) {
+		g.t.Fatalf("%s: %v, want %v", what, err, want)
+	}
+}
+
+func runGoldenEncryptedSecrets(g *goldenRun, identity *SEPPIdentity) {
+	ctx, d := g.ctx, g.db
+
+	profile, err := d.GetProfile(ctx, InitialProfileName)
+	g.must("GetProfile", err)
+
+	subscriber := Subscriber{ID: "01890000-0000-7000-8000-00000000e001", Imsi: "001010000000901", SequenceNumber: "000000000020", ProfileID: profile.ID}
+
+	g.must("CreateSubscriberEncrypted", g.raw("CreateSubscriberEncrypted", &createSubscriberPayload{Subscriber: subscriber, SealedPermanentKey: goldenSealed(1, 0x41), SealedOpc: goldenSealed(1, 0x42)}))
+	g.must("AdvanceSubscriberSQN encrypted", g.raw("AdvanceSubscriberSQN", &AdvanceSQNPayload{IMSI: subscriber.Imsi}))
+	g.refused("AdvanceSubscriberSQN encrypted with AUTS", ErrInvalidCommand, g.raw("AdvanceSubscriberSQN", &AdvanceSQNPayload{IMSI: subscriber.Imsi, ResyncAuts: "00", ResyncRand: "00"}))
+
+	plain := subscriber
+	plain.ID, plain.Imsi, plain.PermanentKey, plain.Opc = "01890000-0000-7000-8000-00000000e002", "001010000000902", "465b5ce8b199b49faa5f0a2ee238a6bc", "cd63cb71954a9f4e48a5994e37a02baf"
+	g.refused("CreateSubscriber plaintext", ErrStaleDataKey, g.raw("CreateSubscriber", &plain))
+
+	stale := subscriber
+	stale.ID, stale.Imsi = "01890000-0000-7000-8000-00000000e003", "001010000000903"
+	g.refused("CreateSubscriberEncrypted stale", ErrStaleDataKey, g.raw("CreateSubscriberEncrypted", &createSubscriberPayload{Subscriber: stale, SealedPermanentKey: goldenSealed(9, 0x41), SealedOpc: goldenSealed(1, 0x42)}))
+
+	g.must("UpdateOperatorCodeEncrypted", g.raw("UpdateOperatorCodeEncrypted", &operatorPayload{SealedOperatorCode: goldenSealed(1, 0x43)}))
+	g.refused("UpdateOperatorCode plaintext", ErrStaleDataKey, g.raw("UpdateOperatorCode", &Operator{OperatorCode: "0123456789abcdef0123456789abcdef"}))
+	g.must("InitializeOperatorEncrypted", g.raw("InitializeOperatorEncrypted", &operatorPayload{Operator: Operator{Mcc: "001", Mnc: "01", SupportedTACs: "[]", Ciphering: "[]", Integrity: "[]"}, SealedOperatorCode: goldenSealed(1, 0x44)}))
+
+	g.must("CreateHomeNetworkKeyEncrypted", g.raw("CreateHomeNetworkKeyEncrypted", &homeNetworkKeyPayload{HomeNetworkKey: HomeNetworkKey{ID: "01890000-0000-7000-8000-00000000e004", KeyIdentifier: 7, Scheme: "B"}, SealedPrivateKey: goldenSealed(1, 0x45)}))
+	g.refused("CreateHomeNetworkKey plaintext", ErrStaleDataKey, g.raw("CreateHomeNetworkKey", &HomeNetworkKey{ID: "01890000-0000-7000-8000-00000000e005", KeyIdentifier: 8, Scheme: "A", PrivateKey: strings.Repeat("cd", 32)}))
+
+	g.must("SetJWTSecret encrypted", g.raw("SetJWTSecret", &bytesPayload{Value: goldenSealed(1, 0x46)}))
+	g.refused("SetJWTSecret plaintext", ErrStaleDataKey, g.raw("SetJWTSecret", &bytesPayload{Value: bytes.Repeat([]byte{9}, 32)}))
+	g.refused("SetJWTSecret stale", ErrStaleDataKey, g.raw("SetJWTSecret", &bytesPayload{Value: goldenSealed(7, 0x46)}))
+	g.must("RotateJWTSecret encrypted", g.raw("RotateJWTSecret", &bytesPayload{Value: goldenSealed(1, 0x47)}))
+	g.must("InitClusterJoinHMACKey encrypted", g.raw("InitClusterJoinHMACKey", &ClusterJoinHMAC{HMACKey: goldenSealed(1, 0x48)}))
+
+	oidc := OIDC{Scopes: []string{"openid", "email"}, SessionLifetime: time.Hour, GroupRoles: []GroupRole{}}
+	g.must("UpdateOIDCEncrypted", g.raw("UpdateOIDCEncrypted", &oidcPayload{OIDC: oidc, SealedClientSecret: goldenSealed(1, 0x49)}))
+
+	oidc.ClientSecret = "secret"
+	g.refused("UpdateOIDC plaintext", ErrStaleDataKey, g.raw("UpdateOIDC", &oidc))
+
+	identity.KeyPEM = ""
+	g.must("PutGeneratedSEPPIdentityEncrypted", g.raw("PutGeneratedSEPPIdentityEncrypted", &seppIdentityPayload{SEPPIdentity: *identity, SealedKeyPEM: goldenSealed(1, 0x4a)}))
+
+	identity.Source = SEPPIdentityImported
+	g.must("PutSEPPIdentityEncrypted", g.raw("PutSEPPIdentityEncrypted", &seppIdentityPayload{SEPPIdentity: *identity, SealedKeyPEM: goldenSealed(1, 0x4b)}))
+
+	ca, err := d.newSEPPCA(ctx)
+	g.must("newSEPPCA", err)
+
+	ca.KeyPEM = ""
+	g.must("InitSEPPCAEncrypted", g.raw("InitSEPPCAEncrypted", &seppCAPayload{SEPPCA: *ca, SealedKeyPEM: goldenSealed(1, 0x4c)}))
+	g.must("ReplaceSEPPCAEncrypted", g.raw("ReplaceSEPPCAEncrypted", &seppCAPayload{SEPPCA: *ca, SealedKeyPEM: goldenSealed(1, 0x4d)}))
+}
+
+func goldenEntries(t *testing.T, database *Database, migrations []goldenEntry) []goldenEntry {
 	t.Helper()
 
 	rec := testRecorder.recordingFor(database)
@@ -470,12 +719,7 @@ func goldenEntries(t *testing.T, database *Database, migrations []goldenMigratio
 
 	var out []goldenEntry
 
-	for i, call := range rec.calls {
-		for len(migrations) > 0 && migrations[0].afterCalls == i {
-			out = append(out, goldenEntry{Migrate: migrations[0].version})
-			migrations = migrations[1:]
-		}
-
+	for _, call := range rec.calls {
 		if call.err != "" {
 			t.Fatalf("the golden workload produced a fatal apply error: %s", call.err)
 		}
@@ -485,9 +729,9 @@ func goldenEntries(t *testing.T, database *Database, migrations []goldenMigratio
 		}
 	}
 
-	for _, m := range migrations {
-		out = append(out, goldenEntry{Migrate: m.version})
-	}
+	out = append(out, migrations...)
+
+	slices.SortStableFunc(out, func(a, b goldenEntry) int { return cmp.Compare(a.Index, b.Index) })
 
 	return out
 }
@@ -558,9 +802,15 @@ func replayGoldenLog(t *testing.T, entries []goldenEntry) (string, map[string]in
 	succeeded := map[string]int{}
 
 	for _, e := range entries {
-		if e.Migrate != 0 {
-			applyGoldenMigration(t, database, e.Migrate)
-			fmt.Fprintf(&out, "migrate %d\n", e.Migrate)
+		if e.Kind == goldenMigrateKind {
+			applyGoldenMigration(t, database, e)
+
+			hash, err := hashReplicatedRows(ctx, database.writer())
+			if err != nil {
+				t.Fatalf("hash after golden entry %d: %v", e.Index, err)
+			}
+
+			fmt.Fprintf(&out, "entry %d migrate %s\n  state %s\n", e.Index, e.Entry, hash)
 
 			continue
 		}
@@ -777,7 +1027,7 @@ func TestGoldenCommandLogCoversEveryCommand(t *testing.T) {
 	logged := map[string]bool{}
 
 	for _, e := range readGoldenLog(t) {
-		if e.Migrate != 0 {
+		if e.Kind == goldenMigrateKind {
 			continue
 		}
 
@@ -858,16 +1108,26 @@ func TestGoldenCommandLogReplaysUnderPerturbations(t *testing.T) {
 			cycle := 0
 
 			for start := 0; start < len(entries); {
-				if entries[start].Migrate != 0 {
-					applyGoldenMigration(t, database, entries[start].Migrate)
+				if entries[start].Kind == goldenMigrateKind {
+					applyGoldenMigration(t, database, entries[start])
+
+					got, err := hashReplicatedRows(ctx, database.writer())
+					if err != nil {
+						t.Fatalf("hash: %v", err)
+					}
+
+					if got != want[entries[start].Index] {
+						t.Fatalf("replicated state after migration entry %d differs from %s under %s", entries[start].Index, goldenStatePath, pass.name)
+					}
+
 					start++
 
 					continue
 				}
 
 				size := min(pass.groupSizes[cycle%len(pass.groupSizes)], len(entries)-start)
-				if next := slices.IndexFunc(entries[start:start+size], func(e goldenEntry) bool { return e.Migrate != 0 }); next > 0 {
-					size = next
+				if next := slices.IndexFunc(entries[start:], func(e goldenEntry) bool { return e.Kind == goldenMigrateKind }); next >= 0 {
+					size = min(size, next)
 				}
 
 				cycle++

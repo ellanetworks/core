@@ -63,6 +63,9 @@ var replicatedTables = []string{
 	OIDCUsedStatesTableName,
 	RadioEventSettingsTableName,
 	SubscriberCountTableName,
+	EncryptionRootWrapsTableName,
+	EncryptionKeyringTableName,
+	EncryptionTermsTableName,
 	"schema_version",
 }
 

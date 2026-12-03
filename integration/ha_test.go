@@ -1155,6 +1155,13 @@ func TestIntegrationHADisasterRecovery(t *testing.T) {
 		t.Fatal("backup file is empty")
 	}
 
+	HALog(t, "saving the encryption key before the teardown")
+
+	encryptionKey, err := readNodeFile(ctx, nodeContainer(t, ctx, dockerClient, haComposeDir, 1), encryptionKeyPath)
+	if err != nil {
+		t.Fatalf("save the encryption key: %v", err)
+	}
+
 	HALog(t, "tearing down entire cluster (all volumes dropped)")
 
 	dockerClient.ComposeDownWithFile(ctx, haComposeDir, ComposeFile())
@@ -1180,6 +1187,10 @@ func TestIntegrationHADisasterRecovery(t *testing.T) {
 	container1, err := dockerClient.ResolveComposeContainer(ctx, "ha", haNodeServices[0])
 	if err != nil {
 		t.Fatalf("resolve node 1 container: %v", err)
+	}
+
+	if err := dockerClient.CopyBytesToContainer(ctx, container1, encryptionKey, encryptionKeyPath, 0o600); err != nil {
+		t.Fatalf("install the encryption key on node 1: %v", err)
 	}
 
 	HALogf(t, "copying backup into %s:/data/restore.bundle", container1)
@@ -1217,6 +1228,8 @@ func TestIntegrationHADisasterRecovery(t *testing.T) {
 	if sub.Imsi != imsiPreDR {
 		t.Fatalf("restored node returned IMSI %q, want %q", sub.Imsi, imsiPreDR)
 	}
+
+	assertCredentials(t, ctx, restoredNode1, imsiPreDR, "0eefb0893e6f1c2855a3a244c6db1277", "98da19bbc55e2a5b53857d10557b1d26", "on the restored node")
 
 	HALog(t, "verifying restored node is a functional leader (can mint join tokens)")
 

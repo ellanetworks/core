@@ -247,6 +247,10 @@ func ExtractForRestore(bundlePath, dbPath string) error {
 		return err
 	}
 
+	if err := forgetBundleMemberKeys(ctx, partialPath); err != nil {
+		return err
+	}
+
 	for _, suffix := range []string{"-wal", "-shm"} {
 		_ = os.Remove(partialPath + suffix)
 	}
@@ -410,7 +414,7 @@ func copyTableRowsTx(ctx context.Context, src *sql.DB, dest *sql.Tx, table strin
 
 	columns := slices.DeleteFunc(srcColumns, func(c string) bool { return !slices.Contains(destColumns, c) })
 
-	rows, err := src.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM %s", strings.Join(columns, ", "), table)) // #nosec: G201 -- table comes from the hardcoded localOnlyTables list; columns come from sqlite metadata
+	rows, err := src.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM %s", strings.Join(columns, ", "), table)) // #nosec: G201 -- table comes from the hardcoded localOnlyTables or encryptionTables list; columns come from sqlite metadata
 	if err != nil {
 		return fmt.Errorf("query rows for %s: %w", table, err)
 	}
@@ -422,7 +426,7 @@ func copyTableRowsTx(ctx context.Context, src *sql.DB, dest *sql.Tx, table strin
 		placeholders[i] = "?"
 	}
 
-	insertStmt := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", // #nosec: G201 -- table comes from the hardcoded localOnlyTables list; columns come from sqlite metadata
+	insertStmt := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", // #nosec: G201 -- table comes from the hardcoded localOnlyTables or encryptionTables list; columns come from sqlite metadata
 		table,
 		strings.Join(columns, ", "),
 		strings.Join(placeholders, ", "))
@@ -555,6 +559,21 @@ func (db *Database) Restore(ctx context.Context, backupFile *os.File) error {
 		return err
 	}
 
+	restored, err := db.reencryptBackup(ctx, stagedDB)
+	if err != nil {
+		recordSpanError(span, err)
+
+		return err
+	}
+
+	defer db.pauseCommands()()
+
+	if err := db.keepEncryptionKeys(ctx, stagedDB, restored); err != nil {
+		recordSpanError(span, err)
+
+		return fmt.Errorf("keep this cluster's encryption keys: %w", err)
+	}
+
 	// Stream the validated SQLite file as an external snapshot into Raft.
 	// raft.Restore injects the snapshot, bumps the index past commitIndex,
 	// and triggers FSM.Restore on every node (which handles local-table
@@ -576,8 +595,6 @@ func (db *Database) Restore(ctx context.Context, backupFile *os.File) error {
 		return fmt.Errorf("stat staged database: %w", err)
 	}
 
-	defer db.pauseCommands()()
-
 	if err := db.raftManager.UserRestore(f, info.Size(), db.proposeTimeout); err != nil {
 		recordSpanError(span, err)
 
@@ -588,6 +605,10 @@ func (db *Database) Restore(ctx context.Context, backupFile *os.File) error {
 }
 
 func (db *Database) migrateStagedDB(ctx context.Context, path string) error {
+	return migrateStagedDBTo(ctx, path, db.migrationCeiling)
+}
+
+func migrateStagedDBTo(ctx context.Context, path string, version int) error {
 	conn, err := openSQLiteConnection(ctx, path)
 	if err != nil {
 		return fmt.Errorf("open staged database: %w", err)
@@ -595,7 +616,7 @@ func (db *Database) migrateStagedDB(ctx context.Context, path string) error {
 
 	defer func() { _ = conn.Close() }()
 
-	if err := runMigrations(ctx, conn, db.migrationCeiling); err != nil {
+	if err := runMigrations(ctx, conn, version); err != nil {
 		return fmt.Errorf("migrate staged database: %w", err)
 	}
 

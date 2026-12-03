@@ -484,6 +484,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Locked"
 
   /api/v1/auth/refresh:
     post:
@@ -503,6 +505,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Locked"
 
   /api/v1/auth/logout:
     post:
@@ -4279,6 +4283,26 @@ paths:
         "421":
           $ref: "#/components/responses/NotLeader"
 
+  /api/v1/encryption/rotate:
+    post:
+      operationId: rotateEncryptionKeys
+      tags: [Cluster]
+      summary: Rotate the encryption keys
+      description: Creates a new root key and data key. Older values are re-encrypted in the background. Needs a login; API tokens are refused.
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "421":
+          $ref: "#/components/responses/NotLeader"
+        "503":
+          $ref: "#/components/responses/Locked"
+
   /api/v1/cluster/autopilot:
     get:
       operationId: getAutopilotState
@@ -4894,6 +4918,17 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/NotLeaderResponse"
+    Locked:
+      description: This node has not unlocked the encryption keys.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
 
   schemas:
     # -- Common ----------------------------------------------------------
@@ -8430,7 +8465,14 @@ components:
           type: string
           format: date-time
           description: Last drainState change (RFC 3339). Empty if never drained.
-      required: [nodeId, raftAddress, apiAddress, binaryVersion, suffrage, isLeader, drainState]
+        locked:
+          type: boolean
+          description: True when encryption at rest is initialized and this member has not unlocked the encryption keys.
+        localTerm:
+          type: integer
+          format: int64
+          description: Oldest data key term this member's own secrets use. 0 until the member reports it. Data keys of this term and newer are kept.
+      required: [nodeId, raftAddress, apiAddress, binaryVersion, suffrage, isLeader, drainState, locked, localTerm]
 
     ListClusterMembersResponseEnvelope:
       type: object

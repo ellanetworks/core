@@ -254,6 +254,10 @@ func getClaimsFromJWT(bearerToken string, jwtSecret []byte) (*claims, error) {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 
+		if len(jwtSecret) == 0 {
+			return nil, errJWTSecretUnavailable
+		}
+
 		return jwtSecret, nil
 	})
 	if err != nil {

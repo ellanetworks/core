@@ -274,16 +274,18 @@ func DBSettingsToBGPSettings(s *db.BGPSettings) bgp.BGPSettings {
 
 // DBPeersToBGPPeers converts database BGP peer records to BGP service peer configs.
 func DBPeersToBGPPeers(dbPeers []db.BGPPeer) []bgp.BGPPeer {
-	peers := make([]bgp.BGPPeer, len(dbPeers))
-	for i, p := range dbPeers {
-		peers[i] = bgp.BGPPeer{
-			ID:          p.ID,
-			Address:     p.Address,
-			RemoteAS:    p.RemoteAS,
-			HoldTime:    p.HoldTime,
-			Password:    p.Password,
-			Description: p.Description,
-		}
+	peers := make([]bgp.BGPPeer, 0, len(dbPeers))
+
+	for _, p := range dbPeers {
+		peers = append(peers, bgp.BGPPeer{
+			ID:                  p.ID,
+			Address:             p.Address,
+			RemoteAS:            p.RemoteAS,
+			HoldTime:            p.HoldTime,
+			Password:            p.Password,
+			Description:         p.Description,
+			PasswordUnavailable: p.PasswordUnavailable,
+		})
 	}
 
 	return peers
@@ -330,7 +332,7 @@ func dbPeerToAPIPeer(ctx context.Context, dbInstance *db.Database, dbPeer db.BGP
 		Address:        dbPeer.Address,
 		RemoteAS:       dbPeer.RemoteAS,
 		HoldTime:       dbPeer.HoldTime,
-		HasPassword:    dbPeer.Password != "",
+		HasPassword:    dbPeer.Password != "" || dbPeer.PasswordUnavailable,
 		Description:    dbPeer.Description,
 		ImportPrefixes: loadImportPrefixesForPeer(ctx, dbInstance, dbPeer.ID),
 	}
@@ -615,6 +617,11 @@ func UpdateBGPPeer(dbInstance *db.Database, bgpService *bgp.BGPService) http.Han
 			return
 		}
 
+		if params.Password == nil && prevPeer.PasswordUnavailable {
+			writeError(r.Context(), w, http.StatusConflict, "The stored BGP password is unavailable on this node: provide the password", nil, logger.APILog)
+			return
+		}
+
 		password := prevPeer.Password
 		if params.Password != nil {
 			password = *params.Password
@@ -678,7 +685,7 @@ func DeleteBGPPeer(dbInstance *db.Database, bgpService *bgp.BGPService) http.Han
 			return
 		}
 
-		if _, err := dbInstance.GetBGPPeer(r.Context(), id); err != nil {
+		if err := dbInstance.BGPPeerExists(r.Context(), id); err != nil {
 			if errors.Is(err, db.ErrNotFound) {
 				writeError(r.Context(), w, http.StatusNotFound, "BGP peer not found", nil, logger.APILog)
 
