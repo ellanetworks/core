@@ -39,6 +39,24 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+// waitForT3592Abort waits until the T3592 abort of a network-requested release
+// (TS 24.501 §6.3.3 abnormal case a) has finished tearing the session down. The
+// abort runs on the timer goroutine and takes the session out of the pool before
+// the rest of the teardown (release accounting, PCF and HPLMN cleanup) and before
+// it tells the AMF the SM context is gone, so the pool alone is not a completion
+// signal. The AMF notification is the procedure's last observable effect.
+func waitForT3592Abort(t *testing.T, s *smf.SMF, amfCb *fakeAMF, ref string) {
+	t.Helper()
+
+	waitFor(t, "AMF notified of the local release after T3592 expiry", func() bool {
+		return slices.ContainsFunc(amfCb.dropped(), func(c droppedCall) bool { return c.ref == ref })
+	})
+
+	if s.GetSession(ref) != nil {
+		t.Fatal("session still pooled after the AMF was notified of its release")
+	}
+}
+
 func reconcileAmbrChange(t *testing.T, s *smf.SMF, pcf *fakePCF, ref string) {
 	t.Helper()
 
@@ -185,7 +203,7 @@ func TestT3592RetransmitsThenReleasesLocally(t *testing.T) {
 		t.Fatalf("UpdateSmContextN1Msg failed: %v", err)
 	}
 
-	waitFor(t, "session local release after T3592 expiry", func() bool { return s.GetSession(ref) == nil })
+	waitForT3592Abort(t, s, amfCb, ref)
 
 	if got := releaseCallCount(amfCb); got != 5 {
 		t.Errorf("ReleaseSession calls = %d, want 5 (1 initial + 4 retransmissions)", got)
@@ -379,7 +397,7 @@ func TestCollidingReleaseRequestDoesNotResetT3592(t *testing.T) {
 		t.Fatalf("second release request: %v", err)
 	}
 
-	waitFor(t, "session local release after T3592 expiry", func() bool { return s.GetSession(ref) == nil })
+	waitForT3592Abort(t, s, amfCb, ref)
 
 	if got := releaseCallCount(amfCb); got != 5 {
 		t.Errorf("ReleaseSession calls = %d, want 5 (1 initial + 4 retransmissions); the colliding request must not restart the budget", got)
