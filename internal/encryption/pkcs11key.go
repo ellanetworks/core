@@ -25,11 +25,14 @@ import (
 )
 
 const (
-	TypePKCS11        = "pkcs11"
-	MechanismRSAOAEP  = "rsa-oaep"
-	MinRSAKeyBits     = 3072
-	maxPINFileSize    = 1024
-	rsaFingerprintLen = 8
+	TypePKCS11             = "pkcs11"
+	MechanismRSAOAEP       = "rsa-oaep"
+	MinRSAKeyBits          = 3072
+	maxPINFileSize         = 1024
+	rsaFingerprintLen      = 8
+	wrapVersion2      byte = 0x02
+	minWrapNonceSize       = 12
+	maxWrapNonceSize       = 16
 )
 
 var (
@@ -486,21 +489,26 @@ func (k *PKCS11Key) wrap(root []byte) ([]byte, error) {
 
 	sealed, iv, err := k.sealGCM(root, randomBytes(nonceSize))
 	if isCode(err, pkcs11.CKR_MECHANISM_PARAM_INVALID) {
-		empty := make([]byte, nonceSize)
+		sealed, iv, err = k.sealGCM(root, make([]byte, nonceSize))
+	}
 
-		sealed, iv, err = k.sealGCM(root, empty)
-		if err == nil && bytes.Equal(iv, empty) {
-			return nil, fmt.Errorf("%w: the token refused a GCM nonce and did not generate one", ErrPKCS11)
-		}
+	if isCode(err, pkcs11.CKR_MECHANISM_PARAM_INVALID) {
+		sealed, iv, err = k.sealGCM(root, nil)
 	}
 
 	if err != nil {
 		return nil, fmt.Errorf("%w: wrap the root key: %w", ErrPKCS11, err)
 	}
 
-	out := make([]byte, 0, 1+nonceSize+len(sealed))
+	if len(iv) == nonceSize {
+		out := make([]byte, 0, 1+nonceSize+len(sealed))
 
-	return append(append(append(out, wrapVersion), iv...), sealed...), nil
+		return append(append(append(out, wrapVersion), iv...), sealed...), nil
+	}
+
+	out := make([]byte, 0, 2+len(iv)+len(sealed))
+
+	return append(append(append(out, wrapVersion2, byte(len(iv))), iv...), sealed...), nil
 }
 
 func (k *PKCS11Key) sealGCM(root, nonce []byte) ([]byte, []byte, error) {
@@ -517,19 +525,43 @@ func (k *PKCS11Key) sealGCM(root, nonce []byte) ([]byte, []byte, error) {
 		return nil, nil, err
 	}
 
+	if nonce == nil {
+		return splitAppendedNonce(sealed, len(root))
+	}
+
 	iv := params.IV()
-	if len(iv) != nonceSize {
-		return nil, nil, fmt.Errorf("the token used a %d-byte GCM nonce, want %d", len(iv), nonceSize)
+
+	switch {
+	case len(iv) != len(nonce):
+		return nil, nil, fmt.Errorf("the token used a %d-byte GCM nonce, want %d", len(iv), len(nonce))
+	case !bytes.Equal(iv, nonce):
+	case isZero(iv):
+		return nil, nil, errors.New("the token kept an all-zero GCM nonce")
 	}
 
 	return sealed, iv, nil
 }
 
-func (k *PKCS11Key) Unwrap(wrapped []byte) ([]byte, error) {
-	if len(wrapped) < 1+nonceSize+tagSize || wrapped[0] != wrapVersion {
-		return nil, fmt.Errorf("%w: bad root key wrap header", ErrMalformed)
+func splitAppendedNonce(sealed []byte, plaintext int) ([]byte, []byte, error) {
+	n := len(sealed) - plaintext - tagSize
+	if n < minWrapNonceSize || n > maxWrapNonceSize {
+		return nil, nil, fmt.Errorf("the token appended %d bytes to the GCM ciphertext, want a nonce of %d to %d bytes",
+			n, minWrapNonceSize, maxWrapNonceSize)
 	}
 
+	iv := bytes.Clone(sealed[len(sealed)-n:])
+	if isZero(iv) {
+		return nil, nil, errors.New("the token appended an all-zero GCM nonce")
+	}
+
+	return sealed[:len(sealed)-n], iv, nil
+}
+
+func isZero(b []byte) bool {
+	return !slices.ContainsFunc(b, func(c byte) bool { return c != 0 })
+}
+
+func (k *PKCS11Key) Unwrap(wrapped []byte) ([]byte, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 
@@ -547,15 +579,24 @@ func (k *PKCS11Key) unwrap(wrapped []byte) ([]byte, error) {
 	)
 
 	if k.mechanism == MechanismRSAOAEP {
+		if len(wrapped) < 1+nonceSize+tagSize || wrapped[0] != wrapVersion {
+			return nil, fmt.Errorf("%w: bad root key wrap header", ErrMalformed)
+		}
+
 		params := pkcs11.NewOAEPParams(pkcs11.CKM_SHA256, pkcs11.CKG_MGF1_SHA256, pkcs11.CKZ_DATA_SPECIFIED, nil)
 		mechanism = pkcs11.NewMechanism(pkcs11.CKM_RSA_PKCS_OAEP, params)
 		ciphertext = wrapped[1:]
 	} else {
-		params := pkcs11.NewGCMParams(bytes.Clone(wrapped[1:1+nonceSize]), k.wrapAAD(), 8*tagSize)
+		iv, sealed, err := splitGCMWrap(wrapped)
+		if err != nil {
+			return nil, err
+		}
+
+		params := pkcs11.NewGCMParams(iv, k.wrapAAD(), 8*tagSize)
 		defer params.Free()
 
 		mechanism = pkcs11.NewMechanism(pkcs11.CKM_AES_GCM, params)
-		ciphertext = wrapped[1+nonceSize:]
+		ciphertext = sealed
 	}
 
 	if err := k.ctx.DecryptInit(k.session, []*pkcs11.Mechanism{mechanism}, k.key); err != nil {
@@ -572,6 +613,20 @@ func (k *PKCS11Key) unwrap(wrapped []byte) ([]byte, error) {
 	}
 
 	return root, nil
+}
+
+func splitGCMWrap(wrapped []byte) ([]byte, []byte, error) {
+	switch {
+	case len(wrapped) >= 1+nonceSize+tagSize && wrapped[0] == wrapVersion:
+		return bytes.Clone(wrapped[1 : 1+nonceSize]), wrapped[1+nonceSize:], nil
+	case len(wrapped) >= 2 && wrapped[0] == wrapVersion2:
+		n := int(wrapped[1])
+		if n >= minWrapNonceSize && n <= maxWrapNonceSize && len(wrapped) >= 2+n+tagSize {
+			return bytes.Clone(wrapped[2 : 2+n]), wrapped[2+n:], nil
+		}
+	}
+
+	return nil, nil, fmt.Errorf("%w: bad root key wrap header", ErrMalformed)
 }
 
 func unwrapFailure(err error) error {

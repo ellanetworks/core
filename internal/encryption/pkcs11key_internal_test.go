@@ -4,9 +4,11 @@
 package encryption
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -146,5 +148,114 @@ func TestAnUnavailableTokenIsNotAFailedAuthentication(t *testing.T) {
 		if err := unwrapFailure(pkcs11.Error(code)); !errors.Is(err, ErrAuthentication) {
 			t.Fatalf("%v = %v, want a failed authentication", pkcs11.Error(code), err)
 		}
+	}
+}
+
+func TestSplitAppendedNonce(t *testing.T) {
+	plaintext := bytes.Repeat([]byte{1}, KeySize)
+	tag := bytes.Repeat([]byte{2}, tagSize)
+	nonce := bytes.Repeat([]byte{3}, maxWrapNonceSize)
+
+	sealed, iv, err := splitAppendedNonce(slices.Concat(plaintext, tag, nonce), KeySize)
+	if err != nil || !bytes.Equal(iv, nonce) || !bytes.Equal(sealed, slices.Concat(plaintext, tag)) {
+		t.Fatalf("split = %x, %x, %v, want the last %d bytes as the nonce", sealed, iv, err, maxWrapNonceSize)
+	}
+
+	for name, appended := range map[string][]byte{
+		"zero":      make([]byte, maxWrapNonceSize),
+		"none":      nil,
+		"too short": bytes.Repeat([]byte{3}, minWrapNonceSize-1),
+		"too long":  bytes.Repeat([]byte{3}, maxWrapNonceSize+1),
+	} {
+		if _, _, err := splitAppendedNonce(slices.Concat(plaintext, tag, appended), KeySize); err == nil {
+			t.Fatalf("%s appended nonce accepted", name)
+		}
+	}
+}
+
+func TestSplitGCMWrap(t *testing.T) {
+	sealed := bytes.Repeat([]byte{9}, KeySize+tagSize)
+
+	for name, c := range map[string]struct {
+		wrap  []byte
+		nonce []byte
+	}{
+		"version 1":           {slices.Concat([]byte{wrapVersion}, bytes.Repeat([]byte{1}, nonceSize), sealed), bytes.Repeat([]byte{1}, nonceSize)},
+		"version 2, 16 bytes": {slices.Concat([]byte{wrapVersion2, 16}, bytes.Repeat([]byte{2}, 16), sealed), bytes.Repeat([]byte{2}, 16)},
+		"version 2, 12 bytes": {slices.Concat([]byte{wrapVersion2, 12}, bytes.Repeat([]byte{3}, 12), sealed), bytes.Repeat([]byte{3}, 12)},
+	} {
+		nonce, got, err := splitGCMWrap(c.wrap)
+		if err != nil || !bytes.Equal(nonce, c.nonce) || !bytes.Equal(got, sealed) {
+			t.Fatalf("%s: split = %x, %x, %v", name, nonce, got, err)
+		}
+	}
+
+	for name, wrap := range map[string][]byte{
+		"empty":              nil,
+		"unknown version":    slices.Concat([]byte{0x03, 16}, bytes.Repeat([]byte{2}, 16), sealed),
+		"version 2, 11":      slices.Concat([]byte{wrapVersion2, 11}, bytes.Repeat([]byte{2}, 11), sealed),
+		"version 2, 17":      slices.Concat([]byte{wrapVersion2, 17}, bytes.Repeat([]byte{2}, 17), sealed),
+		"version 2, no tag":  slices.Concat([]byte{wrapVersion2, 16}, bytes.Repeat([]byte{2}, 16)),
+		"version 1, no tag":  slices.Concat([]byte{wrapVersion}, bytes.Repeat([]byte{1}, nonceSize)),
+		"version 2, no size": {wrapVersion2},
+	} {
+		if _, _, err := splitGCMWrap(wrap); !errors.Is(err, ErrMalformed) {
+			t.Fatalf("%s: %v, want %v", name, err, ErrMalformed)
+		}
+	}
+}
+
+func loadAESKey(t *testing.T, label string) *PKCS11Key {
+	t.Helper()
+
+	tok := softhsmtest.Open(t)
+	tok.AES(t, label, KeySize)
+
+	k, err := LoadPKCS11Key(PKCS11Config{
+		Library: tok.Library, TokenLabel: tok.Label, PINFile: tok.PINFile, KeyLabel: label, Mechanism: MechanismAESGCM,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(k.Zeroize)
+
+	return k
+}
+
+func TestATwelveByteNonceKeepsTheFirstWrapVersion(t *testing.T) {
+	k := loadAESKey(t, "wrap-v1")
+
+	wrapped, err := k.Wrap(randomBytes(KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if wrapped[0] != wrapVersion || len(wrapped) != 1+nonceSize+KeySize+tagSize {
+		t.Fatalf("wrap = version %#x, %d bytes, want version %#x, %d bytes", wrapped[0], len(wrapped), wrapVersion,
+			1+nonceSize+KeySize+tagSize)
+	}
+}
+
+func TestAWrapWithASixteenByteNonceUnwraps(t *testing.T) {
+	k := loadAESKey(t, "wrap-v2")
+	root := randomBytes(KeySize)
+
+	sealed, iv, err := k.sealGCM(root, randomBytes(maxWrapNonceSize))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := k.Unwrap(slices.Concat([]byte{wrapVersion2, byte(len(iv))}, iv, sealed))
+	if err != nil || !bytes.Equal(got, root) {
+		t.Fatalf("unwrap a version 2 wrap = %x, %v, want %x", got, err, root)
+	}
+}
+
+func TestAnAllZeroNonceTheTokenKeptIsRefused(t *testing.T) {
+	k := loadAESKey(t, "wrap-zero")
+
+	if _, _, err := k.sealGCM(randomBytes(KeySize), make([]byte, nonceSize)); err == nil || !strings.Contains(err.Error(), "all-zero") {
+		t.Fatalf("seal under a zero nonce the token kept = %v, want a refusal", err)
 	}
 }
