@@ -15,11 +15,6 @@ import (
 	"go.uber.org/zap"
 )
 
-// dropPinForRemovedNode deletes the removed node's
-// cluster_node_certs row and closes any in-flight connections
-// whose peer cert matches the dropped pin. Once the deletion
-// replicates, peer listeners reject the removed node's
-// handshakes, except on the HTTP ALPN, where they answer 410.
 func dropPinForRemovedNode(ctx context.Context, dbInstance *db.Database, ln *listener.Listener, nodeID string) {
 	fingerprint, err := pinnedFingerprint(ctx, dbInstance, nodeID)
 	if err != nil {

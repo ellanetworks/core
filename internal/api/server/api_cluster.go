@@ -352,13 +352,6 @@ func RemoveClusterMember(dbInstance *db.Database) http.Handler {
 				zap.String("node_id", nodeID), zap.Error(err))
 		}
 
-		// Drop the removed node's pin from cluster_node_certs. The
-		// row deletion replicates through Raft; once committed,
-		// peer listeners refuse the removed node's handshakes,
-		// except on the HTTP ALPN, where they answer 410. We
-		// also close any currently-active mTLS conns whose peer
-		// matches the dropped fingerprint, so the cutover is
-		// sub-second.
 		dropPinForRemovedNode(r.Context(), dbInstance, clusterListenerForPeerLookup, nodeID)
 
 		actor := getActorFromContext(r)
