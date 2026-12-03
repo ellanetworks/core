@@ -7,7 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
+	"net/netip"
 	"strconv"
 	"sync"
 	"testing"
@@ -16,6 +16,7 @@ import (
 	"github.com/ellanetworks/core/internal/cluster/listener"
 	"github.com/ellanetworks/core/internal/cluster/listener/testutil"
 	"github.com/ellanetworks/core/internal/pki"
+	"github.com/ellanetworks/core/internal/testport"
 	hraft "github.com/hashicorp/raft"
 )
 
@@ -132,12 +133,10 @@ func SetupTestClusterWithAppliers(t testing.TB, n int, newApplier func() Applier
 
 	t.Cleanup(tc.Close)
 
-	ports, releasePorts := reservePorts(t, n)
-
 	for i := range n {
 		tc.nodes = append(tc.nodes, &testNode{
 			nodeID:  strconv.Itoa(i + 1),
-			addr:    fmt.Sprintf("127.0.0.1:%d", ports[i]),
+			addr:    fmt.Sprintf("127.0.0.1:%d", holdPort(t)),
 			dataDir: t.TempDir(),
 			applier: newApplier(),
 			gate:    newPeerGate(),
@@ -148,8 +147,6 @@ func SetupTestClusterWithAppliers(t testing.TB, n int, newApplier func() Applier
 		tc.newListener(node)
 		tc.startNode(node)
 	}
-
-	releasePorts()
 
 	for _, node := range tc.nodes {
 		tc.startListener(node)
@@ -491,51 +488,8 @@ func (tc *TestCluster) Close() {
 	})
 }
 
-func freePort(t testing.TB) int {
+func holdPort(t testing.TB) int {
 	t.Helper()
 
-	lc := net.ListenConfig{}
-
-	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("find free port: %v", err)
-	}
-
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-
-	return port
-}
-
-// reservePorts opens n loopback listeners simultaneously so the OS assigns n
-// distinct ephemeral ports, and returns those ports with a release func that
-// closes the probe sockets. Keeping every probe open until release prevents
-// the OS from reusing a just-freed port for another node of the same cluster;
-// callers must release() immediately before binding the real listeners.
-func reservePorts(t testing.TB, n int) ([]int, func()) {
-	t.Helper()
-
-	lc := net.ListenConfig{}
-	probes := make([]net.Listener, 0, n)
-	ports := make([]int, 0, n)
-
-	for range n {
-		l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
-		if err != nil {
-			for _, p := range probes {
-				_ = p.Close()
-			}
-
-			t.Fatalf("reserve free port: %v", err)
-		}
-
-		probes = append(probes, l)
-		ports = append(ports, l.Addr().(*net.TCPAddr).Port)
-	}
-
-	return ports, func() {
-		for _, p := range probes {
-			_ = p.Close()
-		}
-	}
+	return testport.TCP(t, netip.MustParseAddr("127.0.0.1"))
 }

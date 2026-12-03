@@ -8,8 +8,8 @@ import (
 	"context"
 	"io"
 	"io/fs"
-	"net"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -19,25 +19,13 @@ import (
 	"github.com/ellanetworks/core/internal/db"
 	"github.com/ellanetworks/core/internal/kernel"
 	ellaraft "github.com/ellanetworks/core/internal/raft"
+	"github.com/ellanetworks/core/internal/testport"
 )
 
-// freePort finds an available port on localhost.
-func freePort(t *testing.T) int {
-	lc := net.ListenConfig{}
+func holdPort(t *testing.T) int {
+	t.Helper()
 
-	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("failed to get free port: %v", err)
-	}
-
-	defer func() {
-		err := l.Close()
-		if err != nil {
-			t.Fatalf("failed to close listener: %v", err)
-		}
-	}()
-
-	return l.Addr().(*net.TCPAddr).Port
+	return testport.TCP(t, netip.MustParseAddr("127.0.0.1"))
 }
 
 type dummyFS struct{}
@@ -68,7 +56,7 @@ func TestStartServerStandup(t *testing.T) {
 		t.Fatalf("database never became ready: %v", err)
 	}
 
-	port := freePort(t)
+	port := holdPort(t)
 
 	cfg := config.Config{
 		Interfaces: config.Interfaces{
