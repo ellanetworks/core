@@ -90,6 +90,9 @@ type TestCluster struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	cleanup sync.Once
+
+	removedMu sync.RWMutex
+	removed   map[string]string
 }
 
 // SetupTestCluster starts n Raft nodes over mTLS transports and bootstraps
@@ -120,10 +123,11 @@ func SetupTestClusterWithAppliers(t testing.TB, n int, newApplier func() Applier
 	t.Cleanup(cancel)
 
 	tc := &TestCluster{
-		pki:    testutil.GenTestPKI(t, nodeIDs),
-		t:      t,
-		ctx:    ctx,
-		cancel: cancel,
+		pki:     testutil.GenTestPKI(t, nodeIDs),
+		t:       t,
+		ctx:     ctx,
+		cancel:  cancel,
+		removed: make(map[string]string),
 	}
 
 	t.Cleanup(tc.Close)
@@ -225,6 +229,14 @@ func (tc *TestCluster) pinFunc(node *testNode) listener.PinFunc {
 	base := tc.pki.PinFunc()
 
 	return func(fingerprint string) listener.PinResult {
+		tc.removedMu.RLock()
+		nodeID, removed := tc.removed[fingerprint]
+		tc.removedMu.RUnlock()
+
+		if removed {
+			return listener.PinResult{Removed: true, NodeID: nodeID}
+		}
+
 		res := base(fingerprint)
 		if res.Found && !node.gate.reachable(res.NodeID) {
 			res.Found = false
@@ -380,6 +392,27 @@ func (tc *TestCluster) closeGatedConnections() {
 	}
 }
 
+func (tc *TestCluster) Tombstone(idx int) {
+	tc.t.Helper()
+
+	victim := tc.nodes[idx]
+	fingerprint := pki.Fingerprint(tc.pki.Nodes[victim.nodeID].Cert)
+
+	tc.removedMu.Lock()
+	tc.removed[fingerprint] = victim.nodeID
+	tc.removedMu.Unlock()
+
+	for _, node := range tc.nodes {
+		if node != victim {
+			node.ln.CloseByPeerFingerprint(fingerprint)
+		}
+	}
+}
+
+func (tc *TestCluster) DataDir(idx int) string {
+	return tc.nodes[idx].dataDir
+}
+
 func (tc *TestCluster) dropPooledConnections() {
 	for _, node := range tc.nodes {
 		if !node.running {
@@ -392,6 +425,10 @@ func (tc *TestCluster) dropPooledConnections() {
 
 		if node.mgr.leaderClient != nil {
 			node.mgr.leaderClient.close()
+		}
+
+		if node.mgr.probeClient != nil {
+			node.mgr.probeClient.close()
 		}
 	}
 }

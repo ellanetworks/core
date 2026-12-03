@@ -164,6 +164,10 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		return fmt.Errorf("couldn't create data directory %s: %w", dataDir, err)
 	}
 
+	if err := ellaraft.CheckNotRemoved(dataDir); err != nil {
+		return err
+	}
+
 	raftID, err := ellaraft.ResolveRaftID(dataDir)
 	if err != nil {
 		return err
@@ -249,6 +253,17 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		return fmt.Errorf("couldn't initialize database: %w", err)
 	}
 
+	ctx, stopOnRemoval := context.WithCancelCause(ctx)
+	defer stopOnRemoval(nil)
+
+	go func() {
+		select {
+		case <-dbInstance.Removed():
+			stopOnRemoval(ellaraft.ErrRemoved)
+		case <-ctx.Done():
+		}
+	}()
+
 	bufferedWriter := startRadioEventWriter(dbInstance)
 
 	// Provide the runtime config file contents to the supportbundle generator
@@ -290,7 +305,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 			if ctx.Err() != nil {
 				logger.EllaLog.Info("Shutdown signal received, exiting.")
 
-				return nil
+				return removalCause(ctx)
 			}
 
 			return fmt.Errorf("await cluster join: %w", err)
@@ -301,7 +316,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		if ctx.Err() != nil {
 			logger.EllaLog.Info("Shutdown signal received, exiting.")
 
-			return nil
+			return removalCause(ctx)
 		}
 
 		return fmt.Errorf("couldn't form the cluster: %w", err)
@@ -859,6 +874,14 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 
 	<-ctx.Done()
 	logger.EllaLog.Info("Shutdown signal received, exiting.")
+
+	return removalCause(ctx)
+}
+
+func removalCause(ctx context.Context) error {
+	if errors.Is(context.Cause(ctx), ellaraft.ErrRemoved) {
+		return ellaraft.ErrRemoved
+	}
 
 	return nil
 }

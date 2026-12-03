@@ -456,6 +456,10 @@ op PutSEPPIdentity schema 31
   Source string
   CertChainPEM string
   KeyPEM string
+op RecordRemovedClusterNode schema 32
+  NodeID string
+  Fingerprint string
+  RemovedAt int64
 op RecordSMSWaiting schema 31
   imsi string
   service_centre string

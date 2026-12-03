@@ -1186,6 +1186,28 @@ func (db *Database) RemoveServer(nodeID string) error {
 	return db.raftManager.RemoveServer(nodeID)
 }
 
+func (db *Database) DemoteVoter(nodeID string) error {
+	if db.raftManager == nil {
+		return fmt.Errorf("clustering not enabled")
+	}
+
+	return db.raftManager.DemoteVoter(nodeID)
+}
+
+func (db *Database) Removed() <-chan struct{} {
+	if db.raftManager == nil {
+		return nil
+	}
+
+	return db.raftManager.Removed()
+}
+
+func (db *Database) MarkRemoved(reason string) {
+	if db.raftManager != nil {
+		db.raftManager.MarkRemoved(reason)
+	}
+}
+
 // StartDiscovery performs cluster formation for HA mode.
 // Must be called after the HTTP server starts so peers can reach this
 // node's API.

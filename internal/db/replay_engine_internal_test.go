@@ -32,6 +32,7 @@ var replayExclusions = map[string]string{
 	"TestApplyEntriesHaltsOnAPanickingCommand":              "applies an operation registered only for the test",
 	"TestApplyEntriesRunsForeignKeyCascades":                "applies an operation registered only for the test",
 	"TestFSMAppliesInterleavedMigrationAndCommandEntries":   "reuses the index of a migration entry for a command entry to check that entries at or below lastApplied are skipped",
+	"TestGoldenCommandLog":                                  "applies a shared migration between command entries; the golden log tests replay their own log, migrations included",
 	"TestReaderPoolServesReadsWhileWriterIsHeld":            "writes network_slices with direct SQL",
 	"TestRegisterUE_RewritesRestoredRegistration":           "rewrites ue_registrations with direct SQL to simulate a restore",
 }

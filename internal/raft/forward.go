@@ -248,6 +248,8 @@ func (m *Manager) doForwardRequest(ctx context.Context, leaderAddr string, leade
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		m.checkRemovedAnswer(leaderID, resp.StatusCode, resp.Body)
+
 		return nil, resp.StatusCode, decodeForwardError(resp.Body, resp.StatusCode)
 	}
 
@@ -369,6 +371,8 @@ func (m *Manager) LeaderRequest(ctx context.Context, method, path string, body [
 	if err != nil {
 		return nil, err
 	}
+
+	m.checkRemovedAnswer(leaderID, resp.StatusCode, resp.Body)
 
 	return &LeaderResponse{StatusCode: resp.StatusCode, Body: resp.Body}, nil
 }
