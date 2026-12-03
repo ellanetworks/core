@@ -4,6 +4,9 @@ CREATE INDEX idx_audit_logs_timestamp ON audit_logs(timestamp DESC,id DESC);
 -- index idx_cell_positions_cell
 CREATE UNIQUE INDEX idx_cell_positions_cell ON cell_positions(rat,mcc,mnc,cell_identity);
 
+-- index idx_data_networks_one_emergency
+CREATE UNIQUE INDEX idx_data_networks_one_emergency ON data_networks((emergency != 'off'))WHERE emergency != 'off';
+
 -- index idx_deferred_location_requests_active_supi
 CREATE UNIQUE INDEX idx_deferred_location_requests_active_supi ON deferred_location_requests(supi)WHERE status = 'ACTIVE';
 
@@ -161,7 +164,7 @@ CREATE TABLE "cluster_node_certs"(nodeID TEXT PRIMARY KEY,fingerprint TEXT NOT N
 CREATE TABLE "daily_usage"(epochDay INTEGER NOT NULL,imsi TEXT NOT NULL CHECK(length(imsi)BETWEEN 6 AND 15 AND imsi NOT GLOB '*[^0-9]*'),mcc TEXT CHECK(mcc GLOB '[0-9][0-9][0-9]'),mnc TEXT CHECK(mnc GLOB '[0-9][0-9]' OR mnc GLOB '[0-9][0-9][0-9]'),bytesUplink INTEGER NOT NULL DEFAULT 0 CHECK(bytesUplink >= 0),bytesDownlink INTEGER NOT NULL DEFAULT 0 CHECK(bytesDownlink >= 0),PRIMARY KEY(epochDay,imsi),CHECK((mcc IS NULL)=(mnc IS NULL)),CHECK(mcc IS NULL OR substr(imsi,1,length(mcc)+ length(mnc))= mcc || mnc));
 
 -- table data_networks
-CREATE TABLE "data_networks"(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,ipPool TEXT NOT NULL,dns TEXT NOT NULL,mtu INTEGER NOT NULL,ipv6Pool TEXT NOT NULL DEFAULT '',ims BOOLEAN NOT NULL DEFAULT FALSE CHECK(ims IN(0,1)));
+CREATE TABLE "data_networks"(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,ipPool TEXT NOT NULL,dns TEXT NOT NULL,mtu INTEGER NOT NULL,ipv6Pool TEXT NOT NULL DEFAULT '',ims BOOLEAN NOT NULL DEFAULT FALSE CHECK(ims IN(0,1)),emergency TEXT NOT NULL DEFAULT 'off' CHECK(emergency IN('off','sim_required','any_phone')));
 
 -- table deferred_location_requests
 CREATE TABLE deferred_location_requests(id TEXT PRIMARY KEY,supi TEXT NOT NULL CHECK(supi != ''),ldr_type TEXT NOT NULL CHECK(ldr_type IN('UE_AVAILABLE','PERIODIC','ENTERING_INTO_AREA','LEAVING_FROM_AREA','BEING_INSIDE_AREA','MOTION')),method TEXT NOT NULL CHECK(method IN('cell_id','ecid','gnss')),mode TEXT CHECK(mode IN('network_based','ue_assisted','standalone')),measurement_quantities TEXT,reporting_interval_s INTEGER CHECK(reporting_interval_s BETWEEN 1 AND 8639999),reporting_amount INTEGER CHECK(reporting_amount BETWEEN 1 AND 8639999),reporting_infinite INTEGER NOT NULL DEFAULT 0 CHECK(reporting_infinite IN(0,1)),scheduled_loc_time INTEGER,status TEXT NOT NULL CHECK(status IN('ACTIVE','TERMINATED')),termination_cause TEXT CHECK(termination_cause IN('NORMAL_TERMINATION','TERMINATION_BY_UE','TERMINATION_BY_NETWORK')),termination_reason TEXT CHECK(termination_reason IN('ue_deregistered','ue_mobility','positioning_failed','node_restart','node_shutdown')),created_at INTEGER NOT NULL,terminated_at INTEGER,CHECK((ldr_type = 'PERIODIC')=(reporting_interval_s IS NOT NULL AND reporting_amount IS NOT NULL)),CHECK(reporting_infinite = 0 OR ldr_type = 'PERIODIC'),CHECK(reporting_infinite = 1 OR reporting_amount IS NULL OR reporting_amount * reporting_interval_s <= 8639999),CHECK((status = 'ACTIVE')=(termination_cause IS NULL)),CHECK((status = 'ACTIVE')=(terminated_at IS NULL)),CHECK(termination_reason IS NULL OR termination_cause IS NOT NULL));

@@ -342,6 +342,13 @@ func (ue *UeContext) MarkSecured(imei etsi.IMEI) bool {
 	return changed
 }
 
+func (ue *UeContext) Equipment() etsi.IMEI {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	return ue.Imei
+}
+
 // UESnapshot is a read-only, point-in-time copy of a UE's identity and NAS
 // security view for the status API. It is safe to read without holding a lock.
 type UESnapshot struct {

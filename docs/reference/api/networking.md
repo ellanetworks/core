@@ -32,6 +32,7 @@ This path returns the list of data networks.
                 "dns": "8.8.8.8",
                 "mtu": 1400,
                 "ims": false,
+                "emergency": "off",
                 "status": {
                     "sessions": 0
                 }
@@ -60,6 +61,7 @@ This path creates a new Data Network.
 - `dns` (string): The IP address of the DNS server of the data network. Example: `8.8.8.8`.
 - `mtu` (integer): The MTU of the data network. Must be an integer between 1 and 65535.
 - `ims` (boolean, optional): Whether this is an IMS data network. Defaults to `true` for a data network named `ims`, `false` otherwise. See [IMS Integration](../../explanation/ims_integration.md).
+- `emergency` (string, optional): Whether this data network carries emergency calls: `off`, `sim_required` (phones with a SIM) or `any_phone` (phones without a SIM too). Defaults to `off`. At most one data network is not `off`. An emergency data network must have `ims` false, gets the IMS handling of an IMS data network, has no policies, and is served by one slice without NAT or local switching. See [Emergency Calls](../../explanation/emergency_calls.md).
 
 ### Sample Response
 
@@ -86,6 +88,7 @@ This path updates an existing data network.
 - `dns` (string): The IP address of the DNS server of the data network. Example: `8.8.8.8`.
 - `mtu` (integer): The MTU of the data network. Must be an integer between 1 and 65535.
 - `ims` (boolean, optional): Whether this is an IMS data network. Enabling it requires every policy on the data network to use 5QI 5 or 69. Changing it releases the data network's sessions so that UEs reconnect. Omitted leaves it unchanged.
+- `emergency` (string, optional): `off`, `sim_required` or `any_phone`, as on creation. Turning it on requires that no policy uses the data network and that at most one slice serves it. Omitted leaves it unchanged. See [Emergency Calls](../../explanation/emergency_calls.md).
 
 ### Sample Response
 
@@ -120,6 +123,7 @@ None
         "dns": "8.8.8.8",
         "mtu": 1400,
         "ims": false,
+        "emergency": "off",
         "status": {
             "sessions": 0
         },

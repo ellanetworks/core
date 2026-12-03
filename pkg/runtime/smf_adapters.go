@@ -484,7 +484,8 @@ func (s *smfDNNStore) Config(ctx context.Context, snssai models.Snssai) (smf.Dat
 		MTU:              uint16(s.dn.MTU),
 		IPv4Pool:         s.dn.IPv4Pool,
 		IPv6Pool:         s.dn.IPv6Pool,
-		IMS:              s.dn.IMS,
+		IMS:              s.dn.ServesIMS(),
+		Emergency:        s.dn.EmergencyEnabled(),
 		NAT:              forwarding.NAT,
 		LocalSwitch:      forwarding.LocalSwitch,
 		SliceDataNetwork: forwarding.Key(),
@@ -521,7 +522,7 @@ func (a *smfDBAdapter) sliceDataNetworkForwarding(ctx context.Context, snssai mo
 }
 
 func (a *smfDBAdapter) pcscfAddresses(ctx context.Context, dn *db.DataNetwork) ([]netip.Addr, error) {
-	if !dn.IMS {
+	if !dn.ServesIMS() {
 		return nil, nil
 	}
 

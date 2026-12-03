@@ -6,6 +6,7 @@ import { useController } from "react-hook-form";
 import type { Control, FieldValues, Path } from "react-hook-form";
 import * as yup from "yup";
 import TextControl from "@/components/form/TextControl";
+import SelectControl from "@/components/form/SelectControl";
 import NumberControl from "@/components/form/NumberControl";
 import {
   ipv4Regex,
@@ -112,3 +113,29 @@ export const IMSSwitch = <T extends FieldValues>({
     </>
   );
 };
+
+export const emergencyOptions = [
+  { value: "off", label: "Off" },
+  { value: "sim_required", label: "Phones with a SIM" },
+  { value: "any_phone", label: "Any phone" },
+] as const;
+
+export const emergencySchema = yup
+  .string()
+  .oneOf(["off", "sim_required", "any_phone"] as const)
+  .default("off");
+
+export const EmergencySelect = <T extends FieldValues>() => (
+  <>
+    <SelectControl<T, string>
+      name={"emergency" as Path<T>}
+      label="Emergency calls"
+      options={emergencyOptions}
+    />
+    <FormHelperText>
+      The data network that phones use for emergency calls. At most one data
+      network carries them; it has no policies and no IMS switch, and is served
+      by one slice.
+    </FormHelperText>
+  </>
+);

@@ -112,9 +112,11 @@ var (
 
 // Data networks
 var (
-	opCreateDataNetwork = registerChangesetOp("CreateDataNetwork", (*Database).applyCreateDataNetwork, AffectsTopic(TopicDataNetworks), AffectsTopic(TopicSessionReconcile))
-	opUpdateDataNetwork = registerChangesetOp("UpdateDataNetwork", (*Database).applyUpdateDataNetwork, AffectsTopic(TopicDataNetworks), AffectsTopic(TopicSessionReconcile))
-	opDeleteDataNetwork = registerChangesetOp("DeleteDataNetwork", (*Database).applyDeleteDataNetwork, AffectsTopic(TopicDataNetworks), AffectsTopic(TopicSessionReconcile))
+	opCreateDataNetwork          = registerChangesetOp("CreateDataNetwork", (*Database).applyCreateDataNetworkV31, AffectsTopic(TopicDataNetworks), AffectsTopic(TopicSessionReconcile))
+	opUpdateDataNetwork          = registerChangesetOp("UpdateDataNetwork", (*Database).applyUpdateDataNetworkV31, AffectsTopic(TopicDataNetworks), AffectsTopic(TopicSessionReconcile))
+	opCreateDataNetworkEmergency = registerChangesetOp("CreateDataNetworkWithEmergency", (*Database).applyCreateDataNetwork, RequireSchema(emergencySchema), AffectsTopic(TopicDataNetworks), AffectsTopic(TopicSessionReconcile))
+	opUpdateDataNetworkEmergency = registerChangesetOp("UpdateDataNetworkWithEmergency", (*Database).applyUpdateDataNetwork, RequireSchema(emergencySchema), AffectsTopic(TopicDataNetworks), AffectsTopic(TopicSessionReconcile))
+	opDeleteDataNetwork          = registerChangesetOp("DeleteDataNetwork", (*Database).applyDeleteDataNetwork, AffectsTopic(TopicDataNetworks), AffectsTopic(TopicSessionReconcile))
 )
 
 // Policies
@@ -208,7 +210,7 @@ var (
 	opDeleteStaleSMSWaiting  = registerChangesetOp("DeleteStaleSMSWaiting", (*Database).applyDeleteStaleSMSWaiting)
 )
 
-var _ = registerChangesetOp("ReplacePCSCFAddresses", (*Database).applyReplacePCSCFAddresses)
+var _ = registerChangesetOp("ReplacePCSCFAddresses", (*Database).applyReplacePCSCFAddresses, AffectsTopic(TopicIMSSettings))
 
 var (
 	opUpdateIMSSettings = registerChangesetOp("UpdateIMSSettings", (*Database).applyUpdateIMSSettings, AffectsTopic(TopicIMSSettings))

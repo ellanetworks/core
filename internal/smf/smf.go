@@ -146,6 +146,7 @@ type Policy struct {
 	RatingGroup      uint32
 	DNS              net.IP
 	IMS              bool
+	Emergency        bool
 	PCSCF            []netip.Addr
 	SliceDataNetwork string
 	NetworkInstance  string

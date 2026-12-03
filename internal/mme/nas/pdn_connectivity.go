@@ -62,7 +62,7 @@ func handlePDNConnectivityRequest(ctx context.Context, m *mme.MME, ue *mme.UeCon
 		apn = strings.ToLower(string(*req.AccessPointName))
 	}
 
-	if cause, refused := requestTypeRefusal(req.RequestType); refused {
+	if cause, refused := pdnRequestTypeRefusal(req.RequestType); refused {
 		logger.From(ctx, logger.MmeLog).Info("PDN connectivity rejected: request type not served", zap.Stringer("request_type", req.RequestType))
 		rejectPDNConnectivity(ctx, ueConn, uint8(pti), cause)
 
@@ -107,6 +107,18 @@ func openPDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 		return nasreply.Handled()
 	}
 
+	if ueConn.ESMRequest.Type == eps.RequestTypeEmergency {
+		config, ok := m.EmergencyConfig(ctx)
+		if !ok {
+			logger.From(ctx, logger.MmeLog).Info("emergency PDN connectivity rejected: no data network serves emergency calls")
+			rejectPDNConnectivity(ctx, ueConn, uint8(pti), eps.ESMCauseServiceOptionNotSupported)
+
+			return nasreply.Handled()
+		}
+
+		return openEmergencyPDNConnection(ctx, m, ue, ueConn, config, uint8(pti), pdnType, request)
+	}
+
 	subscribed, err := mme.SubscribedAPN(ctx, m, ue.IMSI(), apn)
 	if err != nil {
 		if cause, ok := roamingAPNRejectCause(err); ok {
@@ -132,6 +144,28 @@ func openPDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 
 	apn = subscribed
 
+	subscription, err := m.APNSubscription(ue, apn)
+	if err != nil {
+		logger.From(ctx, logger.MmeLog).Warn("failed to resolve the home APN subscription for additional PDN", zap.String("apn", apn), zap.Error(err))
+		rejectPDNConnectivity(ctx, ueConn, uint8(pti), eps.ESMCauseRequestRejectedUnspecified)
+
+		return nasreply.Handled()
+	}
+
+	return activatePDNConnection(ctx, m, ue, ueConn, apn, nil, subscription, uint8(pti), pdnType, request)
+}
+
+func openEmergencyPDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn *mme.UeConn, config models.EmergencyConfig, ptiValue uint8, pdnType eps.PDNType, request []byte) nasreply.Disposition {
+	snssai := config.Snssai
+
+	logger.From(ctx, logger.MmeLog).Info("opening an emergency PDN connection", zap.String("apn", config.DataNetwork))
+
+	return activatePDNConnection(ctx, m, ue, ueConn, config.DataNetwork, &snssai, nil, ptiValue, pdnType, request)
+}
+
+func activatePDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn *mme.UeConn, apn string, snssai *models.Snssai, subscription *models.APNSubscription, ptiValue uint8, pdnType eps.PDNType, request []byte) nasreply.Disposition {
+	pti := nas.ProcedureTransactionIdentity(ptiValue)
+
 	if existing := m.FindPDNByAPN(ue, apn); existing != nil {
 		if m.ResendPDNActivation(ctx, ue, existing, request) {
 			logger.From(ctx, logger.MmeLog).Info("PDN connectivity request retransmitted; resending Activate Default EPS Bearer Context Request",
@@ -154,14 +188,6 @@ func openPDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 		return nasreply.Handled()
 	}
 
-	subscription, err := m.APNSubscription(ue, apn)
-	if err != nil {
-		logger.From(ctx, logger.MmeLog).Warn("failed to resolve the home APN subscription for additional PDN", zap.String("apn", apn), zap.Error(err))
-		rejectPDNConnectivity(ctx, ueConn, uint8(pti), eps.ESMCauseRequestRejectedUnspecified)
-
-		return nasreply.Handled()
-	}
-
 	p := m.AddPDN(ue)
 	if p == nil {
 		logger.From(ctx, logger.MmeLog).Info("PDN connectivity rejected: no free EPS bearer identity")
@@ -174,6 +200,7 @@ func openPDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 		IMSI:              ue.IMSI(),
 		EPSBearerIdentity: p.Ebi,
 		PDUSessionID:      interworkingPDUSessionID(m, ue, apn, ueConn.ESMRequest.PDUSessionID),
+		Snssai:            snssai,
 		APN:               apn,
 		RequestedPDNType:  uint8(pdnType),
 		RequestType:       ueConn.ESMRequest.Type,

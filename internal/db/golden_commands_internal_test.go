@@ -89,13 +89,22 @@ func runGoldenWorkload(t *testing.T, database *Database) {
 	g.must("DeleteHomeNetworkKey", d.DeleteHomeNetworkKey(ctx, "01890000-0000-7000-8000-00000000a001"))
 
 	dn := &DataNetwork{Name: "golden", IPv4Pool: "10.77.0.0/24", IPv6Pool: "2001:db8:77::/48", DNS: "8.8.8.8", MTU: 1400}
-	g.must("CreateDataNetwork", d.CreateDataNetwork(ctx, dn))
+	g.must("CreateDataNetworkWithEmergency", d.CreateDataNetwork(ctx, dn))
 
 	dn, err := d.GetDataNetwork(ctx, "golden")
 	g.must("GetDataNetwork", err)
 
 	dn.MTU = 1420
-	g.must("UpdateDataNetwork", d.UpdateDataNetwork(ctx, dn))
+	g.must("UpdateDataNetworkWithEmergency", d.UpdateDataNetwork(ctx, dn))
+
+	sos := &DataNetwork{Name: "golden-sos", IPv4Pool: "10.79.0.0/24", DNS: "8.8.8.8", MTU: 1400, Emergency: EmergencySIMRequired}
+	g.must("CreateDataNetworkWithEmergency", d.CreateDataNetwork(ctx, sos))
+
+	_, err = opCreateDataNetwork.Invoke(ctx, d, &dataNetworkV31{ID: "01890000-0000-7000-8000-00000000d031", Name: "golden-v31", IPv4Pool: "10.78.0.0/24", DNS: "8.8.8.8", MTU: 1400})
+	g.must("CreateDataNetwork", err)
+
+	_, err = opUpdateDataNetwork.Invoke(ctx, d, &dataNetworkV31{Name: "golden-v31", IPv4Pool: "10.78.0.0/24", DNS: "8.8.4.4", MTU: 1400})
+	g.must("UpdateDataNetwork", err)
 
 	sd := "102030"
 	slice := &NetworkSlice{Sst: 1, Sd: &sd, Name: "golden-slice"}
@@ -501,7 +510,7 @@ func writeGoldenLog(t *testing.T, entries []goldenEntry) {
 func replayGoldenLog(t *testing.T, entries []goldenEntry) (string, map[string]int) {
 	t.Helper()
 
-	database := newDatabaseAtVersion(t, commandSchema)
+	database := newDatabaseAtVersion(t, SchemaVersion())
 	ctx := t.Context()
 
 	var out strings.Builder
@@ -656,7 +665,7 @@ func TestGoldenCommandLog(t *testing.T) {
 			}
 		}
 
-		database := newDatabaseAtVersion(t, commandSchema)
+		database := newDatabaseAtVersion(t, SchemaVersion())
 		runGoldenWorkload(t, database)
 
 		entries := goldenEntries(t, database)
@@ -787,7 +796,7 @@ func TestGoldenCommandLogReplaysUnderPerturbations(t *testing.T) {
 
 		t.Run(pass.name, func(t *testing.T) {
 			ctx := t.Context()
-			database := newDatabaseAtVersion(t, commandSchema)
+			database := newDatabaseAtVersion(t, SchemaVersion())
 
 			if pass.pragma != "" {
 				if _, err := database.writer().ExecContext(ctx, pass.pragma); err != nil {

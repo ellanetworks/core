@@ -723,7 +723,7 @@ func TestRolesEndToEnd(t *testing.T) {
 			SessionAmbrUplink:   "100 Mbps",
 			SessionAmbrDownlink: "200 Mbps",
 			Var5qi:              9,
-			Arp:                 1,
+			Arp:                 2,
 			DataNetworkName:     DataNetworkName,
 		}
 

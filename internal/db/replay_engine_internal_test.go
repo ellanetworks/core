@@ -34,6 +34,7 @@ var replayExclusions = map[string]string{
 	"TestFSMAppliesInterleavedMigrationAndCommandEntries":   "reuses the index of a migration entry for a command entry to check that entries at or below lastApplied are skipped",
 	"TestReaderPoolServesReadsWhileWriterIsHeld":            "writes network_slices with direct SQL",
 	"TestRegisterUE_RewritesRestoredRegistration":           "rewrites ue_registrations with direct SQL to simulate a restore",
+	"TestMigrationV32ReservesARPOneAndAddsEmergency":        "migrates the schema between commands, which replays do not reproduce",
 }
 
 type replayPass struct {

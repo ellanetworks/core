@@ -47,7 +47,7 @@ func TestSubscriberMSISDN(t *testing.T) {
 
 	sc, _, err = createPolicy(url, client, token, &CreatePolicyParams{
 		Name: "msisdn-policy", ProfileName: TestProfileName, SliceName: "msisdn-slice",
-		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 1, DataNetworkName: "msisdn-dn",
+		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 2, DataNetworkName: "msisdn-dn",
 	})
 	mustCreate("createPolicy", sc, err)
 

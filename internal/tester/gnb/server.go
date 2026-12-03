@@ -1375,6 +1375,15 @@ func (g *GnodeB) QoSFlowFiveQI(ranUeID, pduSessionID int64, qfi uint8) (int64, b
 	return fiveQI, ok
 }
 
+func (g *GnodeB) QoSFlowQoS(ranUeID, pduSessionID int64, qfi uint8) (QoSFlowParams, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	params, ok := g.flowQoS[ranUeID][pduSessionID][qfi]
+
+	return params, ok
+}
+
 func (g *GnodeB) recordFlowFiveQIs(ranUeID, pduSessionID int64, fiveQIs map[uint8]int64) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

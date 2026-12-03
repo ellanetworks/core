@@ -91,6 +91,7 @@ nav:
     - Enable SMS: how_to/enable_sms.md
     - Enable Voice: how_to/enable_voice.md
     - Enable MCPTT: how_to/enable_mcptt.md
+    - Enable Emergency Calls: how_to/enable_emergency_calls.md
     - Configure Roaming: how_to/configure_roaming.md
   - Reference:
     - reference/index.md
@@ -167,6 +168,7 @@ nav:
     - Managing SIM Cards: explanation/managing_sim_cards.md
     - Ella Core and VRFs: explanation/vrf.md
     - IMS Integration: explanation/ims_integration.md
+    - Emergency Calls: explanation/emergency_calls.md
     - SMS Integration: explanation/sms_integration.md
     - Roaming: explanation/roaming.md
 plugins:

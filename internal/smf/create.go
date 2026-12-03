@@ -135,7 +135,11 @@ func (s *SMF) CreateSmContext(ctx context.Context, supi etsi.SUPI, pduSessionID 
 
 	s.supersedeIdentityHolders(ctx, supi, SessionIdentity{PDUSessionID: pduSessionID, EBI: epsBearerIdentity}, Access5G)
 
-	inputs, err := s.prepareSession(ctx, supi, snssai, dnn)
+	if emergencyRequest(requestType) {
+		s.replaceEmergencySessions(ctx, supi)
+	}
+
+	inputs, err := s.prepareSession(ctx, supi, snssai, dnn, sessionRequestOf(requestType))
 	if err != nil {
 		establishmentResult = metrics.ResultReject
 
@@ -287,6 +291,26 @@ func (s *SMF) CreateSmContext(ctx context.Context, supi etsi.SUPI, pduSessionID 
 	}
 
 	return sc.Ref, nil, nil
+}
+
+func (s *SMF) replaceEmergencySessions(ctx context.Context, supi etsi.SUPI) {
+	s.mu.RLock()
+
+	var held []*SMContext
+
+	for _, sc := range s.pool {
+		if sc.Supi == supi && sc.PolicyData != nil && sc.PolicyData.Emergency {
+			held = append(held, sc)
+		}
+	}
+
+	s.mu.RUnlock()
+
+	for _, sc := range held {
+		logger.From(ctx, logger.SmfLog).Info("new emergency session replaces the existing one",
+			logger.SUPI(supi.String()), logger.SMContextRef(sc.Ref))
+		s.handlePduSessionContextReplacement(ctx, sc, Access5G)
+	}
 }
 
 func (s *SMF) handlePduSessionContextReplacement(ctx context.Context, smCtxt *SMContext, by AccessType) {

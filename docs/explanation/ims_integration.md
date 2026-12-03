@@ -132,7 +132,7 @@ Calls from the MCPTT server to subscribers need no filter criteria.
 | ----- | --------- | ------------ |
 | Voice | 1 | 2 |
 | Video | 2 | 4 |
-| MCPTT voice and floor control | 65 | 1 to 8, from the call's Resource-Priority |
+| MCPTT voice and floor control | 65 | 2 to 8, from the call's Resource-Priority |
 
 ### MCPTT calls
 
@@ -142,8 +142,8 @@ The call's ARP comes from the Resource-Priority the MCPTT server sets.
 
 | Resource-Priority | ARP priority | Pre-emption capability | Pre-emption vulnerability |
 | ----------------- | ------------ | ---------------------- | ------------------------- |
-| `mcpttp.<n>` | 8 − ⌊n / 2⌋, e.g. 1 for `mcpttp.15` | May pre-empt | Not pre-emptable at priority 1 and 2, pre-emptable otherwise |
-| `mcpttq.<n>` | 8 − ⌊n / 2⌋ | Shall not pre-empt | Not pre-emptable at priority 1 and 2, pre-emptable otherwise |
+| `mcpttp.<n>` | 8 − ⌊n / 2⌋, at least 2, e.g. 2 for `mcpttp.15`; 1 is reserved for emergency sessions | May pre-empt | Not pre-emptable at priority 2, pre-emptable otherwise |
+| `mcpttq.<n>` | 8 − ⌊n / 2⌋, at least 2 | Shall not pre-empt | Not pre-emptable at priority 2, pre-emptable otherwise |
 | None | 8 | Shall not pre-empt | Pre-emptable |
 
 If a radio pre-empts a session's default QoS flow or bearer, the whole session is released. This is why the MC data network's policy is usually not pre-emptable.
@@ -151,6 +151,10 @@ If a radio pre-empts a session's default QoS flow or bearer, the whole session i
 ## EPS fallback
 
 Some 5G radios are configured not to carry voice calls. When a voice call starts, such a radio refuses the voice QoS flow and moves the phone to 4G, where Ella Core sets up the call's QoS as a dedicated bearer.
+
+## Emergency calls
+
+Emergency calls use their own data network, with fixed QoS and the reserved ARP 1, instead of the IMS data network. See [Emergency Calls](emergency_calls.md).
 
 ## In an HA cluster
 

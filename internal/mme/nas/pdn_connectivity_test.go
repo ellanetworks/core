@@ -747,3 +747,55 @@ func TestActivatingDefaultBearerIsNotModified(t *testing.T) {
 		t.Fatalf("ModifyEPSBearer = %v, want %v while T3485 supervises the activation", err, mme.ErrBearerBusy)
 	}
 }
+
+type fixedEmergency struct{}
+
+func (fixedEmergency) EmergencyConfig(context.Context) (models.EmergencyConfig, bool, error) {
+	return models.EmergencyConfig{DataNetwork: "sos", Snssai: models.Snssai{Sst: 1}}, true, nil
+}
+
+func TestEmergencyPDNConnectivityOpensTheEmergencyDataNetwork(t *testing.T) {
+	m := newTestMME(t)
+	m.Emergency = fixedEmergency{}
+	ue, _ := securedUE(t, m)
+
+	apn := eps.APN("internet")
+
+	handlePDNConnectivityRequest(context.Background(), m, ue, ue.Conn(), &eps.PDNConnectivityRequest{
+		PTI: 2, RequestType: eps.RequestTypeEmergency, PDNType: eps.PDNTypeIPv4, AccessPointName: &apn,
+	})
+
+	defer ue.Conn().StopNASGuard(t.Context())
+
+	got := m.Session.(*fakeSessionManager).lastRequest
+	if got.APN != "sos" || got.Snssai == nil || got.Snssai.Sst != 1 || got.RequestType != eps.RequestTypeEmergency || got.Subscription != nil {
+		t.Fatalf("PDN request %+v, want an emergency request on sos", got)
+	}
+}
+
+func TestEmergencyPDNConnectivityRefusedWithoutAnEmergencyDataNetwork(t *testing.T) {
+	m := newTestMME(t)
+	ue, _ := securedUE(t, m)
+
+	handlePDNConnectivityRequest(context.Background(), m, ue, ue.Conn(), &eps.PDNConnectivityRequest{
+		PTI: 2, RequestType: eps.RequestTypeEmergency, PDNType: eps.PDNTypeIPv4,
+	})
+
+	if got := m.Session.(*fakeSessionManager).lastRequest; got.APN != "" {
+		t.Fatalf("PDN request %+v, want none", got)
+	}
+}
+
+func TestNetworkFeatureSupportAdvertisesEmergencyBearerServices(t *testing.T) {
+	m := newTestMME(t)
+
+	if nfs := m.NetworkFeatureSupport(eps.UENetworkCapability{}, true, m.EmergencySupported(context.Background())); nfs.EMCBS {
+		t.Fatal("EMC BS advertised without an emergency data network")
+	}
+
+	m.Emergency = fixedEmergency{}
+
+	if nfs := m.NetworkFeatureSupport(eps.UENetworkCapability{}, true, m.EmergencySupported(context.Background())); !nfs.EMCBS {
+		t.Fatal("EMC BS not advertised with an emergency data network")
+	}
+}

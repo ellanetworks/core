@@ -200,7 +200,7 @@ func (s *SMF) reconcileTarget(ctx context.Context, ref string, supi etsi.SUPI, s
 		return nil, authorized, reported, fmt.Errorf("%w: %w: %q", ErrNoPolicyMatch, ErrHPLMNWithdrawn, dnn)
 	}
 
-	in, err := s.prepareSession(ctx, supi, snssai, dnn)
+	in, err := s.prepareSession(ctx, supi, snssai, dnn, establishedSession)
 	if err != nil {
 		return nil, authorized, reported, err
 	}

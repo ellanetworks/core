@@ -59,7 +59,7 @@ func TestPolicyBitrateUnits(t *testing.T) {
 			status, _, err := createPolicy(url, client, token, &CreatePolicyParams{
 				Name: "pol-" + tc.dn, ProfileName: "prof-units", SliceName: DefaultSliceName,
 				DataNetworkName: tc.dn, SessionAmbrUplink: tc.bitrate,
-				SessionAmbrDownlink: tc.bitrate, Var5qi: 9, Arp: 1,
+				SessionAmbrDownlink: tc.bitrate, Var5qi: 9, Arp: 2,
 			})
 			if err != nil {
 				t.Fatalf("err: %s", err)

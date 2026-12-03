@@ -12,21 +12,23 @@ import (
 )
 
 type CreateDataNetworkOptions struct {
-	Name     string `json:"name"`
-	IPv4Pool string `json:"ipv4_pool"`
-	IPv6Pool string `json:"ipv6_pool,omitempty"`
-	DNS      string `json:"dns"`
-	Mtu      int32  `json:"mtu"`
-	IMS      *bool  `json:"ims,omitempty"`
+	Name      string  `json:"name"`
+	IPv4Pool  string  `json:"ipv4_pool"`
+	IPv6Pool  string  `json:"ipv6_pool,omitempty"`
+	DNS       string  `json:"dns"`
+	Mtu       int32   `json:"mtu"`
+	IMS       *bool   `json:"ims,omitempty"`
+	Emergency *string `json:"emergency,omitempty"`
 }
 
 type UpdateDataNetworkOptions struct {
-	Name     string `json:"name"`
-	IPv4Pool string `json:"ipv4_pool"`
-	IPv6Pool string `json:"ipv6_pool,omitempty"`
-	DNS      string `json:"dns"`
-	Mtu      int32  `json:"mtu"`
-	IMS      *bool  `json:"ims,omitempty"`
+	Name      string  `json:"name"`
+	IPv4Pool  string  `json:"ipv4_pool"`
+	IPv6Pool  string  `json:"ipv6_pool,omitempty"`
+	DNS       string  `json:"dns"`
+	Mtu       int32   `json:"mtu"`
+	IMS       *bool   `json:"ims,omitempty"`
+	Emergency *string `json:"emergency,omitempty"`
 }
 
 type GetDataNetworkOptions struct {
@@ -58,6 +60,7 @@ type DataNetwork struct {
 	DNS          string                   `json:"dns"`
 	Mtu          int32                    `json:"mtu"`
 	IMS          bool                     `json:"ims"`
+	Emergency    string                   `json:"emergency"`
 	Status       DataNetworkStatus        `json:"status"`
 	IPAllocation *DataNetworkIPAllocation `json:"ip_allocation,omitempty"`
 }
@@ -86,19 +89,21 @@ type ListDataNetworksResponse struct {
 // CreateDataNetwork creates a new data network with the provided options.
 func (c *Client) CreateDataNetwork(ctx context.Context, opts *CreateDataNetworkOptions) error {
 	payload := struct {
-		Name     string `json:"name"`
-		IPv4Pool string `json:"ipv4_pool"`
-		IPv6Pool string `json:"ipv6_pool,omitempty"`
-		DNS      string `json:"dns"`
-		Mtu      int32  `json:"mtu"`
-		IMS      *bool  `json:"ims,omitempty"`
+		Name      string  `json:"name"`
+		IPv4Pool  string  `json:"ipv4_pool"`
+		IPv6Pool  string  `json:"ipv6_pool,omitempty"`
+		DNS       string  `json:"dns"`
+		Mtu       int32   `json:"mtu"`
+		IMS       *bool   `json:"ims,omitempty"`
+		Emergency *string `json:"emergency,omitempty"`
 	}{
-		Name:     opts.Name,
-		IPv4Pool: opts.IPv4Pool,
-		IPv6Pool: opts.IPv6Pool,
-		DNS:      opts.DNS,
-		Mtu:      opts.Mtu,
-		IMS:      opts.IMS,
+		Name:      opts.Name,
+		IPv4Pool:  opts.IPv4Pool,
+		IPv6Pool:  opts.IPv6Pool,
+		DNS:       opts.DNS,
+		Mtu:       opts.Mtu,
+		IMS:       opts.IMS,
+		Emergency: opts.Emergency,
 	}
 
 	var body bytes.Buffer
@@ -124,19 +129,21 @@ func (c *Client) CreateDataNetwork(ctx context.Context, opts *CreateDataNetworkO
 // UpdateDataNetwork updates an existing data network with the provided options.
 func (c *Client) UpdateDataNetwork(ctx context.Context, opts *UpdateDataNetworkOptions) error {
 	payload := struct {
-		Name     string `json:"name"`
-		IPv4Pool string `json:"ipv4_pool"`
-		IPv6Pool string `json:"ipv6_pool,omitempty"`
-		DNS      string `json:"dns"`
-		Mtu      int32  `json:"mtu"`
-		IMS      *bool  `json:"ims,omitempty"`
+		Name      string  `json:"name"`
+		IPv4Pool  string  `json:"ipv4_pool"`
+		IPv6Pool  string  `json:"ipv6_pool,omitempty"`
+		DNS       string  `json:"dns"`
+		Mtu       int32   `json:"mtu"`
+		IMS       *bool   `json:"ims,omitempty"`
+		Emergency *string `json:"emergency,omitempty"`
 	}{
-		Name:     opts.Name,
-		IPv4Pool: opts.IPv4Pool,
-		IPv6Pool: opts.IPv6Pool,
-		DNS:      opts.DNS,
-		Mtu:      opts.Mtu,
-		IMS:      opts.IMS,
+		Name:      opts.Name,
+		IPv4Pool:  opts.IPv4Pool,
+		IPv6Pool:  opts.IPv6Pool,
+		DNS:       opts.DNS,
+		Mtu:       opts.Mtu,
+		IMS:       opts.IMS,
+		Emergency: opts.Emergency,
 	}
 
 	var body bytes.Buffer

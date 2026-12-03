@@ -1040,6 +1040,10 @@ func (ue *UE) SendPDUSessionEstablishmentRequest(amfUENGAPID int64, ranUENGAPID 
 	return ue.sendPDUSessionRequest(amfUENGAPID, ranUENGAPID, pduSessionID, dnn, snssai, fgs.RequestTypeInitialRequest)
 }
 
+func (ue *UE) SendEmergencyPDUSessionRequest(amfUENGAPID int64, ranUENGAPID int64, pduSessionID uint8, _ string, _ models.Snssai) error {
+	return ue.sendPDUSessionRequest(amfUENGAPID, ranUENGAPID, pduSessionID, "", models.Snssai{}, fgs.RequestTypeInitialEmergencyRequest)
+}
+
 func (ue *UE) MovePDUSessionFromEPC(amfUENGAPID int64, ranUENGAPID int64, pduSessionID uint8, dnn string, snssai models.Snssai) error {
 	return ue.sendPDUSessionRequest(amfUENGAPID, ranUENGAPID, pduSessionID, dnn, snssai, fgs.RequestTypeExistingPDUSession)
 }

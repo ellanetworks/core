@@ -83,7 +83,7 @@ func TestSliceDataNetworks(t *testing.T) {
 	t.Run("a policy needs the slice to serve the data network", func(t *testing.T) {
 		code, _, err := apiDo[CreatePolicyResponse](client, "POST", url+"/api/v1/policies", token, &CreatePolicyParams{
 			Name: "corp-iot", ProfileName: "default", SliceName: "iot", DataNetworkName: "corp",
-			SessionAmbrUplink: "10 Mbps", SessionAmbrDownlink: "10 Mbps", Var5qi: 9, Arp: 1,
+			SessionAmbrUplink: "10 Mbps", SessionAmbrDownlink: "10 Mbps", Var5qi: 9, Arp: 2,
 		})
 		if err != nil || code != http.StatusConflict {
 			t.Fatalf("create policy on an unserved data network: %d %v, want 409", code, err)
@@ -160,7 +160,7 @@ func TestSliceDataNetworks(t *testing.T) {
 	t.Run("stop serving", func(t *testing.T) {
 		if code, resp, err := createPolicy(url, client, token, &CreatePolicyParams{
 			Name: "corp-iot", ProfileName: "default", SliceName: "iot", DataNetworkName: "corp",
-			SessionAmbrUplink: "10 Mbps", SessionAmbrDownlink: "10 Mbps", Var5qi: 9, Arp: 1,
+			SessionAmbrUplink: "10 Mbps", SessionAmbrDownlink: "10 Mbps", Var5qi: 9, Arp: 2,
 		}); err != nil || code != http.StatusCreated {
 			t.Fatalf("create policy: %d %v %+v", code, err, resp)
 		}

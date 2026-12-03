@@ -30,6 +30,7 @@ type PolicyContext struct {
 	IPv4         netip.Addr
 	IPv6Prefix   netip.Prefix
 	IMS          bool
+	Emergency    bool
 	Subscribed   SubscribedQoS
 }
 
@@ -82,9 +83,26 @@ type DataNetworkConfig struct {
 	IPv4Pool         string
 	IPv6Pool         string
 	IMS              bool
+	Emergency        bool
 	NAT              bool
 	LocalSwitch      bool
 	PCSCF            []netip.Addr
+}
+
+type sessionRequest uint8
+
+const (
+	normalSession sessionRequest = iota
+	emergencySession
+	establishedSession
+)
+
+func emergencyQoS() SubscribedQoS {
+	return SubscribedQoS{
+		Var5qi:      models.EmergencyDefault5QI,
+		Arp:         models.EmergencyARP,
+		SessionAMBR: models.Ambr{Uplink: models.EmergencySessionAMBR, Downlink: models.EmergencySessionAMBR},
+	}
 }
 
 func subscribedQoS(c udm.DNNConfiguration) SubscribedQoS {
@@ -130,18 +148,41 @@ type sessionInputs struct {
 	visitor    bool
 }
 
-func (s *SMF) prepareSession(ctx context.Context, supi etsi.SUPI, snssai *models.Snssai, dnn string) (sessionInputs, error) {
+func (s *SMF) prepareSession(ctx context.Context, supi etsi.SUPI, snssai *models.Snssai, dnn string, request sessionRequest) (sessionInputs, error) {
+	dn, err := s.store.ResolveDNN(ctx, dnn)
+	if err != nil && request != normalSession {
+		return sessionInputs{}, fmt.Errorf("resolve data network %q: %w", dnn, err)
+	}
+
+	var config DataNetworkConfig
+
+	if err == nil {
+		if config, err = dn.Config(ctx, *snssai); err != nil && request != normalSession {
+			return sessionInputs{}, fmt.Errorf("data network %q configuration: %w", dnn, err)
+		}
+	}
+
+	switch {
+	case request == emergencySession && !config.Emergency:
+		return sessionInputs{}, fmt.Errorf("%w: %q does not carry emergency sessions", ErrNoPolicyMatch, dnn)
+	case request == normalSession && config.Emergency:
+		return sessionInputs{}, fmt.Errorf("%w: %q carries only emergency sessions", ErrNoPolicyMatch, dnn)
+	case config.Emergency:
+		return sessionInputs{policy: dataNetworkPolicy(config), dn: dn, subscribed: emergencyQoS()}, nil
+	}
+
 	c, visitor, err := s.sessionSubscription(ctx, supi, snssai, dnn)
 	if err != nil {
 		return sessionInputs{}, err
 	}
 
-	dn, err := s.store.ResolveDNN(ctx, dnn)
-	if err != nil {
-		return sessionInputs{}, fmt.Errorf("resolve data network %q: %w", dnn, err)
+	if dn == nil {
+		if dn, err = s.store.ResolveDNN(ctx, dnn); err != nil {
+			return sessionInputs{}, fmt.Errorf("resolve data network %q: %w", dnn, err)
+		}
 	}
 
-	config, err := dn.Config(ctx, *snssai)
+	config, err = dn.Config(ctx, *snssai)
 	if err != nil {
 		return sessionInputs{}, fmt.Errorf("data network %q configuration: %w", dnn, err)
 	}
@@ -150,7 +191,7 @@ func (s *SMF) prepareSession(ctx context.Context, supi etsi.SUPI, snssai *models
 }
 
 func dataNetworkPolicy(c DataNetworkConfig) *Policy {
-	return &Policy{SliceDataNetwork: c.SliceDataNetwork, NetworkInstance: c.NetworkInstance, DNS: c.DNS, MTU: c.MTU, IPv4Pool: c.IPv4Pool, IPv6Pool: c.IPv6Pool, IMS: c.IMS, NAT: c.NAT, LocalSwitch: c.LocalSwitch, PCSCF: c.PCSCF}
+	return &Policy{SliceDataNetwork: c.SliceDataNetwork, NetworkInstance: c.NetworkInstance, DNS: c.DNS, MTU: c.MTU, IPv4Pool: c.IPv4Pool, IPv6Pool: c.IPv6Pool, IMS: c.IMS, Emergency: c.Emergency, NAT: c.NAT, LocalSwitch: c.LocalSwitch, PCSCF: c.PCSCF}
 }
 
 func applyDecision(p *Policy, d *PolicyDecision) {

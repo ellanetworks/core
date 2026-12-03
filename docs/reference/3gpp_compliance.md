@@ -90,5 +90,5 @@ Cell identity and E-CID positioning: LPPa on 4G, NRPPa on 5G. GNSS positioning i
 
 ## Limitations
 
-- **No emergency services.** Emergency sessions and emergency service requests are rejected.
+- **Emergency services for registered phones only.** Phones attached or registered for normal service get emergency PDN connections and PDU sessions on the emergency data network. Emergency attach, emergency registration, emergency service requests and the Emergency Number List are not supported. See [Emergency Calls](../explanation/emergency_calls.md).
 - **No home-routed roaming.** Ella Core supports inbound roaming with local breakout only.

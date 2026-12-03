@@ -105,6 +105,7 @@ const (
 	ForwardCodeNoRows          = "no_rows"
 	ForwardCodeInvalidCommand  = "invalid_command"
 	ForwardCodeRetiredOp       = "retired_operation"
+	ForwardCodeEmergencyDN     = "emergency_data_network_exists"
 	ForwardCodeTokenConsumed   = "join_token_consumed"      // #nosec G101 -- response code, not a credential
 	ForwardCodeTokenExpired    = "join_token_expired"       // #nosec G101 -- response code, not a credential
 	ForwardCodeTokenNodeMism   = "join_token_node_mismatch" // #nosec G101 -- response code, not a credential

@@ -17,7 +17,7 @@ const (
 	SessionAmbrUplink   = "100 Mbps"
 	SessionAmbrDownlink = "200 Mbps"
 	Var5qi              = 9
-	Arp                 = 1
+	Arp                 = 2
 	TestProfileName     = "test-profile"
 	DefaultSliceName    = "default"
 	DefaultProfileName  = "default"
@@ -223,7 +223,7 @@ func TestAPIPoliciesEndToEnd(t *testing.T) {
 			SessionAmbrUplink:   "100 Mbps",
 			SessionAmbrDownlink: "200 Mbps",
 			Var5qi:              9,
-			Arp:                 1,
+			Arp:                 2,
 			DataNetworkName:     DataNetworkName,
 		}
 
@@ -290,8 +290,8 @@ func TestAPIPoliciesEndToEnd(t *testing.T) {
 			t.Fatalf("expected var5qi 9 got %d", response.Result.Var5qi)
 		}
 
-		if response.Result.Arp != 1 {
-			t.Fatalf("expected arp 1 got %d", response.Result.Arp)
+		if response.Result.Arp != Arp {
+			t.Fatalf("expected arp %d got %d", Arp, response.Result.Arp)
 		}
 
 		if response.Result.DataNetworkName != "not-internet" {
@@ -452,7 +452,7 @@ func TestUpdatePolicyPathBodyMismatch(t *testing.T) {
 	_, _, err = createPolicy(env.Server.URL, client, token, &CreatePolicyParams{
 		Name: "real-policy", ProfileName: "real-profile", SliceName: DefaultSliceName,
 		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps",
-		Var5qi: 9, Arp: 1, DataNetworkName: DataNetworkName,
+		Var5qi: 9, Arp: 2, DataNetworkName: DataNetworkName,
 	})
 	if err != nil {
 		t.Fatalf("couldn't create policy: %s", err)
@@ -702,7 +702,19 @@ func TestCreatePolicyInvalidInput(t *testing.T) {
 			var5qi:              Var5qi,
 			arp:                 256,
 			DataNetworkName:     "internet",
-			error:               "invalid arp format - must be an integer between 1 and 15",
+			error:               "invalid arp format - must be an integer between 2 and 15; 1 is reserved for emergency sessions",
+		},
+		{
+			testName:            "Invalid Priority Level - reserved for emergency sessions",
+			name:                PolicyName,
+			profileName:         DefaultProfileName,
+			sliceName:           DefaultSliceName,
+			sessionAmbrUplink:   SessionAmbrUplink,
+			sessionAmbrDownlink: SessionAmbrDownlink,
+			var5qi:              Var5qi,
+			arp:                 1,
+			DataNetworkName:     "internet",
+			error:               "invalid arp format - must be an integer between 2 and 15; 1 is reserved for emergency sessions",
 		},
 	}
 	for _, tt := range tests {
@@ -896,7 +908,7 @@ func TestUpdatePolicyDeletesRulesWhenNotProvided(t *testing.T) {
 		SessionAmbrUplink:   "100 Mbps",
 		SessionAmbrDownlink: "100 Mbps",
 		Var5qi:              9,
-		Arp:                 1,
+		Arp:                 2,
 		DataNetworkName:     DataNetworkName,
 		Rules: &PolicyRules{
 			Uplink: []PolicyRule{uplinkRule},
@@ -923,7 +935,7 @@ func TestUpdatePolicyDeletesRulesWhenNotProvided(t *testing.T) {
 		SessionAmbrUplink:   "200 Mbps",
 		SessionAmbrDownlink: "200 Mbps",
 		Var5qi:              9,
-		Arp:                 1,
+		Arp:                 2,
 		DataNetworkName:     DataNetworkName,
 		// Rules intentionally omitted.
 	})
@@ -989,7 +1001,7 @@ func TestCreateMultiplePoliciesPerProfile(t *testing.T) {
 		SessionAmbrUplink:   "50 Mbps",
 		SessionAmbrDownlink: "100 Mbps",
 		Var5qi:              9,
-		Arp:                 1,
+		Arp:                 2,
 		DataNetworkName:     "second-dn",
 	}
 
@@ -1030,7 +1042,7 @@ func TestUpdatePolicyPersistsRules(t *testing.T) {
 		SessionAmbrUplink:   "100 Mbps",
 		SessionAmbrDownlink: "100 Mbps",
 		Var5qi:              9,
-		Arp:                 1,
+		Arp:                 2,
 		DataNetworkName:     DataNetworkName,
 	})
 	if err != nil {
@@ -1062,7 +1074,7 @@ func TestUpdatePolicyPersistsRules(t *testing.T) {
 		SessionAmbrUplink:   "200 Mbps",
 		SessionAmbrDownlink: "200 Mbps",
 		Var5qi:              9,
-		Arp:                 1,
+		Arp:                 2,
 		DataNetworkName:     DataNetworkName,
 		Rules: &PolicyRules{
 			Uplink:   []PolicyRule{uplinkRule},
@@ -1140,7 +1152,7 @@ func TestUpdatePolicyRulesSurviveRestart(t *testing.T) {
 		SessionAmbrUplink:   "100 Mbps",
 		SessionAmbrDownlink: "100 Mbps",
 		Var5qi:              9,
-		Arp:                 1,
+		Arp:                 2,
 		DataNetworkName:     DataNetworkName,
 	})
 	if err != nil {
@@ -1155,7 +1167,7 @@ func TestUpdatePolicyRulesSurviveRestart(t *testing.T) {
 		SessionAmbrUplink:   "200 Mbps",
 		SessionAmbrDownlink: "200 Mbps",
 		Var5qi:              9,
-		Arp:                 1,
+		Arp:                 2,
 		DataNetworkName:     DataNetworkName,
 		Rules: &PolicyRules{
 			Uplink: []PolicyRule{{
@@ -1259,7 +1271,7 @@ func TestUpdatePolicyAllZeroRulePersists(t *testing.T) {
 		SessionAmbrUplink:   "100 Mbps",
 		SessionAmbrDownlink: "100 Mbps",
 		Var5qi:              9,
-		Arp:                 1,
+		Arp:                 2,
 		DataNetworkName:     DataNetworkName,
 	})
 	if err != nil {
@@ -1273,7 +1285,7 @@ func TestUpdatePolicyAllZeroRulePersists(t *testing.T) {
 		SessionAmbrUplink:   "100 Mbps",
 		SessionAmbrDownlink: "100 Mbps",
 		Var5qi:              9,
-		Arp:                 1,
+		Arp:                 2,
 		DataNetworkName:     DataNetworkName,
 		Rules: &PolicyRules{
 			Uplink: []PolicyRule{
@@ -1308,7 +1320,7 @@ func TestUpdatePolicyAllZeroRulePersists(t *testing.T) {
 		SessionAmbrUplink:   "100 Mbps",
 		SessionAmbrDownlink: "100 Mbps",
 		Var5qi:              9,
-		Arp:                 1,
+		Arp:                 2,
 		DataNetworkName:     DataNetworkName,
 		Rules: &PolicyRules{
 			Uplink: []PolicyRule{

@@ -117,6 +117,7 @@ type UeContext struct {
 	smsOverNAS           atomic.Bool
 	smsRequested         atomic.Bool
 	imsVoPS              atomic.Bool
+	emergencySupported   atomic.Bool
 	smsIndicationPending atomic.Pointer[bool]
 	smsIndicationSent    atomic.Pointer[bool]
 	smsMu                sync.Mutex

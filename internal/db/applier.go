@@ -609,7 +609,7 @@ func (db *Database) applyAllocateIPLease(ctx context.Context, p *allocateIPLease
 
 	// Resolve the pool's CIDR. Inlined query against the pinned runner;
 	// see function comment.
-	dn, err := scanDataNetwork(db.runner(ctx).QueryRowContext(ctx, getDataNetworkByIDSQL, p.PoolID))
+	dn, err := scanDataNetwork(db.runner(ctx).QueryRowContext(ctx, db.dataNetworkSQL(getDataNetworkByIDSQL), p.PoolID))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, invalidCommand(fmt.Errorf("data network %s not found", p.PoolID))
@@ -1006,8 +1006,20 @@ func (db *Database) applyDeleteNetworkSlice(ctx context.Context, p *stringPayloa
 }
 
 func (db *Database) applyCreateDataNetwork(ctx context.Context, dn *DataNetwork) (any, error) {
-	_, err := db.runner(ctx).ExecContext(ctx, createDataNetworkSQL, dn.ID, dn.Name, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS)
+	return db.insertDataNetwork(ctx, createDataNetworkSQL, dn.ID, dn.Name, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS, dataNetworkEmergency(dn))
+}
+
+func (db *Database) applyCreateDataNetworkV31(ctx context.Context, dn *dataNetworkV31) (any, error) {
+	return db.insertDataNetwork(ctx, createDataNetworkV31SQL, dn.ID, dn.Name, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS)
+}
+
+func (db *Database) insertDataNetwork(ctx context.Context, query string, args ...any) (any, error) {
+	_, err := db.runner(ctx).ExecContext(ctx, query, args...)
 	if err != nil {
+		if isOneEmergencyError(err) {
+			return nil, ErrEmergencyDataNetworkExists
+		}
+
 		if isUniqueNameError(err) {
 			return nil, ErrAlreadyExists
 		}
@@ -1019,8 +1031,20 @@ func (db *Database) applyCreateDataNetwork(ctx context.Context, dn *DataNetwork)
 }
 
 func (db *Database) applyUpdateDataNetwork(ctx context.Context, dn *DataNetwork) (any, error) {
-	res, err := db.runner(ctx).ExecContext(ctx, editDataNetworkSQL, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS, dn.Name)
+	return db.editDataNetwork(ctx, editDataNetworkSQL, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS, dataNetworkEmergency(dn), dn.Name)
+}
+
+func (db *Database) applyUpdateDataNetworkV31(ctx context.Context, dn *dataNetworkV31) (any, error) {
+	return db.editDataNetwork(ctx, editDataNetworkV31SQL, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS, dn.Name)
+}
+
+func (db *Database) editDataNetwork(ctx context.Context, query string, args ...any) (any, error) {
+	res, err := db.runner(ctx).ExecContext(ctx, query, args...)
 	if err != nil {
+		if isOneEmergencyError(err) {
+			return nil, ErrEmergencyDataNetworkExists
+		}
+
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
