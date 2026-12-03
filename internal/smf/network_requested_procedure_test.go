@@ -39,12 +39,6 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// waitForT3592Abort waits until the T3592 abort of a network-requested release
-// (TS 24.501 §6.3.3 abnormal case a) has finished tearing the session down. The
-// abort runs on the timer goroutine and takes the session out of the pool before
-// the rest of the teardown (release accounting, PCF and HPLMN cleanup) and before
-// it tells the AMF the SM context is gone, so the pool alone is not a completion
-// signal. The AMF notification is the procedure's last observable effect.
 func waitForT3592Abort(t *testing.T, s *smf.SMF, amfCb *fakeAMF, ref string) {
 	t.Helper()
 
