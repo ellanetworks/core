@@ -113,7 +113,7 @@ func TestReleaseOnUEUnresponsiveKeepsTheTriggeringCause(t *testing.T) {
 		t.Fatalf("release request: %v", err)
 	}
 
-	waitFor(t, "session local release after T3592 expiry", func() bool { return s.GetSession(ref) == nil })
+	waitForT3592Abort(t, s, amfCb, ref)
 
 	assertReleased(t, s, sc, models.ReleaseFor(models.ReleaseUERequested).WithSentCause(uint8(fgs.GSMCauseRegularDeactivation)))
 }
