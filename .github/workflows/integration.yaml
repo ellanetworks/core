@@ -33,7 +33,7 @@ jobs:
     env:
       ELLA_IMS_IMAGE: ghcr.io/ellanetworks/ella-ims:sha-0ff1b1a23fc0
       ELLA_SMSC_IMAGE: ghcr.io/ellanetworks/ella-smsc:sha-3e6fb515ec9d
-      ELLA_PSAP_IMAGE: ghcr.io/ellanetworks/ella-psap:sha-4267dca1cd6c
+      ELLA_PSAP_IMAGE: ghcr.io/ellanetworks/ella-psap:sha-8111c17ae810
     runs-on: ${{ (matrix.arch == 'arm64' && 'ubuntu-26.04-arm') || 'ubuntu-26.04' }}
     timeout-minutes: ${{ matrix.timeout_minutes }}
     strategy:
