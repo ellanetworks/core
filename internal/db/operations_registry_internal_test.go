@@ -51,6 +51,7 @@ var pinnedChangesetOps = map[string]int{
 	"InitializeOperator":                1,
 	"InsertAuditLog":                    1,
 	"MintJoinToken":                     1,
+	"RecordRemovedClusterNode":          33,
 	"RedeemJoinToken":                   1,
 	"PurgeUERegistration":               1,
 	"RegisterUE":                        1,

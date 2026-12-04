@@ -6,7 +6,6 @@ package integration_test
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,8 +15,7 @@ import (
 
 // TestIntegrationHARemoveLeader drains and removes the current leader,
 // then asserts that the cluster shrinks to 2 members, stays writable
-// throughout, and that the removed node is fenced from accepting
-// writes against itself.
+// throughout, and that the removed node stops itself.
 func TestIntegrationHARemoveLeader(t *testing.T) {
 	suites.Require(t, suites.HA)
 
@@ -141,26 +139,8 @@ func TestIntegrationHARemoveLeader(t *testing.T) {
 		t.Fatalf("transient error rate too high: %d/%d", report.transient, report.attempts)
 	}
 
-	if _, err := leader.GetStatus(ctx); err != nil {
-		t.Fatalf("removed leader unreachable, cannot exercise fence: %v", err)
-	}
-
-	const fencedIMSI = "001019756160999"
-
-	if err := leader.CreateSubscriber(ctx, &client.CreateSubscriberOptions{
-		Imsi:           fencedIMSI,
-		Key:            "0eefb0893e6f1c2855a3a244c6db1277",
-		OPc:            "98da19bbc55e2a5b53857d10557b1d26",
-		SequenceNumber: "000000000022",
-		ProfileName:    "default",
-	}); err == nil {
-		t.Fatal("CreateSubscriber via removed leader succeeded; fence regression")
-	}
-
-	if _, err := newLeader.GetSubscriber(ctx, &client.GetSubscriberOptions{ID: fencedIMSI}); err == nil {
-		t.Fatal("subscriber written via removed leader landed on the cluster; fence is broken")
-	} else if !isExpectedNotFound(err) {
-		HALogf(t, "unexpected error reading fenced IMSI: %v", err)
+	if err := waitForRemovedNodeToStop(ctx, dockerClient, haComposeDir, haNodeServices[leaderIdx], leader); err != nil {
+		t.Fatal(err)
 	}
 
 	assertMembershipConsistent(t, ctx, survivors)
@@ -211,14 +191,4 @@ func waitForMemberCount(ctx context.Context, c *client.Client, want int, timeout
 	}
 
 	return fmt.Errorf("expected %d members, got %d after %s", want, last, timeout)
-}
-
-func isExpectedNotFound(err error) bool {
-	if err == nil {
-		return false
-	}
-
-	msg := err.Error()
-
-	return strings.Contains(msg, "not found") || strings.Contains(msg, "404")
 }

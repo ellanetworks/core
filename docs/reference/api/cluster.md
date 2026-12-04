@@ -55,7 +55,7 @@ None
 
 ## Remove a Cluster Member
 
-This path removes a node from the Raft cluster. The node must be drained first (`drainState == "drained"`) unless `force=true` is set. The current leader cannot be removed regardless of `force`. Must be sent to the leader. Requires admin privileges.
+This path removes a drained node from the Raft cluster, which stops it until its data directory is deleted. Must be sent to the leader. Requires admin privileges.
 
 | Method | Path                            |
 | ------ | ------------------------------- |

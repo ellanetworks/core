@@ -461,6 +461,8 @@ func runGoldenWorkload(t *testing.T, database *Database) []goldenEntry {
 		g.migrate(version)
 	}
 
+	g.must("RecordRemovedClusterNode", d.RecordRemovedClusterNode(ctx, &RemovedClusterNode{NodeID: "5", Fingerprint: "sha256:55", RemovedAt: 1767225600}))
+
 	runGoldenEncryptionWorkload(g)
 
 	return g.migrations
