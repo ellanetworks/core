@@ -584,3 +584,48 @@ func TestUpdateFilters_ConcurrentAcrossPolicies(t *testing.T) {
 	close(done)
 	reader.Wait()
 }
+
+func TestUpdateFilters_RefusesMoreRulesThanTheDatapathHolds(t *testing.T) {
+	eng := newTestEngine()
+
+	rules := make([]models.FilterRule, ebpf.MaxRulesPerFilter+1)
+	if err := eng.UpdateFilters(context.Background(), "42", models.DirectionUplink, rules); err == nil {
+		t.Fatal("UpdateFilters accepted more rules than a filter holds")
+	}
+}
+
+func TestUpdateFilters_EmergencyMediaSkipsTheIsolationFilter(t *testing.T) {
+	for _, tc := range []struct {
+		policyID string
+		want     bool
+	}{
+		{models.EmergencyPolicyID, false},
+		{"42", true},
+	} {
+		eng := newTestEngine()
+		sess := addSessionWithPDRs(t, eng, 100, tc.policyID)
+
+		sess.PutPDR(3, SPDRInfo{
+			PdrID: 3,
+			TeID:  100,
+			SDF:   []models.SDFFilter{{Protocol: 17}},
+			PdrInfo: ebpf.PdrInfo{
+				SEID:           100,
+				PdrID:          3,
+				FilterMapIndex: ebpf.NoFilterIndex,
+			},
+		})
+
+		if err := eng.UpdateFilters(context.Background(), tc.policyID, models.DirectionUplink, []models.FilterRule{{Action: models.Deny}}); err != nil {
+			t.Fatalf("UpdateFilters: %v", err)
+		}
+
+		if sess.GetPDR(1).PdrInfo.FilterMapIndex == ebpf.NoFilterIndex {
+			t.Errorf("policy %s: default uplink PDR has no filter", tc.policyID)
+		}
+
+		if filtered := sess.GetPDR(3).PdrInfo.FilterMapIndex != ebpf.NoFilterIndex; filtered != tc.want {
+			t.Errorf("policy %s: media PDR filtered = %t, want %t", tc.policyID, filtered, tc.want)
+		}
+	}
+}

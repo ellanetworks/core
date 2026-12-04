@@ -30,8 +30,19 @@ func (m *MME) EmergencyConfig(ctx context.Context) (models.EmergencyConfig, bool
 	return c, ok
 }
 
-func (m *MME) EmergencySupported(ctx context.Context) bool {
-	_, ok := m.EmergencyConfig(ctx)
+func (m *MME) DecideEmergencySupport(ctx context.Context, ue *UeContext) bool {
+	if m.Emergency == nil {
+		ue.emergencySupported.Store(false)
+		return false
+	}
+
+	_, ok, err := m.Emergency.EmergencyConfig(ctx)
+	if err != nil {
+		logger.From(ctx, logger.MmeLog).Warn("could not read the emergency configuration; keeping the last emergency support indication", zap.Error(err))
+		return ue.emergencySupported.Load()
+	}
+
+	ue.emergencySupported.Store(ok)
 
 	return ok
 }

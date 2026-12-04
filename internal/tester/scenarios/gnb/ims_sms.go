@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	imsSMSSender   = scenarios.IMSSubscriber("001018400000011", "+15558400011")
-	imsSMSReceiver = scenarios.IMSSubscriber("001018400000012", "+15558400012")
+	imsSMSSender       = scenarios.IMSSubscriber("001018400000011", "+15558400011")
+	imsSMSReceiver     = scenarios.IMSSubscriber("001018400000012", "+15558400012")
+	imsEmergencyTexter = scenarios.IMSSubscriber("001018400000013", "+15558400013")
 )
 
 type imsSMSParams struct {
@@ -36,6 +37,54 @@ func init() {
 			return scenarios.IMSFixture(env, imsSMSSender, imsSMSReceiver)
 		},
 	})
+
+	scenarios.Register(scenarios.Scenario{
+		Name: "ims-sms/5g_emergency_text",
+		BindFlags: func(fs *pflag.FlagSet) any {
+			p := &imsSMSParams{}
+			fs.StringVar(&p.ServiceCentre, "service-centre", "+15550000000", "the SMSC's service centre address")
+
+			return p
+		},
+		Run: func(ctx context.Context, env scenarios.Env, raw any) error {
+			p, _ := raw.(*imsSMSParams)
+			return runIMSEmergencyText(ctx, env, p.ServiceCentre)
+		},
+		Fixture: func(env scenarios.Env) scenarios.FixtureSpec {
+			return scenarios.IMSFixture(env, imsEmergencyTexter)
+		},
+	})
+}
+
+func runIMSEmergencyText(ctx context.Context, env scenarios.Env, serviceCentre string) error {
+	unprovision, err := scenarios.ProvisionIPSMGWService(ctx, env, scenarios.IMSProfileName)
+	if err != nil {
+		return err
+	}
+
+	defer unprovision()
+
+	g, err := startGNB(env)
+	if err != nil {
+		return err
+	}
+
+	defer g.Close()
+
+	endpoints, _, cleanup, err := attachIMSCallUEs(env, g, imsEmergencyTexter)
+	if err != nil {
+		return err
+	}
+
+	defer cleanup()
+
+	for _, transport := range scenarios.IMSTransports {
+		if err := scenarios.RequireEmergencyTextToPSAP(ctx, endpoints[0], transport, serviceCentre); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func runIMSSMS(ctx context.Context, env scenarios.Env, serviceCentre string) error {

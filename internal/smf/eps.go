@@ -133,6 +133,10 @@ func (s *SMF) CreateEPSSession(ctx context.Context, req models.EPSBearerRequest)
 	// §5.5.1.2.7 f)
 	s.supersedeIdentityHolders(ctx, supi, SessionIdentity{PDUSessionID: req.PDUSessionID, EBI: req.EPSBearerIdentity}, Access4G)
 
+	if req.RequestType == eps.RequestTypeEmergency {
+		s.replaceEmergencySessions(ctx, supi, Access4G)
+	}
+
 	requestedType, err := pduSessionTypeFor(req.RequestedPDNType)
 	if err != nil {
 		return models.EPSBearer{}, &models.PDNTypeError{Cause: allowedPDNTypeCause(policy)}

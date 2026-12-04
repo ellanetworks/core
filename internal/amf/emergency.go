@@ -37,6 +37,16 @@ func (ue *UeContext) EmergencySupported() bool {
 }
 
 func (amf *AMF) DecideEmergencySupport(ctx context.Context, ue *UeContext) {
-	_, ok := amf.EmergencyConfig(ctx)
+	if amf.Emergency == nil {
+		ue.emergencySupported.Store(false)
+		return
+	}
+
+	_, ok, err := amf.Emergency.EmergencyConfig(ctx)
+	if err != nil {
+		logger.From(ctx, logger.AmfLog).Warn("could not read the emergency configuration; keeping the last emergency support indication", zap.Error(err))
+		return
+	}
+
 	ue.emergencySupported.Store(ok)
 }

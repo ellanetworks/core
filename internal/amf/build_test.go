@@ -420,3 +420,24 @@ func TestBuildRegistrationAcceptEMC(t *testing.T) {
 		})
 	}
 }
+
+type failingEmergency struct{}
+
+func (failingEmergency) EmergencyConfig(context.Context) (models.EmergencyConfig, bool, error) {
+	return models.EmergencyConfig{}, false, errors.New("database unavailable")
+}
+
+func TestEmergencySupportKeptOnADatabaseError(t *testing.T) {
+	amfInstance := amf.New(nil, nil, nil)
+	amfInstance.Emergency = fakeEmergency{ok: true}
+
+	ue := buildServedTestUE(t, amfInstance, "001019756139903")
+	amfInstance.DecideEmergencySupport(context.Background(), ue)
+
+	amfInstance.Emergency = failingEmergency{}
+	amfInstance.DecideEmergencySupport(context.Background(), ue)
+
+	if !ue.EmergencySupported() {
+		t.Fatal("emergency support withdrawn on a database error")
+	}
+}

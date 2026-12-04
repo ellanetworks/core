@@ -788,14 +788,79 @@ func TestEmergencyPDNConnectivityRefusedWithoutAnEmergencyDataNetwork(t *testing
 
 func TestNetworkFeatureSupportAdvertisesEmergencyBearerServices(t *testing.T) {
 	m := newTestMME(t)
+	ue, _ := securedUE(t, m)
 
-	if nfs := m.NetworkFeatureSupport(eps.UENetworkCapability{}, true, m.EmergencySupported(context.Background())); nfs.EMCBS {
+	if nfs := m.NetworkFeatureSupport(eps.UENetworkCapability{}, true, m.DecideEmergencySupport(context.Background(), ue)); nfs.EMCBS {
 		t.Fatal("EMC BS advertised without an emergency data network")
 	}
 
 	m.Emergency = fixedEmergency{}
 
-	if nfs := m.NetworkFeatureSupport(eps.UENetworkCapability{}, true, m.EmergencySupported(context.Background())); !nfs.EMCBS {
+	if nfs := m.NetworkFeatureSupport(eps.UENetworkCapability{}, true, m.DecideEmergencySupport(context.Background(), ue)); !nfs.EMCBS {
 		t.Fatal("EMC BS not advertised with an emergency data network")
+	}
+
+	m.Emergency = failingEmergency{}
+
+	if !m.DecideEmergencySupport(context.Background(), ue) {
+		t.Fatal("EMC BS withdrawn on a database error")
+	}
+}
+
+type failingEmergency struct{}
+
+func (failingEmergency) EmergencyConfig(context.Context) (models.EmergencyConfig, bool, error) {
+	return models.EmergencyConfig{}, false, errors.New("database unavailable")
+}
+
+func openEmergencyPDN(t *testing.T, m *mme.MME, ue *mme.UeContext) *mme.PdnConnection {
+	t.Helper()
+
+	m.Emergency = fixedEmergency{}
+	testPDN(ue).Apn = "internet"
+
+	handlePDNConnectivityRequest(context.Background(), m, ue, ue.Conn(), &eps.PDNConnectivityRequest{
+		PTI: 2, RequestType: eps.RequestTypeEmergency, PDNType: eps.PDNTypeIPv4,
+	})
+
+	p := ue.PdnForAPN("sos")
+	if p == nil || !p.Emergency {
+		t.Fatalf("emergency PDN connection %+v, want one marked as emergency", p)
+	}
+
+	return p
+}
+
+func TestEmergencyPDNRetransmissionIsAlwaysResent(t *testing.T) {
+	m := newTestMME(t)
+	ue, cc := securedUE(t, m)
+
+	p := openEmergencyPDN(t, m, ue)
+	defer ue.Conn().StopNASGuard(t.Context())
+
+	handlePDNConnectivityRequest(context.Background(), m, ue, ue.Conn(), &eps.PDNConnectivityRequest{
+		PTI: 3, RequestType: eps.RequestTypeEmergency, PDNType: eps.PDNTypeIPv4v6,
+	})
+
+	act, err := eps.ParseActivateDefaultEPSBearerContextRequest(lastDownlinkESM(t, ue, cc))
+	if err != nil || uint8(act.EPSBearerIdentity) != p.Ebi {
+		t.Fatalf("activation %+v (%v), want the pending emergency activation resent", act, err)
+	}
+}
+
+func TestEmergencyBearerModificationRejectedByTheGateway(t *testing.T) {
+	m := newTestMME(t)
+	ue, cc := securedUE(t, m)
+
+	p := openEmergencyPDN(t, m, ue)
+	defer ue.Conn().StopNASGuard(t.Context())
+
+	handleBearerResourceModificationRequest(context.Background(), ue, ue.Conn(), &eps.BearerResourceModificationRequest{
+		PTI: 4, EPSBearerIdentityForPacketFilter: eps.EPSBearerIdentity(p.Ebi),
+	})
+
+	rej, err := eps.ParseBearerResourceModificationReject(lastDownlinkESM(t, ue, cc))
+	if err != nil || rej.Cause != eps.ESMCauseRequestRejectedByServingGW {
+		t.Fatalf("reject %+v (%v), want #30", rej, err)
 	}
 }

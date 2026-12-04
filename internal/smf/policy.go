@@ -94,7 +94,6 @@ type sessionRequest uint8
 const (
 	normalSession sessionRequest = iota
 	emergencySession
-	establishedSession
 )
 
 func emergencyQoS() SubscribedQoS {

@@ -77,6 +77,10 @@ func (a *smfDBAdapter) ResolveDNN(ctx context.Context, dnn string) (smf.DNNStore
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "get data network failed")
 
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, fmt.Errorf("get data network: %w: %w", smf.ErrDNNNotFound, err)
+		}
+
 		return nil, fmt.Errorf("get data network: %w", err)
 	}
 

@@ -206,3 +206,24 @@ func TestNetworkDetachCauseEndsWithANewRegistration(t *testing.T) {
 		t.Fatalf("reason after a new attach began = %s, want the fallback", got.Reason)
 	}
 }
+
+func TestDetachSubscriberKeepsEmergencyBearers(t *testing.T) {
+	m := newTestMME(t)
+	ue, cc := securedUE(t, m)
+
+	ue.mu.Lock()
+	p := ue.EnsurePDN(5)
+	p.Apn = "sos"
+	p.Emergency = true
+	ue.mu.Unlock()
+
+	m.DetachSubscriber(context.Background(), testSubscriber.IMSI)
+
+	if cc.count() != 0 || ue.ReleasingForTest() {
+		t.Fatalf("sent %d messages and releasing %t, want the UE kept for its emergency bearers", cc.count(), ue.ReleasingForTest())
+	}
+
+	if emergency, _ := ue.EmergencyPDNs(); len(emergency) != 1 {
+		t.Fatal("the emergency PDN connection was released")
+	}
+}

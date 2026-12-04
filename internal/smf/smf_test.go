@@ -35,6 +35,7 @@ type fakeStore struct {
 	usageRows       []models.SubscriberUsage
 	batchCalls      int
 	usageErr        error
+	resolveErr      error
 	usageFailures   int
 	flowLog         []models.FlowReportRequest
 	releasedIPs     []string
@@ -56,6 +57,10 @@ type fakeStore struct {
 func (f *fakeStore) ResolveDNN(_ context.Context, _ string) (smf.DNNStore, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if f.resolveErr != nil {
+		return nil, f.resolveErr
+	}
 
 	return f, nil
 }

@@ -87,8 +87,17 @@ func (p *PCF) AA(ctx context.Context, id diameter.Identity, req *diameter.Messag
 	p.mu.Lock()
 
 	emergencyDN := false
-	if a := p.boundIMSAssociationLocked(ue, r.CalledStationID); a != nil {
+	a := p.boundIMSAssociationLocked(ue, r.CalledStationID)
+
+	if a != nil {
 		emergencyDN = a.context.Emergency
+	}
+
+	if a != nil && !emergencyDN && emergencyServiceURN(r.ServiceURN) {
+		p.mu.Unlock()
+		p.log.Info("Rx session refused: emergency session outside the emergency data network", zap.String("session", sessionID), zap.String("service_urn", r.ServiceURN))
+
+		return rx.NewAnswer(req, id, tgpp.Experimental(tgpp.ResultRequestedServiceNotAuthorized), features)
 	}
 
 	if emergencyDN && !emergencyServiceURN(r.ServiceURN) {

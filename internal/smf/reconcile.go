@@ -101,7 +101,7 @@ func (s *SMF) ReconcileSession(ctx context.Context, ref string) error {
 	smContext.reconcileMu.Lock()
 
 	smContext.Mutex.Lock()
-	supi, snssai, dnn := smContext.Supi, smContext.Snssai, smContext.Dnn
+	supi, snssai, dnn, emergency := smContext.Supi, smContext.Snssai, smContext.Dnn, smContext.Emergency
 	reported, authorized := smContext.subscribedQoS, smContext.policyDecision
 	home, withdrawn := smContext.hplmnRulesLocked(), smContext.apnWithdrawn
 	smContext.Mutex.Unlock()
@@ -111,7 +111,7 @@ func (s *SMF) ReconcileSession(ctx context.Context, ref string) error {
 		return nil
 	}
 
-	policy, decision, subscribed, err := s.reconcileTarget(ctx, ref, supi, snssai, dnn, home, withdrawn, reported, authorized)
+	policy, decision, subscribed, err := s.reconcileTarget(ctx, ref, supi, snssai, dnn, emergency, home, withdrawn, reported, authorized)
 	if errors.Is(err, udm.ErrSubscriberUnknown) {
 		smContext.reconcileMu.Unlock()
 		logger.SmfLog.Debug("subscriber deleted, leaving the session to the subscription withdrawal",
@@ -195,12 +195,17 @@ func permanentPolicyFailure(err error) bool {
 		errors.Is(err, ErrDNNNotInSlice)
 }
 
-func (s *SMF) reconcileTarget(ctx context.Context, ref string, supi etsi.SUPI, snssai *models.Snssai, dnn string, home *HPLMNRules, withdrawn bool, reported SubscribedQoS, authorized *PolicyDecision) (*Policy, *PolicyDecision, SubscribedQoS, error) {
+func (s *SMF) reconcileTarget(ctx context.Context, ref string, supi etsi.SUPI, snssai *models.Snssai, dnn string, emergency bool, home *HPLMNRules, withdrawn bool, reported SubscribedQoS, authorized *PolicyDecision) (*Policy, *PolicyDecision, SubscribedQoS, error) {
 	if withdrawn || home != nil && home.Withdrawn {
 		return nil, authorized, reported, fmt.Errorf("%w: %w: %q", ErrNoPolicyMatch, ErrHPLMNWithdrawn, dnn)
 	}
 
-	in, err := s.prepareSession(ctx, supi, snssai, dnn, establishedSession)
+	request := normalSession
+	if emergency {
+		request = emergencySession
+	}
+
+	in, err := s.prepareSession(ctx, supi, snssai, dnn, request)
 	if err != nil {
 		return nil, authorized, reported, err
 	}
@@ -237,6 +242,7 @@ func (s *SMF) UpdateNotify(ctx context.Context, ref string, d *PolicyDecision) e
 
 	if !stale {
 		sc.policyDecision = d
+		s.superviseEmergencyInactivityLocked(sc, d)
 	}
 
 	sc.Mutex.Unlock()

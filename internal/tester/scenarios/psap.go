@@ -156,3 +156,53 @@ const BrowserOffer = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group
 func (p *PSAP) Answer(ctx context.Context, id int64) error {
 	return p.Do(ctx, http.MethodPost, fmt.Sprintf("/api/v1/calls/%d/answer", id), map[string]string{"sdp": BrowserOffer}, nil)
 }
+
+type PSAPText struct {
+	ID              int64  `json:"id"`
+	Direction       string `json:"direction"`
+	Number          string `json:"number"`
+	EmergencyNumber string `json:"emergency_number"`
+	SMSC            string `json:"smsc"`
+	Text            string `json:"text"`
+	Status          string `json:"status"`
+}
+
+func (p *PSAP) LastTextID(ctx context.Context) (int64, error) {
+	var l struct {
+		Items []PSAPText `json:"items"`
+	}
+
+	if err := p.Do(ctx, http.MethodGet, "/api/v1/texts?order=desc&limit=1", nil, &l); err != nil {
+		return 0, err
+	}
+
+	if len(l.Items) == 0 {
+		return 0, nil
+	}
+
+	return l.Items[0].ID, nil
+}
+
+func (p *PSAP) NextText(ctx context.Context, after int64) (PSAPText, error) {
+	var l struct {
+		Items []PSAPText `json:"items"`
+	}
+
+	if err := p.Do(ctx, http.MethodGet, fmt.Sprintf("/api/v1/texts?direction=in&after=%d&limit=1&wait=15", after), nil, &l); err != nil {
+		return PSAPText{}, err
+	}
+
+	if len(l.Items) == 0 {
+		return PSAPText{}, fmt.Errorf("no text at the PSAP")
+	}
+
+	return l.Items[0], nil
+}
+
+func (p *PSAP) SendText(ctx context.Context, to, text string) (PSAPText, error) {
+	var sent PSAPText
+
+	err := p.Do(ctx, http.MethodPost, "/api/v1/texts", map[string]string{"to": to, "text": text}, &sent)
+
+	return sent, err
+}

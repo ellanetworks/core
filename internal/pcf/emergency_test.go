@@ -56,18 +56,13 @@ func TestEmergencyDataNetworkRefusesNonEmergencySessions(t *testing.T) {
 	}
 }
 
-func TestServiceURNChangesNothingElsewhere(t *testing.T) {
-	p, n := newEnforcedPCF(t)
+func TestEmergencySessionRefusedOutsideTheEmergencyDataNetwork(t *testing.T) {
+	p, _ := newEnforcedPCF(t)
 
 	r := callAAR(50000, rx.ServiceInfoFinal)
 	r.ServiceURN = "sos"
 
-	requireResult(t, aa(t, p, "af;sos", r), success)
-
-	d := n.next(t)
-	if len(d.Rules) != 1 || d.Rules[0].ARP.PriorityLevel != 2 {
-		t.Fatalf("rules %+v, want the normal voice ARP 2", d.Rules)
-	}
+	requireResult(t, aa(t, p, "af;sos", r), tgpp.Experimental(tgpp.ResultRequestedServiceNotAuthorized))
 }
 
 type fixedIdentities struct{}

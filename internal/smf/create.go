@@ -136,7 +136,7 @@ func (s *SMF) CreateSmContext(ctx context.Context, supi etsi.SUPI, pduSessionID 
 	s.supersedeIdentityHolders(ctx, supi, SessionIdentity{PDUSessionID: pduSessionID, EBI: epsBearerIdentity}, Access5G)
 
 	if emergencyRequest(requestType) {
-		s.replaceEmergencySessions(ctx, supi)
+		s.replaceEmergencySessions(ctx, supi, Access5G)
 	}
 
 	inputs, err := s.prepareSession(ctx, supi, snssai, dnn, sessionRequestOf(requestType))
@@ -293,13 +293,14 @@ func (s *SMF) CreateSmContext(ctx context.Context, supi etsi.SUPI, pduSessionID 
 	return sc.Ref, nil, nil
 }
 
-func (s *SMF) replaceEmergencySessions(ctx context.Context, supi etsi.SUPI) {
+// TS 23.501 clause 5.16.4.9
+func (s *SMF) replaceEmergencySessions(ctx context.Context, supi etsi.SUPI, by AccessType) {
 	s.mu.RLock()
 
 	var held []*SMContext
 
 	for _, sc := range s.pool {
-		if sc.Supi == supi && sc.PolicyData != nil && sc.PolicyData.Emergency {
+		if sc.Supi == supi && sc.Emergency {
 			held = append(held, sc)
 		}
 	}
@@ -309,15 +310,19 @@ func (s *SMF) replaceEmergencySessions(ctx context.Context, supi etsi.SUPI) {
 	for _, sc := range held {
 		logger.From(ctx, logger.SmfLog).Info("new emergency session replaces the existing one",
 			logger.SUPI(supi.String()), logger.SMContextRef(sc.Ref))
-		s.handlePduSessionContextReplacement(ctx, sc, Access5G)
+		s.replaceSessionContext(ctx, sc, by, true)
 	}
 }
 
 func (s *SMF) handlePduSessionContextReplacement(ctx context.Context, smCtxt *SMContext, by AccessType) {
+	s.replaceSessionContext(ctx, smCtxt, by, false)
+}
+
+func (s *SMF) replaceSessionContext(ctx context.Context, smCtxt *SMContext, by AccessType, clearResources bool) {
 	smCtxt.Mutex.Lock()
 
 	var dropped *droppedSource
-	if smCtxt.Access != by {
+	if smCtxt.Access != by || clearResources {
 		dropped = &droppedSource{
 			supi:     smCtxt.Supi,
 			access:   smCtxt.Access,

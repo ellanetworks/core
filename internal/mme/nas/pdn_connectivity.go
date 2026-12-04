@@ -152,7 +152,7 @@ func openPDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 		return nasreply.Handled()
 	}
 
-	return activatePDNConnection(ctx, m, ue, ueConn, apn, nil, subscription, uint8(pti), pdnType, request)
+	return activatePDNConnection(ctx, m, ue, ueConn, apn, nil, subscription, uint8(pti), pdnType, request, false)
 }
 
 func openEmergencyPDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn *mme.UeConn, config models.EmergencyConfig, ptiValue uint8, pdnType eps.PDNType, request []byte) nasreply.Disposition {
@@ -160,10 +160,10 @@ func openEmergencyPDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeConte
 
 	logger.From(ctx, logger.MmeLog).Info("opening an emergency PDN connection", zap.String("apn", config.DataNetwork))
 
-	return activatePDNConnection(ctx, m, ue, ueConn, config.DataNetwork, &snssai, nil, ptiValue, pdnType, request)
+	return activatePDNConnection(ctx, m, ue, ueConn, config.DataNetwork, &snssai, nil, ptiValue, pdnType, request, true)
 }
 
-func activatePDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn *mme.UeConn, apn string, snssai *models.Snssai, subscription *models.APNSubscription, ptiValue uint8, pdnType eps.PDNType, request []byte) nasreply.Disposition {
+func activatePDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn *mme.UeConn, apn string, snssai *models.Snssai, subscription *models.APNSubscription, ptiValue uint8, pdnType eps.PDNType, request []byte, emergency bool) nasreply.Disposition {
 	pti := nas.ProcedureTransactionIdentity(ptiValue)
 
 	if existing := m.FindPDNByAPN(ue, apn); existing != nil {
@@ -227,6 +227,10 @@ func activatePDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, u
 	}
 
 	p = filled
+
+	if emergency {
+		m.MarkEmergencyPDN(ue, p)
+	}
 
 	plmn, err := m.OperatorPLMN(ctx)
 	if err != nil {

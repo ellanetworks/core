@@ -7,12 +7,19 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"time"
 
+	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/models"
+	"github.com/ellanetworks/core/internal/upf/ebpf"
+	"go.uber.org/zap"
 )
 
-const emergencyLookupTimeout = 2 * time.Second
+const (
+	emergencyLookupTimeout = 2 * time.Second
+	maxEmergencyPeers      = ebpf.MaxRulesPerFilter - 1
+)
 
 type emergencyIsolationStore interface {
 	EmergencyIsolation(ctx context.Context) (pcscf []string, dns string, ok bool, err error)
@@ -30,6 +37,12 @@ func (r *SettingsReconciler) emergencyFilters(ctx context.Context, desired map[s
 	}
 
 	peers := resolveEmergencyPeers(ctx, append(pcscf, dns))
+	if len(peers) > maxEmergencyPeers {
+		logger.UpfLog.Error("too many emergency peers for the isolation filter; keeping the first ones",
+			zap.Int("peers", len(peers)), zap.Int("max", maxEmergencyPeers))
+
+		peers = peers[:maxEmergencyPeers]
+	}
 
 	desired[models.EmergencyPolicyID] = filterSnapshot{
 		uplink:   isolationRules(peers),
@@ -55,23 +68,31 @@ func resolveEmergencyPeers(ctx context.Context, entries []string) []netip.Prefix
 
 	var out []netip.Prefix
 
+	add := func(a netip.Addr) {
+		p := netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen())
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+
 	for _, e := range entries {
 		if e == "" {
 			continue
 		}
 
 		if a, err := netip.ParseAddr(e); err == nil {
-			out = append(out, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+			add(a)
 			continue
 		}
 
 		addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", e)
 		if err != nil {
+			logger.UpfLog.Warn("could not resolve an emergency peer; it is left out of the isolation filter", zap.String("peer", e), zap.Error(err))
 			continue
 		}
 
 		for _, a := range addrs {
-			out = append(out, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+			add(a)
 		}
 	}
 

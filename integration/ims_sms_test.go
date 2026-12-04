@@ -40,6 +40,7 @@ func TestIntegrationIMSSMS(t *testing.T) {
 	host := enableSMS(ctx, t, env.Client, smscAddress(), smscToken)
 	addIMSCorePeer(ctx, t, env.Client, "sh", "s6c", "sgd")
 	configureIPSMGW(ctx, t, env.Client, host)
+	setUpEmergencyTexts(ctx, t)
 
 	for _, name := range scenarios.List() {
 		if !strings.HasPrefix(name, imsSMSScenarioPrefix) {
