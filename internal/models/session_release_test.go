@@ -17,6 +17,7 @@ func TestReleaseReasonsMapToAChargingTrigger(t *testing.T) {
 		models.ReleaseImplicitDeregistration:     models.ChargingTriggerFinal,
 		models.ReleaseStatusMismatch:             models.ChargingTriggerFinal,
 		models.ReleaseDuplicateSessionID:         models.ChargingTriggerFinal,
+		models.ReleaseEmergencyInactivity:        models.ChargingTriggerFinal,
 		models.ReleaseSubscriptionWithdrawn:      models.ChargingTriggerManagementIntervention,
 		models.ReleaseSubscriptionChanged:        models.ChargingTriggerManagementIntervention,
 		models.ReleasePolicyChanged:              models.ChargingTriggerManagementIntervention,

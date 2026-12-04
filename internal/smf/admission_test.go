@@ -126,6 +126,10 @@ func TestCreateSmContextCapacityRejectOmitsBackoff(t *testing.T) {
 
 			fillToCapacity(tc.ctx, t, s, 1)
 
+			pcf.mu.Lock()
+			pcf.policy.Emergency = tc.requestType == fgs.RequestTypeInitialEmergencyRequest
+			pcf.mu.Unlock()
+
 			_, reject, err := createSession(tc.ctx, t, s, 2, tc.requestType)
 			assertCapacityReject(t, reject, err, false)
 		})
@@ -212,6 +216,7 @@ func TestCreateSmContextNetworkInstanceUnavailable(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pcf, store, upf, amfCb := defaultFakes()
+			pcf.policy.Emergency = tc.requestType == fgs.RequestTypeInitialEmergencyRequest
 			upf.err = fmt.Errorf("%w: ims", models.ErrNetworkInstanceUnavailable)
 			s := newTestSMF(pcf, store, upf, amfCb)
 			ctx := smf.WithHighPriorityAccess(context.Background(), tc.high)

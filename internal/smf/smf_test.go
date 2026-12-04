@@ -35,6 +35,7 @@ type fakeStore struct {
 	usageRows       []models.SubscriberUsage
 	batchCalls      int
 	usageErr        error
+	resolveErr      error
 	usageFailures   int
 	flowLog         []models.FlowReportRequest
 	releasedIPs     []string
@@ -56,6 +57,10 @@ type fakeStore struct {
 func (f *fakeStore) ResolveDNN(_ context.Context, _ string) (smf.DNNStore, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if f.resolveErr != nil {
+		return nil, f.resolveErr
+	}
 
 	return f, nil
 }
@@ -264,6 +269,13 @@ func (f *fakePCF) subscribed() (smf.SubscribedQoS, error) {
 	return q, nil
 }
 
+func (f *fakePCF) emergencyDataNetwork() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.policy != nil && f.policy.Emergency
+}
+
 func (f *fakePCF) dataNetwork() smf.DataNetworkConfig {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -272,7 +284,7 @@ func (f *fakePCF) dataNetwork() smf.DataNetworkConfig {
 		return smf.DataNetworkConfig{}
 	}
 
-	return smf.DataNetworkConfig{SliceDataNetwork: f.policy.SliceDataNetwork, DNS: f.policy.DNS, MTU: f.policy.MTU, IPv4Pool: f.policy.IPv4Pool, IPv6Pool: f.policy.IPv6Pool, IMS: f.policy.IMS, NAT: f.policy.NAT, LocalSwitch: f.policy.LocalSwitch, NetworkInstance: f.policy.NetworkInstance, PCSCF: f.policy.PCSCF}
+	return smf.DataNetworkConfig{SliceDataNetwork: f.policy.SliceDataNetwork, DNS: f.policy.DNS, MTU: f.policy.MTU, IPv4Pool: f.policy.IPv4Pool, IPv6Pool: f.policy.IPv6Pool, IMS: f.policy.IMS, Emergency: f.policy.Emergency, NAT: f.policy.NAT, LocalSwitch: f.policy.LocalSwitch, NetworkInstance: f.policy.NetworkInstance, PCSCF: f.policy.PCSCF}
 }
 
 func (f *fakeStore) N26Allowed(_ context.Context, _ string) (bool, error) {
@@ -292,6 +304,10 @@ func (f *fakeStore) SessionManagement(_ context.Context, _ string) (*udm.Session
 	f.mu.Unlock()
 
 	c := udm.DNNConfiguration{Snssai: *testSnssai, DNN: testDNN, Default: true}
+
+	if pcf != nil && pcf.emergencyDataNetwork() {
+		return &udm.SessionManagementSubscription{}, nil
+	}
 
 	if pcf != nil {
 		q, err := pcf.subscribed()

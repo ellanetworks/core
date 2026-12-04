@@ -110,7 +110,7 @@ const PrefixListField: React.FC<PrefixListFieldProps> = ({
               }
               placeholder={placeholder}
               error={invalid}
-              helperText={invalid ? "Enter a valid CIDR prefix." : ""}
+              helperText={invalid ? "Enter a valid CIDR prefix." : " "}
             />
             <IconButton
               aria-label="Remove prefix"

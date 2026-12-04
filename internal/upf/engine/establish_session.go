@@ -243,7 +243,7 @@ func (conn *SessionEngine) EstablishSession(ctx context.Context, req *models.Est
 		}
 
 		if req.PolicyID != "" {
-			spdrInfo.PdrInfo.FilterMapIndex = conn.resolveFilterIndexLocked(req.PolicyID, pdrDirection(spdrInfo))
+			spdrInfo.PdrInfo.FilterMapIndex = policyFilterIndex(req.PolicyID, spdrInfo, conn.resolveFilterIndexLocked(req.PolicyID, pdrDirection(spdrInfo)))
 		}
 
 		sess.PutPDR(spdrInfo.PdrID, spdrInfo)

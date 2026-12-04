@@ -472,6 +472,7 @@ var forwardCodes = []struct {
 	{ellaraft.ForwardCodeKeysChanged, ErrKeysChanged},
 	{ellaraft.ForwardCodeKeyChange, ErrKeyChange},
 	{ellaraft.ForwardCodeEncryptionMigr, ErrEncryptionMigrating},
+	{ellaraft.ForwardCodeEmergencyDN, ErrEmergencyDataNetworkExists},
 }
 
 func sentinelForForwardCode(code string) error {

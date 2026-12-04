@@ -36,7 +36,7 @@ export const NON_GBR_5QI_VALUES = NON_GBR_5QI_OPTIONS.map((o) => o.value);
 const NO_PRIORITY_ARP = 15;
 
 const NO_PRIORITY_MESSAGE =
-  "ARP 15 means no priority on 4G, where pre-emption is ignored. Use an ARP between 1 and 14.";
+  "ARP 15 means no priority on 4G, where pre-emption is ignored. Use an ARP between 2 and 14.";
 
 export type PreemptionCapability = "may_preempt" | "not_preempt";
 
@@ -69,7 +69,11 @@ export const policySchema = {
       `5QI must be one of: ${NON_GBR_5QI_VALUES.join(", ")}`,
     )
     .required("5QI is required"),
-  arp: yup.number().min(1).max(15).required("ARP is required"),
+  arp: yup
+    .number()
+    .min(2, "ARP 1 is reserved for emergency sessions.")
+    .max(15)
+    .required("ARP is required"),
   preemptionCapability: yup
     .mixed<PreemptionCapability>()
     .oneOf(["may_preempt", "not_preempt"])
@@ -143,7 +147,9 @@ export const useNetworkOptions = (open: boolean, slice?: string) => {
   });
 
   return {
-    dataNetworks: dataNetworksQuery.data?.map((dn) => dn.name),
+    dataNetworks: dataNetworksQuery.data
+      ?.filter((dn) => !dn.emergency)
+      .map((dn) => dn.name),
     servedDataNetworks: servedQuery.data?.items.map((dn) => dn.data_network),
     imsDataNetworks: dataNetworksQuery.data
       ?.filter((dn) => dn.ims)

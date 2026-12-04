@@ -156,6 +156,11 @@ var subscriptionIDRules = diameter.Rules{
 	{Code: diameter.AVPSubscriptionIDData}: {Required: true, MinLength: 1},
 }
 
+var userEquipmentInfoRules = diameter.Rules{
+	{Code: diameter.AVPUserEquipmentInfoType}:  {Required: true, MinLength: 4},
+	{Code: diameter.AVPUserEquipmentInfoValue}: {Required: true, MinLength: 1},
+}
+
 var acceptableServiceInfoRules = diameter.Rules{
 	vendorKey(AVPMediaComponentDescription):     {Multiple: true},
 	vendorKey(tgpp.AVPMaxRequestedBandwidthDL):  {},
@@ -632,6 +637,36 @@ func parseSubscriptionIDData(a diameter.AVP) (SubscriptionID, error) {
 	data, _ := diameter.Find(inner, diameter.AVPSubscriptionIDData, 0)
 
 	return SubscriptionID{Type: t, Data: data.UTF8String()}, nil
+}
+
+func userEquipmentInfoAVP(u UserEquipmentInfo) (diameter.AVP, error) {
+	switch {
+	case !u.Type.Known():
+		return diameter.AVP{}, invalidf("User-Equipment-Info-Type %s", u.Type)
+	case len(u.Value) == 0:
+		return diameter.AVP{}, invalidf("empty User-Equipment-Info-Value")
+	}
+
+	return diameter.Grouped(diameter.AVPUserEquipmentInfo, 0, 0,
+		diameter.Unsigned32(diameter.AVPUserEquipmentInfoType, 0, 0, uint32(u.Type)),
+		diameter.OctetString(diameter.AVPUserEquipmentInfoValue, 0, 0, u.Value),
+	), nil
+}
+
+func parseUserEquipmentInfo(a diameter.AVP) (UserEquipmentInfo, error) {
+	inner, err := userEquipmentInfoRules.CheckGrouped(a)
+	if err != nil {
+		return UserEquipmentInfo{}, diameter.WithinGrouped(a, err)
+	}
+
+	t, err := defaultEnum[UserEquipmentInfoType](inner, diameter.AVPUserEquipmentInfoType, 0)
+	if err != nil {
+		return UserEquipmentInfo{}, diameter.WithinGrouped(a, err)
+	}
+
+	value, _ := diameter.Find(inner, diameter.AVPUserEquipmentInfoValue, 0)
+
+	return UserEquipmentInfo{Type: t, Value: bytes.Clone(value.Data)}, nil
 }
 
 func acceptableServiceInfoAVP(s AcceptableServiceInfo) (diameter.AVP, error) {

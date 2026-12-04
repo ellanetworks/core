@@ -129,9 +129,22 @@ func CreateSliceDataNetwork(dbInstance *db.Database) http.Handler {
 			return
 		}
 
-		if err := validateIMSForwarding(dataNetwork.IMS, params.NAT, params.LocalSwitch); err != nil {
+		if err := validateForwarding(dataNetwork, params.NAT, params.LocalSwitch); err != nil {
 			writeError(r.Context(), w, http.StatusBadRequest, err.Error(), nil, logger.APILog)
 			return
+		}
+
+		if dataNetwork.Emergency {
+			served, err := slicesServing(r.Context(), dbInstance, dataNetwork.ID)
+			if err != nil {
+				writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list the slices of the data network", err, logger.APILog)
+				return
+			}
+
+			if served > 0 {
+				writeError(r.Context(), w, http.StatusConflict, "Data network "+dataNetwork.Name+" serves emergency calls and is already served by a slice", nil, logger.APILog)
+				return
+			}
 		}
 
 		if err := validateNetworkInstance(params.NetworkInstance); err != nil {
@@ -153,7 +166,7 @@ func CreateSliceDataNetwork(dbInstance *db.Database) http.Handler {
 		pair := &db.SliceDataNetwork{
 			SliceID:         slice.ID,
 			DataNetworkID:   dataNetwork.ID,
-			NAT:             boolOr(params.NAT, db.NATDefaultEnabled && !framed) && !dataNetwork.IMS,
+			NAT:             boolOr(params.NAT, db.NATDefaultEnabled && !framed) && !dataNetwork.ServesIMS(),
 			LocalSwitch:     boolOr(params.LocalSwitch, dataNetwork.IMS),
 			NetworkInstance: params.NetworkInstance,
 		}
@@ -188,7 +201,7 @@ func UpdateSliceDataNetwork(dbInstance *db.Database) http.Handler {
 			return
 		}
 
-		if err := validateIMSForwarding(dataNetwork.IMS, params.NAT, params.LocalSwitch); err != nil {
+		if err := validateForwarding(dataNetwork, params.NAT, params.LocalSwitch); err != nil {
 			writeError(r.Context(), w, http.StatusBadRequest, err.Error(), nil, logger.APILog)
 			return
 		}
@@ -297,6 +310,22 @@ func checkSliceServesDataNetwork(ctx context.Context, dbInstance *db.Database, s
 	}
 
 	return 0, nil
+}
+
+func validateForwarding(dn *db.DataNetwork, nat, localSwitch *bool) error {
+	if !dn.Emergency {
+		return validateIMSForwarding(dn.IMS, nat, localSwitch)
+	}
+
+	if nat != nil && *nat {
+		return errors.New("an emergency data network cannot use NAT: the IMS must reach phones at their own address")
+	}
+
+	if localSwitch != nil && *localSwitch {
+		return errors.New("an emergency data network cannot switch locally: phones on it reach only the P-CSCF")
+	}
+
+	return nil
 }
 
 func validateIMSForwarding(ims bool, nat, localSwitch *bool) error {

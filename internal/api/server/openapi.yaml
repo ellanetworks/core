@@ -6031,8 +6031,8 @@ components:
           enum: [5, 6, 7, 8, 9, 69, 70, 79, 80]
         arp:
           type: integer
-          description: "Allocation and Retention Priority."
-          minimum: 1
+          description: "Allocation and Retention Priority. ARP 1 is reserved for emergency sessions."
+          minimum: 2
           maximum: 15
         preemption_capability:
           type: string
@@ -6108,8 +6108,8 @@ components:
           enum: [5, 6, 7, 8, 9, 69, 70, 79, 80]
         arp:
           type: integer
-          description: "Allocation and Retention Priority."
-          minimum: 1
+          description: "Allocation and Retention Priority. ARP 1 is reserved for emergency sessions."
+          minimum: 2
           maximum: 15
         preemption_capability:
           type: string
@@ -6151,8 +6151,8 @@ components:
           enum: [5, 6, 7, 8, 9, 69, 70, 79, 80]
         arp:
           type: integer
-          description: "Allocation and Retention Priority."
-          minimum: 1
+          description: "Allocation and Retention Priority. ARP 1 is reserved for emergency sessions."
+          minimum: 2
           maximum: 15
         preemption_capability:
           type: string
@@ -7055,6 +7055,9 @@ components:
         ims:
           type: boolean
           description: "Whether this is an IMS data network: phones get the P-CSCF addresses, traffic is NAT exempt and locally switched, and the Rx sessions of its UEs bind here. Voice over PS is offered only to subscribers with a policy on the IMS data network named ims, the IMS well-known APN."
+        emergency:
+          type: boolean
+          description: "Whether this data network carries emergency calls. At most one data network does. An emergency data network gets the IMS handling of an IMS data network, has no policies, and is served by one slice."
         status:
           $ref: "#/components/schemas/DataNetworkStatus"
         ip_allocation:
@@ -7063,7 +7066,7 @@ components:
         ipv6_allocation:
           $ref: "#/components/schemas/DataNetworkIPAllocation"
           description: IPv6 pool usage. Detail response only.
-      required: [name, ipv4_pool, dns, mtu, ims, status]
+      required: [name, ipv4_pool, dns, mtu, ims, emergency, status]
 
     DataNetworkResponseEnvelope:
       type: object
@@ -7178,6 +7181,9 @@ components:
         ims:
           type: boolean
           description: "Whether this is an IMS data network. Defaults to true for a data network named ims, false otherwise."
+        emergency:
+          type: boolean
+          description: "Default false. Whether this data network carries emergency calls. At most one data network does. An emergency data network gets the IMS handling of an IMS data network, has no policies, and is served by one slice."
 
     UpdateDataNetworkParams:
       type: object
@@ -7199,6 +7205,9 @@ components:
         ims:
           type: boolean
           description: "Whether this is an IMS data network. Enabling it requires every policy on the data network to use 5QI 5 or 69. Changing it releases the data network's sessions so that UEs reconnect. Omitting it leaves it unchanged."
+        emergency:
+          type: boolean
+          description: "Omitting it leaves it unchanged. Whether this data network carries emergency calls. At most one data network does. An emergency data network gets the IMS handling of an IMS data network, has no policies, and is served by one slice."
 
     IPAllocationItem:
       type: object

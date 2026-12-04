@@ -223,7 +223,7 @@ func (m *mcpttENB) checkVoice(b *s1enb.DedicatedBearer) error {
 }
 
 func (m *mcpttENB) awaitUpgrade(b mcpttBearers) error {
-	want := mcpttARP(1, true)
+	want := mcpttARP(2, true)
 	modified := map[s1ap.ERABID]bool{}
 
 	for range b.dedicated() {

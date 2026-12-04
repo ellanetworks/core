@@ -33,7 +33,7 @@ func TestEPSNetworkFeatureSupportNeverEncodesIWKN26(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := &mme.MME{}
 
-			nfs := m.NetworkFeatureSupport(eps.UENetworkCapability{Rest: tc.rest}, true)
+			nfs := m.NetworkFeatureSupport(eps.UENetworkCapability{Rest: tc.rest}, true, false)
 
 			raw, err := nfs.MarshalBinary()
 			if err != nil {

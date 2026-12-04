@@ -66,12 +66,14 @@ type SliceSpec struct {
 }
 
 type DataNetworkSpec struct {
-	Name     string
-	IPv4Pool string
-	IPv6Pool string
-	DNS      string
-	MTU      int32
-	IMS      *bool
+	Name      string
+	IPv4Pool  string
+	IPv6Pool  string
+	DNS       string
+	MTU       int32
+	IMS       *bool
+	Emergency *bool
+	Slice     string
 }
 
 type PolicySpec struct {

@@ -82,12 +82,12 @@ func TestMCPTTARP_TS29213Table632Note5(t *testing.T) {
 		priority   *rx.ReservationPriority
 		want       models.Arp
 	}{
-		{name: "emergency mcpttp.15", identifier: "mcpttp", priority: ptr(rx.ReservationPriority(15)), want: arp(1, may, protected)},
+		{name: "emergency mcpttp.15", identifier: "mcpttp", priority: ptr(rx.ReservationPriority(15)), want: arp(2, may, protected)},
 		{name: "imminent peril mcpttp.13", identifier: "mcpttp", priority: ptr(rx.ReservationPriority(13)), want: arp(2, may, protected)},
 		{name: "normal mcpttp.11", identifier: "mcpttp", priority: ptr(rx.ReservationPriority(11)), want: arp(3, may, exposed)},
 		{name: "lowest mcpttp.0", identifier: "mcpttp", priority: ptr(rx.ReservationPriority(0)), want: arp(8, may, exposed)},
 		{name: "mcpttp without Reservation-Priority (DEFAULT)", identifier: "mcpttp", want: arp(8, may, exposed)},
-		{name: "queueing mcpttq.15", identifier: "mcpttq", priority: ptr(rx.ReservationPriority(15)), want: arp(1, never, protected)},
+		{name: "queueing mcpttq.15", identifier: "mcpttq", priority: ptr(rx.ReservationPriority(15)), want: arp(2, never, protected)},
 		{name: "queueing mcpttq.11", identifier: "MCPTTQ", priority: ptr(rx.ReservationPriority(11)), want: arp(3, never, exposed)},
 		{name: "provider name after the namespace", identifier: "mcpttp example.org", priority: ptr(rx.ReservationPriority(13)), want: arp(2, may, protected)},
 		{name: "no MCPTT-Identifier", want: arp(8, never, exposed)},
@@ -122,12 +122,12 @@ func TestMCPTTPriorityAdjustment_TS29214A13_1(t *testing.T) {
 	emergency := n.next(t)
 	voice := ruleByID(t, emergency, "af;mcptt#1.1")
 
-	if voice.ARP.PriorityLevel != 1 || voice.Version <= normal.Version || voice.QCI != 65 || !slices.Equal(voice.Filters, normal.Filters) {
-		t.Fatalf("voice rule after elevation %+v, want the same rule at ARP 1 and a later version", voice)
+	if voice.ARP.PriorityLevel != 2 || voice.Version <= normal.Version || voice.QCI != 65 || !slices.Equal(voice.Filters, normal.Filters) {
+		t.Fatalf("voice rule after elevation %+v, want the same rule at ARP 2 and a later version", voice)
 	}
 
-	if floor := ruleByID(t, emergency, "af;mcptt#2.1"); floor.ARP.PriorityLevel != 1 {
-		t.Fatalf("floor control ARP %+v after elevation, want 1", floor.ARP)
+	if floor := ruleByID(t, emergency, "af;mcptt#2.1"); floor.ARP.PriorityLevel != 2 {
+		t.Fatalf("floor control ARP %+v after elevation, want 2", floor.ARP)
 	}
 
 	other := rx.AARequest{RequestType: &update, SpecificActions: []rx.SpecificAction{rx.ActionIndicationOfFailedResourcesAllocation}}

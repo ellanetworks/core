@@ -172,6 +172,10 @@ func (g *GnodeB) EstablishPDUSession(u *ue.UE, ranUENGAPID int64, pduSessionID u
 	return g.openPDUSession(u, ranUENGAPID, pduSessionID, dnn, snssai, timeout, u.SendPDUSessionEstablishmentRequest)
 }
 
+func (g *GnodeB) EstablishEmergencyPDUSession(u *ue.UE, ranUENGAPID int64, pduSessionID uint8, timeout time.Duration) (*PDUSessionResult, error) {
+	return g.openPDUSession(u, ranUENGAPID, pduSessionID, "", models.Snssai{}, timeout, u.SendEmergencyPDUSessionRequest)
+}
+
 // ReleasePDUSession drives a UE-requested PDU session release (TS 23.502
 // §4.3.4.2). The network runs it as a network-requested release carrying the
 // UE's own PTI (TS 24.501 §6.4.3.3): the SMF answers with a PDU SESSION RELEASE

@@ -36,6 +36,7 @@ type AARequest struct {
 	MCVideoIdentifier       string
 	RequestType             *RequestType
 	RequiredAccessInfo      []RequiredAccessInfo
+	AFRequestedData         AFRequestedData
 	PreemptionControl       *PreemptionControl
 	NoStateMaintained       bool
 	Features                Features
@@ -51,10 +52,16 @@ type AAAnswer struct {
 	NetLocAccessSupport              *NetLocAccessSupport
 	Flows                            []Flows
 	SubscriptionIDs                  []SubscriptionID
+	UserEquipmentInfo                *UserEquipmentInfo
 	Class                            [][]byte
 	Features                         Features
 	SessionBinding                   diameter.SessionBinding
 	SessionServerFailover            diameter.SessionServerFailover
+}
+
+type UserEquipmentInfo struct {
+	Type  UserEquipmentInfoType
+	Value []byte
 }
 
 type AAError struct {
@@ -210,6 +217,10 @@ func NewAARequest(env tgpp.Envelope, r AARequest) (*diameter.Message, error) {
 
 	avps = append(avps, required...)
 
+	if r.AFRequestedData != 0 {
+		avps = append(avps, diameter.Unsigned32(avpAFRequestedData, 0, tgpp.VendorID, uint32(r.AFRequestedData)))
+	}
+
 	if r.PreemptionControl != nil {
 		avps = append(avps, diameter.Unsigned32(avpPreemptionControlInfo, 0, tgpp.VendorID, uint32(*r.PreemptionControl)))
 	}
@@ -309,6 +320,15 @@ func ParseAARequest(req *diameter.Message) (AARequest, error) {
 		return AARequest{}, err
 	}
 
+	requested, err := optionalUint32(req.AVPs, avpAFRequestedData, tgpp.VendorID)
+	if err != nil {
+		return AARequest{}, err
+	}
+
+	if requested != nil {
+		r.AFRequestedData = AFRequestedData(*requested)
+	}
+
 	if restorationWithState(r.RequestType, r.NoStateMaintained) {
 		return AARequest{}, diameter.NewAVPError(diameter.ResultMissingAVP,
 			diameter.Unsigned32(diameter.AVPAuthSessionState, diameter.AVPFlagMandatory, 0, diameter.AuthSessionStateNoStateMaintained))
@@ -368,6 +388,15 @@ func NewAAAnswer(req *diameter.Message, id diameter.Identity, a AAAnswer) (*diam
 	}
 
 	avps = append(avps, subscriptions...)
+
+	if a.UserEquipmentInfo != nil {
+		ue, err := userEquipmentInfoAVP(*a.UserEquipmentInfo)
+		if err != nil {
+			return nil, err
+		}
+
+		avps = append(avps, ue)
+	}
 
 	serving, err := a.ServingNetwork.avps()
 	if err != nil {
@@ -460,6 +489,15 @@ func ParseAAAnswer(ans *diameter.Message) (AAAnswer, error) {
 
 	if a.SubscriptionIDs, err = subscriptionIDs(ans.AVPs); err != nil {
 		return AAAnswer{}, malformedf("Subscription-Id: %w", err)
+	}
+
+	if ue, ok := ans.Find(diameter.AVPUserEquipmentInfo, 0); ok {
+		info, err := parseUserEquipmentInfo(ue)
+		if err != nil {
+			return AAAnswer{}, malformedf("User-Equipment-Info: %w", err)
+		}
+
+		a.UserEquipmentInfo = &info
 	}
 
 	if a.AccessNetwork, err = parseAccessNetwork(ans.AVPs); err != nil {

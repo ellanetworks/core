@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import React from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
 import { updateDataNetwork, APIDataNetwork } from "@/queries/data_networks";
@@ -11,6 +11,8 @@ import FormDialog from "@/components/form/FormDialog";
 import TextControl from "@/components/form/TextControl";
 import {
   DataNetworkFields,
+  EmergencySwitch,
+  emergencySchema,
   IMSSwitch,
   poolAndDnsSchema,
 } from "@/components/dataNetworkForm";
@@ -26,6 +28,7 @@ export const schema = yup.object({
   name: yup.string().required(),
   ...poolAndDnsSchema,
   ims: yup.boolean().default(false),
+  emergency: emergencySchema,
 });
 
 type FormValues = yup.InferType<typeof schema>;
@@ -48,8 +51,11 @@ const EditDataNetworkModal: React.FC<EditDataNetworkModalProps> = ({
       dns: initialData.dns,
       mtu: initialData.mtu,
       ims: initialData.ims,
+      emergency: initialData.emergency ?? false,
     },
   });
+
+  const emergency = useWatch({ control: form.control, name: "emergency" });
 
   const submit = async (values: FormValues) => {
     if (!accessToken) return false;
@@ -59,7 +65,8 @@ const EditDataNetworkModal: React.FC<EditDataNetworkModalProps> = ({
       values.ipv4_pool,
       values.dns,
       values.mtu,
-      values.ims,
+      !values.emergency && values.ims,
+      values.emergency,
       values.ipv6_pool || undefined,
     );
   };
@@ -79,7 +86,8 @@ const EditDataNetworkModal: React.FC<EditDataNetworkModalProps> = ({
     >
       <TextControl<FormValues> name="name" label="Name" disabled />
       <DataNetworkFields autoFocusPool />
-      <IMSSwitch<FormValues> control={form.control} />
+      <IMSSwitch<FormValues> control={form.control} disabled={emergency} />
+      <EmergencySwitch<FormValues> control={form.control} />
     </FormDialog>
   );
 };

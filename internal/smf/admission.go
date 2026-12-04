@@ -41,6 +41,14 @@ func emergencyRequest(t fgs.RequestType) bool {
 	return t == fgs.RequestTypeInitialEmergencyRequest || t == fgs.RequestTypeExistingEmergencyPDUSession
 }
 
+func sessionRequestOf(t fgs.RequestType) sessionRequest {
+	if emergencyRequest(t) {
+		return emergencySession
+	}
+
+	return normalSession
+}
+
 func capacityBackoff(ctx context.Context, err error, requestType fgs.RequestType) *nas.GPRSTimer3 {
 	if !errors.Is(err, ErrDatapathCapacity) && !errors.Is(err, models.ErrNetworkInstanceUnavailable) || emergencyRequest(requestType) || highPriorityAccess(ctx) {
 		return nil

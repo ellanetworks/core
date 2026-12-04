@@ -145,9 +145,7 @@ func transport5GSMMessage(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeC
 	requestType := ulNasTransport.RequestType
 
 	if requestType != nil && *requestType == fgs.RequestTypeInitialEmergencyRequest {
-		logger.From(ctx, logger.AmfLog).Warn("Emergency PDU Session is not supported")
-		sendPayloadNotForwarded(ctx, ueConn, uint8(pduSessionID), smMessage)
-
+		establishEmergencyPDUSession(ctx, amfInstance, ue, ueConn, uint8(pduSessionID), smMessage)
 		return
 	}
 
@@ -319,6 +317,49 @@ func establishPDUSession(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeCo
 	ue.SetEPSBearerIdentity(pduSessionID, epsBearerIdentity)
 
 	logger.From(ctx, logger.AmfLog).Debug("Created sm context for pdu session", logger.PDUSessionID(pduSessionID))
+}
+
+func establishEmergencyPDUSession(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeContext, ueConn *amf.UeConn, pduSessionID uint8, smMessage []byte) {
+	config, ok := amfInstance.EmergencyConfig(ctx)
+	if !ok {
+		logger.From(ctx, logger.AmfLog).Warn("emergency PDU session refused: no data network serves emergency calls", logger.PDUSessionID(pduSessionID))
+		sendPayloadNotForwarded(ctx, ueConn, pduSessionID, smMessage)
+
+		return
+	}
+
+	if _, exists := ue.SmContextFindByPDUSessionID(pduSessionID); exists {
+		ue.DeleteSmContext(pduSessionID)
+	}
+
+	snssai := config.Snssai
+	smCtx := smf.WithHighPriorityAccess(ctx, true)
+
+	smContextRef, errResponse, err := amfInstance.Session.CreateSmContext(smCtx, ue.Supi(), pduSessionID, config.DataNetwork, &snssai, fgs.RequestTypeInitialEmergencyRequest, smMessage, 0, nil)
+	if errResponse != nil {
+		amf.SendDLNASTransport(ctx, ueConn, fgs.PayloadContainerTypeN1SMInfo, errResponse, fgs.PDUSessionID(pduSessionID), 0)
+		logger.From(ctx, logger.AmfLog).Info("emergency PDU session establishment rejected by SMF", logger.PDUSessionID(pduSessionID), zap.Error(err))
+
+		return
+	}
+
+	if err != nil {
+		logger.From(ctx, logger.AmfLog).Error("couldn't create the emergency sm context", zap.Error(err), logger.PDUSessionID(pduSessionID))
+		sendPayloadNotForwarded(ctx, ueConn, pduSessionID, smMessage)
+
+		return
+	}
+
+	if smContextRef == "" {
+		return
+	}
+
+	if err := ue.CreateSmContext(pduSessionID, smContextRef, &snssai, config.DataNetwork); err != nil {
+		logger.From(ctx, logger.AmfLog).Warn("error creating the emergency SM context", zap.Error(err))
+		return
+	}
+
+	logger.From(ctx, logger.AmfLog).Info("emergency PDU session established", logger.PDUSessionID(pduSessionID), zap.String("dnn", config.DataNetwork))
 }
 
 func assignEPSBearerIdentity(ctx context.Context, ue *amf.UeContext, pduSessionID uint8, snssai models.Snssai, dnn string) uint8 {

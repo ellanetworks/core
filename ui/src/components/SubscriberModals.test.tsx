@@ -108,15 +108,11 @@ describe("CreateSubscriberModal", () => {
     await waitFor(() => expect(button(/^Create$/)).toBeEnabled());
   });
 
-  it("hides the OPC field until custom OPC is requested", async () => {
+  it("validates the optional OPC", async () => {
     const user = userEvent.setup();
     seed();
     renderCreate();
     await screen.findByText("00101");
-
-    expect(screen.queryByLabelText(/^OPC/)).not.toBeInTheDocument();
-    await user.click(screen.getByRole("checkbox", { name: /custom OPC/i }));
-    expect(await screen.findByLabelText(/^OPC/)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/^OPC/), "xyz");
     await user.tab();

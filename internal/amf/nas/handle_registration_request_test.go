@@ -1543,3 +1543,37 @@ func TestAuthenticationTimeoutDuringAMobilityRegistrationKeepsTheRegisteredUE(t 
 		t.Fatal("the registered UE context was removed when its authentication timed out")
 	}
 }
+
+func TestHandleRegistrationRequest_RejectEmergencyRegistration(t *testing.T) {
+	amfInstance := amf.New(&fakeDBInstance{
+		Operator: &db.Operator{
+			Mcc:           "001",
+			Mnc:           "01",
+			SupportedTACs: "[\"000001\"]",
+		},
+	}, nil, nil)
+
+	ue, ngapSender, err := buildUeAndRadio()
+	if err != nil {
+		t.Fatalf("could not create UE and radio: %v", err)
+	}
+
+	m, err := buildRegReqBytes(uint8(fgs.RegistrationTypeEmergency), testMobileIdentity(), nil, 0, nil, 0, 0)
+	if err != nil {
+		t.Fatalf("could not build registration request message: %v", err)
+	}
+
+	handleRegistrationRequest(context.TODO(), amfInstance, ue, mustParseRegistrationRequest(t, m), m, true, false)
+
+	if len(ngapSender.SentDownlinkNASTransport) != 1 {
+		t.Fatalf("Downlink NAS Transports = %d, want the Registration Reject", len(ngapSender.SentDownlinkNASTransport))
+	}
+
+	pdu := ngapSender.SentDownlinkNASTransport[0].NASPDU
+	assertPlainGmm(t, pdu, uint8(fgs.MsgRegistrationReject))
+
+	rej, err := fgs.ParseRegistrationReject(pdu)
+	if err != nil || rej.Cause != fgs.GMMCauseNoSuitableCellsInTrackingArea {
+		t.Fatalf("Registration Reject %+v, %v, want cause #15", rej, err)
+	}
+}
