@@ -29,6 +29,7 @@ var replicatedTables = []string{
 	JWTSecretTableName,
 	ClusterMembersTableName,
 	ClusterNodeCertsTableName,
+	ClusterRemovedNodesTableName,
 	ClusterJoinTokensTableName,
 	ClusterJoinHMACTableName,
 	DailyUsageTableName,

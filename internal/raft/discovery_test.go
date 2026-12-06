@@ -70,22 +70,6 @@ func (l *testConnListener) enqueue(conn net.Conn) {
 	}
 }
 
-func discoveryFreePort(t *testing.T) int {
-	t.Helper()
-
-	lc := net.ListenConfig{}
-
-	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("find free port: %v", err)
-	}
-
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-
-	return port
-}
-
 // startTestClusterHTTP registers an ALPN HTTP handler on the given listener
 // and starts an http.Server that serves the provided handler. Returns a
 // cleanup function.
@@ -110,7 +94,7 @@ func newProbePeerHarness(t *testing.T, handler http.Handler) (*Manager, string) 
 
 	pki := testutil.GenTestPKI(t, []string{"1", "2"})
 
-	serverAddr := fmt.Sprintf("127.0.0.1:%d", discoveryFreePort(t))
+	serverAddr := fmt.Sprintf("127.0.0.1:%d", holdPort(t))
 
 	serverLn := listener.New(listener.Config{
 		BindAddress:      serverAddr,
@@ -232,7 +216,7 @@ func TestDiscoveryTick_DuplicateNodeIDFails(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			pki := testutil.GenTestPKI(t, []string{"1", "2"})
 
-			serverPort := discoveryFreePort(t)
+			serverPort := holdPort(t)
 			serverAddr := fmt.Sprintf("127.0.0.1:%d", serverPort)
 
 			serverLn := listener.New(listener.Config{
@@ -305,8 +289,8 @@ func TestDiscoveryTick_DuplicateNodeIDFails(t *testing.T) {
 func TestDiscoveryTick_JoinsThroughTheLeader(t *testing.T) {
 	testPKI := testutil.GenTestPKI(t, []string{"1", "2", "3"})
 
-	leaderAddr := fmt.Sprintf("127.0.0.1:%d", discoveryFreePort(t))
-	seedAddr := fmt.Sprintf("127.0.0.1:%d", discoveryFreePort(t))
+	leaderAddr := fmt.Sprintf("127.0.0.1:%d", holdPort(t))
+	seedAddr := fmt.Sprintf("127.0.0.1:%d", holdPort(t))
 
 	var mu sync.Mutex
 
@@ -410,8 +394,8 @@ func TestDiscoveryTick_JoinsThroughTheLeader(t *testing.T) {
 func TestDiscoveryTick_LeaderSchemaGuardGovernsAfterRedirect(t *testing.T) {
 	testPKI := testutil.GenTestPKI(t, []string{"1", "2", "3"})
 
-	leaderAddr := fmt.Sprintf("127.0.0.1:%d", discoveryFreePort(t))
-	seedAddr := fmt.Sprintf("127.0.0.1:%d", discoveryFreePort(t))
+	leaderAddr := fmt.Sprintf("127.0.0.1:%d", holdPort(t))
+	seedAddr := fmt.Sprintf("127.0.0.1:%d", holdPort(t))
 
 	var mu sync.Mutex
 
@@ -547,7 +531,7 @@ func TestDiscoveryTick_KeepsTheMessageWhenTheRedirectNamesNoLeader(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			testPKI := testutil.GenTestPKI(t, []string{"1", "2"})
 
-			seedAddr := fmt.Sprintf("127.0.0.1:%d", discoveryFreePort(t))
+			seedAddr := fmt.Sprintf("127.0.0.1:%d", holdPort(t))
 
 			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
@@ -623,7 +607,7 @@ func TestDiscoveryTick_KeepsTheMessageWhenTheRedirectNamesNoLeader(t *testing.T)
 func TestDiscoveryTick_SkipsPeerThatNamesThisNodeAsLeader(t *testing.T) {
 	testPKI := testutil.GenTestPKI(t, []string{"1", "2"})
 
-	seedAddr := fmt.Sprintf("127.0.0.1:%d", discoveryFreePort(t))
+	seedAddr := fmt.Sprintf("127.0.0.1:%d", holdPort(t))
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

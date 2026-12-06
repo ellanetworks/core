@@ -20,6 +20,8 @@ import (
 	"go.uber.org/zap"
 )
 
+var errOIDCSecretLocked = errors.New("the OIDC client secret is locked")
+
 type OIDCSettings interface {
 	Get() db.OIDC
 	Update(ctx context.Context, o db.OIDC) error
@@ -97,17 +99,17 @@ func newOIDCSettings(ctx context.Context, dbInstance *db.Database) *oidc.Live {
 			case <-ctx.Done():
 				return
 			case <-wakeup:
-				o, err := dbInstance.GetOIDC(ctx)
-				if err != nil {
+				err := live.Reload(ctx, func(ctx context.Context) (db.OIDC, error) {
+					o, err := dbInstance.GetOIDC(ctx)
+					if err == nil && o.ClientSecretLocked && dbInstance.EncryptionUnlocked() {
+						return db.OIDC{}, errOIDCSecretLocked
+					}
+
+					return o, err
+				})
+				if err != nil && !errors.Is(err, errOIDCSecretLocked) {
 					logger.APILog.Warn("couldn't reload the OIDC settings after a replicated change", zap.Error(err))
-					continue
 				}
-
-				if o.ClientSecretLocked && dbInstance.EncryptionUnlocked() {
-					continue
-				}
-
-				live.Reload(o)
 			}
 		}
 	}()

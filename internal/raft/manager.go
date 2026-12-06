@@ -144,6 +144,10 @@ type Manager struct {
 	clusterTimeouts   raft.ReloadableConfig
 
 	leaderClient *leaderHTTPClient
+	probeClient  *leaderHTTPClient
+
+	removed     chan struct{}
+	removedOnce sync.Once
 
 	discoveryPending atomic.Bool
 
@@ -370,6 +374,7 @@ func NewManager(_ context.Context, cfg ClusterConfig, applier Applier, dataDir s
 		leaderLoopDone: make(chan struct{}),
 		leaderChanged:  make(chan struct{}),
 		shutdownCh:     make(chan struct{}),
+		removed:        make(chan struct{}),
 		clusterTimeouts: raft.ReloadableConfig{
 			TrailingLogs:      raftConfig.TrailingLogs,
 			SnapshotInterval:  raftConfig.SnapshotInterval,
@@ -403,6 +408,8 @@ func NewManager(_ context.Context, cfg ClusterConfig, applier Applier, dataDir s
 
 	if singleServer {
 		warnOnMultiServerStandaloneState(r, raftID, raftDir)
+	} else {
+		go m.watchRemoval()
 	}
 
 	go m.monitorLeadership()
@@ -631,9 +638,12 @@ func (m *Manager) attachClusterListener(ln *listener.Listener) {
 		return
 	}
 
-	m.leaderClient = newLeaderHTTPClient(func(ctx context.Context, addr string, peerID string) (net.Conn, error) {
+	dial := func(ctx context.Context, addr string, peerID string) (net.Conn, error) {
 		return ln.Dial(ctx, addr, peerID, listener.ALPNHTTP, dialTimeout)
-	})
+	}
+
+	m.leaderClient = newLeaderHTTPClient(dial)
+	m.probeClient = newLeaderHTTPClient(dial)
 }
 
 // ProposeTimeout returns the configured maximum wait for a Raft commit, or
@@ -937,6 +947,10 @@ func (m *Manager) Shutdown() error {
 
 	if m.leaderClient != nil {
 		m.leaderClient.close()
+	}
+
+	if m.probeClient != nil {
+		m.probeClient.close()
 	}
 
 	return nil

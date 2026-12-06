@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -127,5 +128,45 @@ func TestRemovedNodeFence_MissingPeerIdentity(t *testing.T) {
 
 	if nextCalled {
 		t.Fatal("next handler must not be called without peer identity")
+	}
+}
+
+func TestFenceRemovedPeers_AnswersGoneWithTheRemovedCode(t *testing.T) {
+	nextCalled := false
+	handler := fenceRemovedPeers(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		nextCalled = true
+
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequestWithContext(context.WithValue(context.Background(), removedPeerCtxKey{}, true), http.MethodGet, "/cluster/status", nil)
+	w := httptest.NewRecorder()
+
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusGone {
+		t.Fatalf("expected 410, got %d", w.Code)
+	}
+
+	var body ellaraft.ProposeForwardErrorBody
+	if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+
+	if body.Code != ellaraft.ForwardCodeRemoved {
+		t.Fatalf("code = %q, want %q", body.Code, ellaraft.ForwardCodeRemoved)
+	}
+
+	if nextCalled {
+		t.Fatal("a removed peer must not reach the cluster handlers")
+	}
+
+	nextCalled = false
+	w = httptest.NewRecorder()
+
+	handler.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/cluster/status", nil))
+
+	if w.Code != http.StatusOK || !nextCalled {
+		t.Fatalf("a member must reach the cluster handlers, got %d", w.Code)
 	}
 }

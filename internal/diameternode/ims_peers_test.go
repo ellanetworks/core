@@ -76,7 +76,7 @@ func inboundPeers(link *diameternode.Manager) []diameternode.PeerStatus {
 func TestOpenListenerLabelsInboundPeersUnknown(t *testing.T) {
 	requireSCTP(t)
 
-	port := freePort(t)
+	port := holdPort(t)
 	link, _ := startListeningManager(t, newSettingsSource(), diameternode.ListenConfig{Address: loopback.String(), Port: port})
 
 	ims := newDialingNode(t, "scscf.ims.mnc001.mcc001.3gppnetwork.org", loopback2)
@@ -99,7 +99,7 @@ func TestIMSPeerAllowlist(t *testing.T) {
 		intruderHost = "intruder.example.org"
 	)
 
-	port := freePort(t)
+	port := holdPort(t)
 	source := newSettingsSource()
 	peers := newIMSPeersSource(true, diameternode.IMSPeer{Name: "scscf", Host: allowedHost, Prefixes: anyLoopback})
 
@@ -140,7 +140,7 @@ func TestIMSPeerAllowlist(t *testing.T) {
 func TestIMSPeerAllowlistMatchesTheSourceAddress(t *testing.T) {
 	requireSCTP(t)
 
-	port := freePort(t)
+	port := holdPort(t)
 	source := newSettingsSource()
 	peers := newIMSPeersSource(true, diameternode.IMSPeer{Name: "site-a", Realm: smscRealm, Prefixes: []netip.Prefix{netip.MustParsePrefix("127.0.0.2/32")}})
 
@@ -216,7 +216,7 @@ func TestIMSPeerPolicyOpenAdmitsAnyPeerAndLabelsAllowedOnes(t *testing.T) {
 
 	const allowedHost = "scscf.ims.mnc001.mcc001.3gppnetwork.org"
 
-	port := freePort(t)
+	port := holdPort(t)
 	source := newSettingsSource()
 	peers := newIMSPeersSource(false, diameternode.IMSPeer{Name: "scscf", Host: allowedHost, Prefixes: anyLoopback})
 

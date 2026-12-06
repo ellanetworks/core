@@ -86,7 +86,7 @@ func parseCerts(t *testing.T, certPEM []byte) []*x509.Certificate {
 func TestVerifyConnection_HappyPath(t *testing.T) {
 	c := mintForTest(t, "1")
 
-	cb := verifyConnection(pinFromCerts(c))
+	cb := verifyConnection(pinFromCerts(c), true)
 
 	cs := tls.ConnectionState{
 		NegotiatedProtocol: ALPNHTTP,
@@ -99,7 +99,7 @@ func TestVerifyConnection_HappyPath(t *testing.T) {
 }
 
 func TestVerifyConnection_BootstrapALPN_NoCert(t *testing.T) {
-	cb := verifyConnection(pinFromCerts())
+	cb := verifyConnection(pinFromCerts(), true)
 
 	cs := tls.ConnectionState{NegotiatedProtocol: ALPNPKIBootstrap}
 
@@ -109,7 +109,7 @@ func TestVerifyConnection_BootstrapALPN_NoCert(t *testing.T) {
 }
 
 func TestVerifyConnection_NonBootstrap_NoCertRejected(t *testing.T) {
-	cb := verifyConnection(pinFromCerts())
+	cb := verifyConnection(pinFromCerts(), true)
 
 	cs := tls.ConnectionState{NegotiatedProtocol: ALPNHTTP}
 
@@ -122,7 +122,7 @@ func TestVerifyConnection_UnpinnedRejected(t *testing.T) {
 	known := mintForTest(t, "1")
 	stranger := mintForTest(t, "1")
 
-	cb := verifyConnection(pinFromCerts(known))
+	cb := verifyConnection(pinFromCerts(known), true)
 
 	cs := tls.ConnectionState{
 		NegotiatedProtocol: ALPNHTTP,
@@ -141,7 +141,7 @@ func TestVerifyConnection_NodeIDMismatch(t *testing.T) {
 		return PinResult{Found: true, NodeID: "1"}
 	}
 
-	cb := verifyConnection(mismatched)
+	cb := verifyConnection(mismatched, true)
 
 	cs := tls.ConnectionState{
 		NegotiatedProtocol: ALPNHTTP,
@@ -164,5 +164,46 @@ func TestRequiresClientCert(t *testing.T) {
 
 	if RequiresClientCert(ALPNPKIBootstrap) {
 		t.Fatal("bootstrap ALPN must NOT require client cert")
+	}
+}
+
+func removedPin(nodeID string) PinFunc {
+	return func(string) PinResult {
+		return PinResult{Removed: true, NodeID: nodeID}
+	}
+}
+
+func TestVerifyConnection_RemovedPeerIsAdmittedOnlyToTheHTTPProtocol(t *testing.T) {
+	c := mintForTest(t, "3")
+	certs := parseCerts(t, c.CertPEM)
+
+	if err := verifyConnection(removedPin("3"), true)(tls.ConnectionState{NegotiatedProtocol: ALPNHTTP, PeerCertificates: certs}); err != nil {
+		t.Fatalf("a removed peer must reach the HTTP protocol to learn it was removed: %v", err)
+	}
+
+	if err := verifyConnection(removedPin("3"), true)(tls.ConnectionState{NegotiatedProtocol: ALPNRaft, PeerCertificates: certs}); err == nil {
+		t.Fatal("a removed peer must not reach the raft protocol")
+	}
+
+	if err := verifyConnection(removedPin("3"), false)(tls.ConnectionState{NegotiatedProtocol: ALPNHTTP, PeerCertificates: certs}); err == nil {
+		t.Fatal("a node must not dial a removed peer")
+	}
+
+	if err := verifyConnection(removedPin("4"), true)(tls.ConnectionState{NegotiatedProtocol: ALPNHTTP, PeerCertificates: certs}); err == nil {
+		t.Fatal("a removed fingerprint presented under another node ID must be rejected")
+	}
+}
+
+func TestRemovedPeerIsOnlyAPeerWithoutAPin(t *testing.T) {
+	c := mintForTest(t, "3")
+	cs := tls.ConnectionState{NegotiatedProtocol: ALPNHTTP, PeerCertificates: parseCerts(t, c.CertPEM)}
+
+	if !removedPeer(removedPin("3"), cs) {
+		t.Fatal("a tombstoned peer without a pin must be reported as removed")
+	}
+
+	pinnedAndRemoved := func(string) PinResult { return PinResult{Found: true, Removed: true, NodeID: "3"} }
+	if removedPeer(pinnedAndRemoved, cs) {
+		t.Fatal("a pinned peer must not be reported as removed")
 	}
 }

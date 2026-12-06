@@ -116,29 +116,24 @@ func awaitSessionCount(ctx context.Context, env scenarios.Env, imsi string, want
 
 	deadline := time.Now().Add(10 * time.Second)
 
-	got := -1
+	got, registered := -1, false
 
 	for {
 		sub, err := cl.GetSubscriber(ctx, &client.GetSubscriberOptions{ID: imsi})
 		if err == nil {
-			got = len(sub.Sessions)
-			if got == want {
-				registered := false
+			got, registered = len(sub.Sessions), false
 
-				for _, reg := range sub.Registrations {
-					registered = registered || reg.Registered
-				}
+			for _, reg := range sub.Registrations {
+				registered = registered || reg.Registered
+			}
 
-				if !registered {
-					return fmt.Errorf("the subscriber reports %d sessions but is no longer registered", got)
-				}
-
+			if got == want && registered {
 				return nil
 			}
 		}
 
 		if time.Now().After(deadline) {
-			return fmt.Errorf("the subscriber reports %d sessions, want %d", got, want)
+			return fmt.Errorf("the subscriber reports %d sessions and registered=%t, want %d sessions and registered", got, registered, want)
 		}
 
 		time.Sleep(sessionCountPoll)

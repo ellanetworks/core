@@ -16,6 +16,7 @@ var (
 		"cluster_join_tokens",
 		"cluster_members",
 		"cluster_node_certs",
+		"cluster_removed_nodes",
 		"daily_usage",
 		"data_networks",
 		"slice_data_networks",

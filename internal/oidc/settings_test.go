@@ -141,6 +141,50 @@ func (s *fakeStore) UpdateOIDC(_ context.Context, o db.OIDC) error {
 	return nil
 }
 
+func TestReloadDoesNotUndoAnUpdate(t *testing.T) {
+	stale := db.OIDC{Scopes: []string{"openid"}, SessionLifetime: time.Hour}
+	l := NewLive(&fakeStore{}, stale)
+
+	loading, release := make(chan struct{}), make(chan struct{})
+	reloaded := make(chan error, 1)
+
+	go func() {
+		reloaded <- l.Reload(t.Context(), func(context.Context) (db.OIDC, error) {
+			close(loading)
+			<-release
+
+			return stale, nil
+		})
+	}()
+
+	<-loading
+
+	next := valid()
+	updated := make(chan error, 1)
+
+	go func() { updated <- l.Update(t.Context(), next) }()
+
+	select {
+	case err := <-updated:
+		t.Fatalf("Update returned %v during a reload", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(release)
+
+	if err := <-reloaded; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := <-updated; err != nil {
+		t.Fatal(err)
+	}
+
+	if got := l.Get(); got.Issuer != next.Issuer {
+		t.Fatalf("issuer %q after a reload and an update, want %q", got.Issuer, next.Issuer)
+	}
+}
+
 func TestLive(t *testing.T) {
 	ctx := context.Background()
 	store := &fakeStore{}

@@ -106,3 +106,54 @@ func TestBootstrapPinsTrustedUntilReplicatedStateHoldsSelf(t *testing.T) {
 		t.Error("once replicated state includes this node, a pin it omits must be revoked")
 	}
 }
+
+func TestRefreshPinsReportsTombstonedPeersAsRemoved(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+
+	database, err := db.NewDatabaseWithoutRaft(ctx, filepath.Join(t.TempDir(), "db.sqlite3"))
+	if err != nil {
+		t.Fatalf("NewDatabaseWithoutRaft: %v", err)
+	}
+
+	defer func() { _ = database.Close() }()
+
+	p, self := newPinState(t, nil)
+
+	if err := database.UpsertClusterNodeCert(ctx, &db.ClusterNodeCert{NodeID: "01a0c4a0-b76e-7050-ab95-218317ecef58", Fingerprint: "live-fp", CertPEM: "PEM", AddedAt: 1}); err != nil {
+		t.Fatalf("UpsertClusterNodeCert: %v", err)
+	}
+
+	if err := database.RecordRemovedClusterNode(ctx, &db.RemovedClusterNode{NodeID: "01a0c4a0-b76e-7050-ab95-218317ecef59", Fingerprint: "gone-fp", RemovedAt: 1}); err != nil {
+		t.Fatalf("RecordRemovedClusterNode: %v", err)
+	}
+
+	if err := p.RefreshPins(ctx, database); err != nil {
+		t.Fatalf("RefreshPins: %v", err)
+	}
+
+	if got := p.PinFunc()("gone-fp"); got.Found || !got.Removed || got.NodeID != "01a0c4a0-b76e-7050-ab95-218317ecef59" {
+		t.Errorf("tombstoned peer = %+v, want removed and not found", got)
+	}
+
+	if got := p.PinFunc()("live-fp"); !got.Found || got.Removed {
+		t.Errorf("pinned peer = %+v, want found and not removed", got)
+	}
+
+	if p.selfRemoved() {
+		t.Fatal("a node whose fingerprint is not tombstoned must not consider itself removed")
+	}
+
+	if err := database.RecordRemovedClusterNode(ctx, &db.RemovedClusterNode{NodeID: p.agent.NodeID, Fingerprint: self, RemovedAt: 1}); err != nil {
+		t.Fatalf("RecordRemovedClusterNode self: %v", err)
+	}
+
+	if err := p.RefreshPins(ctx, database); err != nil {
+		t.Fatalf("RefreshPins: %v", err)
+	}
+
+	if !p.selfRemoved() {
+		t.Fatal("a node whose own fingerprint is tombstoned must consider itself removed")
+	}
+}

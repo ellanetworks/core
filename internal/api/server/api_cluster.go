@@ -326,6 +326,11 @@ func RemoveClusterMember(dbInstance *db.Database) http.Handler {
 			return
 		}
 
+		if err := tombstoneRemovedNode(r.Context(), dbInstance, nodeID); err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to record the removal of the node", err, logger.APILog)
+			return
+		}
+
 		if err := dbInstance.RemoveServer(nodeID); err != nil {
 			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to remove server from Raft cluster", err, logger.APILog)
 			return
@@ -347,12 +352,6 @@ func RemoveClusterMember(dbInstance *db.Database) http.Handler {
 				zap.String("node_id", nodeID), zap.Error(err))
 		}
 
-		// Drop the removed node's pin from cluster_node_certs. The
-		// row deletion replicates through Raft; once committed,
-		// peer listeners refuse the removed node's handshakes. We
-		// also close any currently-active mTLS conns whose peer
-		// matches the dropped fingerprint, so the cutover is
-		// sub-second.
 		dropPinForRemovedNode(r.Context(), dbInstance, clusterListenerForPeerLookup, nodeID)
 
 		actor := getActorFromContext(r)
@@ -375,6 +374,11 @@ func removeStrandedConfigurationMember(w http.ResponseWriter, r *http.Request, d
 			"Cannot remove the current leader; drain this node first so leadership transfers, then retry",
 			nil, logger.APILog)
 
+		return
+	}
+
+	if err := tombstoneRemovedNode(r.Context(), dbInstance, nodeID); err != nil {
+		writeError(r.Context(), w, http.StatusInternalServerError, "Failed to record the removal of the node", err, logger.APILog)
 		return
 	}
 

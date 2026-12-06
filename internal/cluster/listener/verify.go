@@ -20,6 +20,7 @@ import (
 // diagnose.
 type PinResult struct {
 	Found        bool
+	Removed      bool
 	NodeID       string
 	CacheSize    int
 	KnownNodeIDs []string
@@ -33,7 +34,7 @@ type PinFunc func(fingerprint string) PinResult
 // verifyConnection returns a tls.Config.VerifyConnection callback
 // that enforces fingerprint pinning. Bootstrap-ALPN connections
 // pass through (auth is the join-token HMAC in the request body).
-func verifyConnection(pinFn PinFunc) func(tls.ConnectionState) error {
+func verifyConnection(pinFn PinFunc, admitRemoved bool) func(tls.ConnectionState) error {
 	return func(cs tls.ConnectionState) error {
 		if !RequiresClientCert(cs.NegotiatedProtocol) {
 			return nil
@@ -48,7 +49,9 @@ func verifyConnection(pinFn PinFunc) func(tls.ConnectionState) error {
 		fp := pki.Fingerprint(leaf)
 
 		res := pinFn(fp)
-		if !res.Found {
+
+		admitted := res.Found || (admitRemoved && res.Removed && cs.NegotiatedProtocol == ALPNHTTP)
+		if !admitted {
 			return fmt.Errorf("cluster TLS: peer fingerprint %s is not pinned (cache size %d, known nodeIDs %v)",
 				fp, res.CacheSize, res.KnownNodeIDs)
 		}
@@ -67,6 +70,22 @@ func verifyConnection(pinFn PinFunc) func(tls.ConnectionState) error {
 
 		return nil
 	}
+}
+
+func removedPeer(pinFn PinFunc, cs tls.ConnectionState) bool {
+	if len(cs.PeerCertificates) == 0 {
+		return false
+	}
+
+	res := pinFn(pki.Fingerprint(cs.PeerCertificates[0]))
+
+	return !res.Found && res.Removed
+}
+
+func Removed(conn net.Conn) bool {
+	c, ok := conn.(*trackedConn)
+
+	return ok && c.removed
 }
 
 // PeerNodeID returns the peer's nodeID by parsing the SPIFFE URI
