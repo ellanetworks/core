@@ -3,7 +3,6 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Alert,
   Box,
   Button,
   Card,
@@ -275,6 +274,7 @@ const DataNetworkDetail: React.FC = () => {
         return (
           <Box sx={{ display: "flex", alignItems: "center", height: "100%" }}>
             <IconButton
+              color="primary"
               size="small"
               aria-label="Edit static IP"
               onClick={(e: React.MouseEvent) => {
@@ -292,7 +292,7 @@ const DataNetworkDetail: React.FC = () => {
             </IconButton>
             <IconButton
               size="small"
-              color="error"
+              color="primary"
               aria-label="Delete static IP"
               onClick={(e: React.MouseEvent) => {
                 e.stopPropagation();
@@ -699,6 +699,14 @@ const DataNetworkDetail: React.FC = () => {
                             {dataNetwork.ims ? "Yes" : "No"}
                           </TableCell>
                         </TableRow>
+                        <TableRow>
+                          <TableCell sx={labelCellSx}>
+                            Emergency calls
+                          </TableCell>
+                          <TableCell sx={valueCellSx}>
+                            {dataNetwork.emergency ? "Yes" : "No"}
+                          </TableCell>
+                        </TableRow>
                       </TableBody>
                     </Table>
                   </CardContent>
@@ -975,7 +983,9 @@ const DataNetworkDetail: React.FC = () => {
           accessToken={accessToken}
           dataNetwork={name}
           ims={dataNetworkQuery.data.ims}
+          emergency={dataNetworkQuery.data.emergency}
           slices={sliceDataNetworks.slices}
+          snssais={sliceDataNetworks.snssais}
           pairs={sliceDataNetworks.pairs}
           networkInstances={(interfacesQuery.data?.network_instances ?? []).map(
             (ni) => ni.name,
@@ -1015,11 +1025,6 @@ const DataNetworkDetail: React.FC = () => {
             </Tooltip>
           )}
         </Box>
-        {isNATEnabled && (
-          <Alert severity="info" sx={{ mb: 2 }}>
-            Disable NAT on this data network to add and forward framed routes.
-          </Alert>
-        )}
         <QueryState
           query={framedRoutesQuery}
           resource="framed routes"
@@ -1055,6 +1060,7 @@ const DataNetworkDetail: React.FC = () => {
                       {canEdit && (
                         <TableCell align="right">
                           <IconButton
+                            color="primary"
                             size="small"
                             aria-label="Edit framed routes"
                             onClick={() =>
@@ -1069,6 +1075,7 @@ const DataNetworkDetail: React.FC = () => {
                             <EditIcon fontSize="small" />
                           </IconButton>
                           <IconButton
+                            color="primary"
                             size="small"
                             aria-label="Delete framed routes"
                             onClick={() => setDeleteFramed({ imsi: fr.imsi })}

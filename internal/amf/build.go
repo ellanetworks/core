@@ -320,9 +320,14 @@ func BuildRegistrationAccept(
 	amfInstance.reregistrationFulfilled(ue)
 
 	if nfs := amfInstance.NetworkFeatureSupport(); nfs.Enable {
+		emc := nfs.Emc
+		if ue.EmergencySupported() {
+			emc = emcSupportedInNR
+		}
+
 		m.NetworkFeatureSupport = &fgs.NetworkFeatureSupport{
 			IMSVoPS3GPP: ue.IMSVoPS(),
-			EMC:         nfs.Emc,
+			EMC:         emc,
 			EMF:         nfs.Emf,
 			MPSI:        nfs.Mpsi != 0,
 			HasOctet4:   true,

@@ -313,7 +313,7 @@ func TestSubscribersApiEndToEnd(t *testing.T) {
 			SessionAmbrUplink:   "100 Mbps",
 			SessionAmbrDownlink: "100 Mbps",
 			Var5qi:              9,
-			Arp:                 1,
+			Arp:                 2,
 			DataNetworkName:     "whatever",
 		}
 
@@ -1085,7 +1085,7 @@ func TestCreateTooManySubscribers(t *testing.T) {
 		SessionAmbrUplink:   "100 Mbps",
 		SessionAmbrDownlink: "100 Mbps",
 		Var5qi:              9,
-		Arp:                 1,
+		Arp:                 2,
 		DataNetworkName:     "whatever",
 	}
 
@@ -1193,7 +1193,7 @@ func TestListSubscribers_DataNetworkFilter(t *testing.T) {
 
 		sc, _, err = createPolicy(url, client, token, &CreatePolicyParams{
 			Name: chain.policy, ProfileName: chain.profile, SliceName: "filter-slice",
-			SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 1, DataNetworkName: chain.dn,
+			SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 2, DataNetworkName: chain.dn,
 		})
 		mustOK("createPolicy "+chain.policy, sc, err)
 
@@ -1271,7 +1271,7 @@ func TestListSubscribers_SearchFilter(t *testing.T) {
 
 	sc, _, err = createPolicy(url, client, token, &CreatePolicyParams{
 		Name: "search-policy", ProfileName: TestProfileName, SliceName: "search-slice",
-		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 1, DataNetworkName: "search-dn",
+		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 2, DataNetworkName: "search-dn",
 	})
 	mustCreate("createPolicy", sc, err)
 
@@ -1420,7 +1420,7 @@ func TestSubscriberDescription(t *testing.T) {
 
 	sc, _, err = createPolicy(url, client, token, &CreatePolicyParams{
 		Name: "description-policy", ProfileName: TestProfileName, SliceName: "description-slice",
-		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 1, DataNetworkName: "description-dn",
+		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 2, DataNetworkName: "description-dn",
 	})
 	mustCreate("createPolicy", sc, err)
 

@@ -16,7 +16,7 @@ const (
 	recordRemovedNodeSQL = "INSERT INTO " + ClusterRemovedNodesTableName + " (nodeID, fingerprint, removedAt) VALUES (?, ?, ?) ON CONFLICT(nodeID) DO UPDATE SET fingerprint=excluded.fingerprint, removedAt=excluded.removedAt"
 )
 
-const RemovedNodesSchema = 33
+const RemovedNodesSchema = 34
 
 type RemovedClusterNode struct {
 	NodeID      string

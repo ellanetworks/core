@@ -332,15 +332,15 @@ func handleServiceRequest(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeC
 	)
 
 	switch serviceType {
-	case fgs.ServiceTypeEmergencyServices, fgs.ServiceTypeEmergencyServicesFallback:
-		// Ella does not provide emergency services; the request cannot be accepted, so
+	case fgs.ServiceTypeEmergencyServicesFallback:
+		// Ella does not provide emergency services fallback; the request cannot be accepted, so
 		// answer SERVICE REJECT #7 "5GS services not allowed" rather than silently dropping
 		// it (TS 24.501 §5.6.1.5).
-		logger.From(ctx, logger.AmfLog).Warn("emergency service is not supported; rejecting service request")
+		logger.From(ctx, logger.AmfLog).Warn("emergency services fallback is not supported; rejecting service request")
 		rejectService(ctx, ueConn, fgs.GMMCauseServicesNotAllowed)
 
 		return nasreply.Handled()
-	case fgs.ServiceTypeSignalling, fgs.ServiceTypeElevatedSignalling,
+	case fgs.ServiceTypeSignalling, fgs.ServiceTypeElevatedSignalling, fgs.ServiceTypeEmergencyServices,
 		fgs.ServiceTypeData, fgs.ServiceTypeHighPriorityAccess,
 		fgs.ServiceTypeMobileTerminatedServices:
 	default:

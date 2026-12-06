@@ -416,7 +416,7 @@ func buildAttachAccept(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 		return nil, fmt.Errorf("encode T3412: %w", err)
 	}
 
-	nfs := m.NetworkFeatureSupport(ue.UeNetCap(), m.DecideIMSVoPS(ctx, ue))
+	nfs := m.NetworkFeatureSupport(ue.UeNetCap(), m.DecideIMSVoPS(ctx, ue), m.DecideEmergencySupport(ctx, ue))
 
 	accept := &eps.AttachAccept{
 		EPSAttachResult:       eps.AttachResultEPS,

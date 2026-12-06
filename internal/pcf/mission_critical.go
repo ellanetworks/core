@@ -19,11 +19,13 @@ const (
 	mcpttPreemptionNamespace = "mcpttp"
 	mcpttQueueingNamespace   = "mcpttq"
 	mcpttProtectedARPLevel   = 2
+	mcpttHighestARPLevel     = 2
 )
 
 type serviceContext struct {
 	applicationID string
 	mcptt         mcpttPriority
+	emergency     bool
 }
 
 type mcpttPriority struct {
@@ -85,7 +87,7 @@ func (p mcpttPriority) arp() models.Arp {
 	}
 
 	arp := models.Arp{
-		PriorityLevel: mcpttBaseARPPriority - int32(p.level)/2,
+		PriorityLevel: max(mcpttBaseARPPriority-int32(p.level)/2, mcpttHighestARPLevel),
 		PreemptCap:    models.PreemptionCapabilityNotPreempt,
 		PreemptVuln:   models.PreemptionVulnerabilityPreemptable,
 	}

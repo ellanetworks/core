@@ -36,6 +36,11 @@ func (m *MME) DetachSubscriber(ctx context.Context, imsi string) {
 }
 
 func (m *MME) detachUE(ctx context.Context, ue *UeContext, detachType eps.DetachTypeNetwork, cause *eps.EMMCause, release models.SessionReleaseRequest, reason string) {
+	if emergency, others := ue.EmergencyPDNs(); len(emergency) > 0 {
+		m.keepEmergencyBearers(ctx, ue, others, release, reason)
+		return
+	}
+
 	ueConn := ue.Conn()
 	if ueConn == nil || !m.UeConnected(ue) {
 		ue.TransitionTo(ctx, EMMDeregistered)
@@ -56,6 +61,20 @@ func (m *MME) detachUE(ctx context.Context, ue *UeContext, detachType eps.Detach
 	}
 
 	m.sendNetworkDetach(ctx, ue, ueConn, detachType, cause, release)
+}
+
+func (m *MME) keepEmergencyBearers(ctx context.Context, ue *UeContext, others []*PdnConnection, release models.SessionReleaseRequest, reason string) {
+	logger.From(ctx, logger.MmeLog).Info("keeping the emergency bearers of the UE on "+reason, logger.SUPI(ue.Supi().String()), zap.Int("released_pdns", len(others)))
+
+	connected := ue.Conn() != nil && m.UeConnected(ue) && ue.Secured()
+
+	for _, p := range others {
+		if connected {
+			m.DeactivateBearer(ctx, ue, p, eps.ESMCauseRegularDeactivation, 0, false, release)
+		} else {
+			m.ReleasePDN(ctx, ue, p, release)
+		}
+	}
 }
 
 func (m *MME) sendNetworkDetach(ctx context.Context, ue *UeContext, ueConn *UeConn, detachType eps.DetachTypeNetwork, cause *eps.EMMCause, release models.SessionReleaseRequest) {

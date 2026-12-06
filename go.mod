@@ -5,15 +5,15 @@ go 1.27.4
 require (
 	github.com/cilium/ebpf v0.22.0
 	github.com/coreos/go-oidc/v3 v3.21.0
-	github.com/ellanetworks/core/diameter v0.0.0-20261106235918-1d44c8b88d17
+	github.com/ellanetworks/core/diameter v0.0.0-20261201221430-1cfd5f6737e5
 	github.com/ellanetworks/core/lppa v0.0.0-00010101000000-000000000000
-	github.com/ellanetworks/core/nas v0.0.0-20261022122753-8d5c8bdaaf89
+	github.com/ellanetworks/core/nas v0.0.0-20261125133852-58ad1bec9fd9
 	github.com/ellanetworks/core/ngap v0.0.0-00010101000000-000000000000
 	github.com/ellanetworks/core/nrppa v0.0.0-00010101000000-000000000000
 	github.com/ellanetworks/core/per v0.0.0-00010101000000-000000000000
 	github.com/ellanetworks/core/s1ap v0.0.0-00010101000000-000000000000
-	github.com/ellanetworks/core/sctp v0.0.0-20261106235918-1d44c8b88d17
-	github.com/ellanetworks/ims v0.0.2
+	github.com/ellanetworks/core/sctp v0.0.0-20261125133852-58ad1bec9fd9
+	github.com/ellanetworks/ims v0.0.3-0.20261203200256-0ff1b1a23fc0
 	github.com/ellanetworks/ims/sip v0.0.0-20261127181719-3b730020fd3b
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/golang-jwt/jwt/v5 v5.3.1

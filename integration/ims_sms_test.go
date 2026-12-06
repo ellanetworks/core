@@ -40,6 +40,7 @@ func TestIntegrationIMSSMS(t *testing.T) {
 	host := enableSMS(ctx, t, env.Client, smscAddress(), smscToken)
 	addIMSCorePeer(ctx, t, env.Client, "sh", "s6c", "sgd")
 	configureIPSMGW(ctx, t, env.Client, host)
+	setUpEmergencyTexts(ctx, t)
 
 	for _, name := range scenarios.List() {
 		if !strings.HasPrefix(name, imsSMSScenarioPrefix) {
@@ -81,12 +82,11 @@ func configureIPSMGW(ctx context.Context, t *testing.T, cl *client.Client, smscH
 	}
 
 	smsc := map[string]any{
-		"host":            smscHost,
-		"address":         smscAddress(),
-		"port":            smscDiameterPort,
-		"transport":       "sctp",
-		"applications":    []string{"sgd"},
-		"service_centres": []string{strings.TrimPrefix(smscServiceCentre, "+")},
+		"host":         smscHost,
+		"address":      smscAddress(),
+		"port":         smscDiameterPort,
+		"transport":    "sctp",
+		"applications": []string{"sgd"},
 	}
 
 	steps := []struct {
@@ -97,7 +97,6 @@ func configureIPSMGW(ctx context.Context, t *testing.T, cl *client.Client, smscH
 		{http.MethodPut, "/api/v1/ip-sm-gw", map[string]string{"number": ipSMGWNumber}},
 		{http.MethodPut, "/api/v1/diameter/routes/sh", map[string]string{"realm": status.Realm}},
 		{http.MethodPut, "/api/v1/diameter/routes/s6c", map[string]string{"realm": status.Realm}},
-		{http.MethodPost, "/api/v1/diameter/peers", smsc},
 	}
 
 	for _, s := range steps {
@@ -115,5 +114,18 @@ func configureIPSMGW(ctx context.Context, t *testing.T, cl *client.Client, smscH
 
 			time.Sleep(time.Second)
 		}
+	}
+
+	var peer struct {
+		ID string `json:"id"`
+	}
+
+	if err := callIMS(ctx, http.MethodPost, "/api/v1/diameter/peers", smsc, &peer); err != nil {
+		t.Fatalf("add the SMSC as a Diameter peer of Ella IMS: %v", err)
+	}
+
+	route := map[string]any{"service_centre": strings.TrimPrefix(smscServiceCentre, "+"), "peers": []string{peer.ID}}
+	if err := postIMS(ctx, "/api/v1/ip-sm-gw/routes", route); err != nil {
+		t.Fatalf("route the service centre of the SMSC in Ella IMS: %v", err)
 	}
 }

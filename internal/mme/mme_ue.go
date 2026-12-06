@@ -70,6 +70,7 @@ func (ue *UeContext) clearKeyChainProc() {
 // bearer identity.
 type PdnConnection struct {
 	SessionRef    string
+	Emergency     bool
 	Ebi           uint8
 	Apn           string
 	PdnType       eps.PDNType
@@ -149,6 +150,8 @@ type UeContext struct {
 
 	smsOnly atomic.Bool
 	imsVoPS atomic.Bool
+
+	emergencySupported atomic.Bool
 
 	lastSeen atomic.Int64
 
@@ -342,6 +345,13 @@ func (ue *UeContext) MarkSecured(imei etsi.IMEI) bool {
 	return changed
 }
 
+func (ue *UeContext) Equipment() etsi.IMEI {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	return ue.Imei
+}
+
 // UESnapshot is a read-only, point-in-time copy of a UE's identity and NAS
 // security view for the status API. It is safe to read without holding a lock.
 type UESnapshot struct {
@@ -523,6 +533,45 @@ func (m *MME) AddPDN(ue *UeContext) *PdnConnection {
 	}
 
 	return ue.EnsurePDN(ebi)
+}
+
+func (m *MME) MarkEmergencyPDN(ue *UeContext, p *PdnConnection) {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	p.Emergency = true
+}
+
+func (ue *UeContext) EmergencyBearer(ebi uint8) bool {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	for _, p := range ue.Pdns {
+		if !p.Emergency {
+			continue
+		}
+
+		if _, ok := p.Dedicated[ebi]; ok || p.Ebi == ebi {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (ue *UeContext) EmergencyPDNs() (emergency, others []*PdnConnection) {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	for _, p := range ue.Pdns {
+		if p.Emergency {
+			emergency = append(emergency, p)
+		} else {
+			others = append(others, p)
+		}
+	}
+
+	return emergency, others
 }
 
 // LookupPDN returns the UE's PDN connection for an EPS bearer identity under the

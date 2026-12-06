@@ -171,6 +171,7 @@ nav:
     - Managing SIM Cards: explanation/managing_sim_cards.md
     - Ella Core and VRFs: explanation/vrf.md
     - IMS Integration: explanation/ims_integration.md
+    - Emergency Services: explanation/emergency_services.md
     - SMS Integration: explanation/sms_integration.md
     - Roaming: explanation/roaming.md
 plugins:

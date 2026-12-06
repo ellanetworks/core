@@ -610,6 +610,9 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 
 	amfInstance.IMSVoice = imsVoiceSetting{db: dbInstance}
 	mmeInstance.IMSVoice = imsVoiceSetting{db: dbInstance}
+	amfInstance.Emergency = dbInstance
+	mmeInstance.Emergency = dbInstance
+	pcfInstance.SetIdentities(emergencyIdentities{db: dbInstance, amf: amfInstance, mme: mmeInstance})
 
 	pcfInstance.Attach(diameterNode, &rxOwners{db: dbInstance, directory: &diameterDirectory{db: dbInstance, node: diameterNode}, port: diameterPort(cfg)})
 

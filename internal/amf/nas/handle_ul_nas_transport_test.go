@@ -4,6 +4,7 @@
 package nas
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -1210,5 +1211,38 @@ func TestTransport5GSMMessage_InitialRequest_DNNMatchesWithoutCase(t *testing.T)
 
 	if len(fakeSmf.CreateSmContextCalls) != 1 || fakeSmf.CreateSmContextCalls[0].Dnn != "ims" {
 		t.Fatalf("CreateSmContext calls = %+v, want one for dnn ims", fakeSmf.CreateSmContextCalls)
+	}
+}
+
+type fixedEmergency struct{}
+
+func (fixedEmergency) EmergencyConfig(context.Context) (models.EmergencyConfig, bool, error) {
+	return models.EmergencyConfig{DataNetwork: "sos", Snssai: models.Snssai{Sst: 1, Sd: "102030"}}, true, nil
+}
+
+func TestTransport5GSMMessage_EmergencyRequest_UsesTheEmergencyDataNetwork(t *testing.T) {
+	ue, _, err := buildUeAndRadio()
+	if err != nil {
+		t.Fatalf("could not build UE and radio: %v", err)
+	}
+
+	sm := &fakeSmf{CreateSmContextRef: "imsi-001010000000001/5#1"}
+	amfInstance := amf.New(nil, nil, sm)
+	amfInstance.Emergency = fixedEmergency{}
+
+	dnn := fgs.DNN("internet")
+	msg := buildTestULNASTransport(fgs.PayloadContainerTypeN1SMInfo, []byte{0x2E, 0x05, 0x00, 0xC1, 0x00}, pduSessionIDPtr(5))
+	msg.DNN = &dnn
+	setRequestType(msg, fgs.RequestTypeInitialEmergencyRequest)
+
+	transport5GSMMessage(t.Context(), amfInstance, ue, fgsULNAS(t, msg))
+
+	if len(sm.CreateSmContextCalls) != 1 {
+		t.Fatalf("CreateSmContext calls = %d, want 1", len(sm.CreateSmContextCalls))
+	}
+
+	call := sm.CreateSmContextCalls[0]
+	if call.Dnn != "sos" || call.Snssai == nil || *call.Snssai != (models.Snssai{Sst: 1, Sd: "102030"}) || call.RequestType != fgs.RequestTypeInitialEmergencyRequest {
+		t.Fatalf("CreateSmContext %+v, want the emergency data network and slice, whatever the UE asked for", call)
 	}
 }

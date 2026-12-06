@@ -32,6 +32,7 @@ This path returns the list of data networks.
                 "dns": "8.8.8.8",
                 "mtu": 1400,
                 "ims": false,
+                "emergency": false,
                 "status": {
                     "sessions": 0
                 }
@@ -60,6 +61,7 @@ This path creates a new Data Network.
 - `dns` (string): The IP address of the DNS server of the data network. Example: `8.8.8.8`.
 - `mtu` (integer): The MTU of the data network. Must be an integer between 1 and 65535.
 - `ims` (boolean, optional): Whether this is an IMS data network. Defaults to `true` for a data network named `ims`, `false` otherwise. See [IMS Integration](../../explanation/ims_integration.md).
+- `emergency` (boolean, optional): Whether the data network carries emergency calls. Defaults to `false`. At most one data network has it. Requires `ims` false, no policies on the data network, and at most one slice serving it, without NAT or local switching.
 
 ### Sample Response
 
@@ -86,6 +88,7 @@ This path updates an existing data network.
 - `dns` (string): The IP address of the DNS server of the data network. Example: `8.8.8.8`.
 - `mtu` (integer): The MTU of the data network. Must be an integer between 1 and 65535.
 - `ims` (boolean, optional): Whether this is an IMS data network. Enabling it requires every policy on the data network to use 5QI 5 or 69. Changing it releases the data network's sessions so that UEs reconnect. Omitted leaves it unchanged.
+- `emergency` (boolean, optional): Whether the data network carries emergency calls. Turning it on requires no policies on the data network and at most one slice serving it. Omitted leaves it unchanged.
 
 ### Sample Response
 
@@ -120,6 +123,7 @@ None
         "dns": "8.8.8.8",
         "mtu": 1400,
         "ims": false,
+        "emergency": false,
         "status": {
             "sessions": 0
         },

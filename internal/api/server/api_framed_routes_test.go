@@ -128,7 +128,7 @@ func TestAPIFramedRoutesEndToEnd(t *testing.T) {
 	sc, _, err = createPolicy(url, client, token, &CreatePolicyParams{
 		Name: "framed-policy", ProfileName: framedProfile, SliceName: framedSlice,
 		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "200 Mbps",
-		Var5qi: 9, Arp: 1, DataNetworkName: framedDN,
+		Var5qi: 9, Arp: 2, DataNetworkName: framedDN,
 	})
 	mustCreate("createPolicy", sc, err)
 
@@ -153,7 +153,7 @@ func TestAPIFramedRoutesEndToEnd(t *testing.T) {
 	mustCreate("createProfile(orphan)", sc, err)
 	sc, _, err = createPolicy(url, client, token, &CreatePolicyParams{
 		Name: "framed-orphan-policy", ProfileName: "framed-orphan-profile", SliceName: framedSlice,
-		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 1, DataNetworkName: "framed-other-dn",
+		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 2, DataNetworkName: "framed-other-dn",
 	})
 	mustCreate("createPolicy(orphan)", sc, err)
 	sc, _, err = createSubscriber(url, client, token, &CreateSubscriberParams{Imsi: orphanIMSI, Key: Key, Opc: Opc, SequenceNumber: SequenceNumber, ProfileName: "framed-orphan-profile"})

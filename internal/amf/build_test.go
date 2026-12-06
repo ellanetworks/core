@@ -380,3 +380,64 @@ func TestBuildRegistrationAcceptIMSVoPS(t *testing.T) {
 		})
 	}
 }
+
+type fakeEmergency struct{ ok bool }
+
+func (f fakeEmergency) EmergencyConfig(context.Context) (models.EmergencyConfig, bool, error) {
+	return models.EmergencyConfig{DataNetwork: "sos"}, f.ok, nil
+}
+
+func TestBuildRegistrationAcceptEMC(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		emergency amf.Emergency
+		want      uint8
+	}{
+		{"no emergency data network", nil, 0},
+		{"emergency data network without a slice", fakeEmergency{}, 0},
+		{"emergency data network", fakeEmergency{ok: true}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			amfInstance := amf.New(nil, nil, nil)
+			amfInstance.Emergency = tc.emergency
+
+			ue := buildServedTestUE(t, amfInstance, "001019756139903")
+			amfInstance.DecideEmergencySupport(context.Background(), ue)
+
+			raw, err := amf.BuildRegistrationAccept(amfInstance, ue, etsi.InvalidGUTI5G, nil, nil, nil, nil, models.PlmnID{Mcc: "001", Mnc: "01"})
+			if err != nil {
+				t.Fatalf("BuildRegistrationAccept failed: %v", err)
+			}
+
+			ra, err := fgs.ParseRegistrationAccept(raw)
+			if err != nil {
+				t.Fatalf("parse RegistrationAccept: %v", err)
+			}
+
+			if ra.NetworkFeatureSupport == nil || ra.NetworkFeatureSupport.EMC != tc.want {
+				t.Fatalf("network feature support %+v, want EMC %d", ra.NetworkFeatureSupport, tc.want)
+			}
+		})
+	}
+}
+
+type failingEmergency struct{}
+
+func (failingEmergency) EmergencyConfig(context.Context) (models.EmergencyConfig, bool, error) {
+	return models.EmergencyConfig{}, false, errors.New("database unavailable")
+}
+
+func TestEmergencySupportKeptOnADatabaseError(t *testing.T) {
+	amfInstance := amf.New(nil, nil, nil)
+	amfInstance.Emergency = fakeEmergency{ok: true}
+
+	ue := buildServedTestUE(t, amfInstance, "001019756139903")
+	amfInstance.DecideEmergencySupport(context.Background(), ue)
+
+	amfInstance.Emergency = failingEmergency{}
+	amfInstance.DecideEmergencySupport(context.Background(), ue)
+
+	if !ue.EmergencySupported() {
+		t.Fatal("emergency support withdrawn on a database error")
+	}
+}

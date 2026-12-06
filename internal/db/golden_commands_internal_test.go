@@ -464,8 +464,20 @@ func runGoldenWorkload(t *testing.T, database *Database) []goldenEntry {
 	g.must("RecordRemovedClusterNode", d.RecordRemovedClusterNode(ctx, &RemovedClusterNode{NodeID: "5", Fingerprint: "sha256:55", RemovedAt: 1767225600}))
 
 	runGoldenEncryptionWorkload(g)
+	runGoldenEmergencyWorkload(g)
 
 	return g.migrations
+}
+
+func runGoldenEmergencyWorkload(g *goldenRun) {
+	d := g.db
+	ctx := g.ctx
+
+	sos := &DataNetwork{Name: "golden-sos", IPv4Pool: "10.79.0.0/24", DNS: "8.8.8.8", MTU: 1400, Emergency: true}
+	g.must("CreateDataNetworkWithEmergency", d.CreateDataNetwork(ctx, sos))
+
+	sos.MTU = 1420
+	g.must("UpdateDataNetworkWithEmergency", d.UpdateDataNetwork(ctx, sos))
 }
 
 func runGoldenEncryptionWorkload(g *goldenRun) {

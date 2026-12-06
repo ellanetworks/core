@@ -57,7 +57,7 @@ const NumberControl = <
       fullWidth
       margin="normal"
       error={showError}
-      helperText={showError ? fieldState.error?.message : helperText}
+      helperText={showError ? fieldState.error?.message : (helperText ?? " ")}
       slotProps={{
         ...slotProps,
         htmlInput: { min, max, ...(slotProps?.htmlInput as object) },

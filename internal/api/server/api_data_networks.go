@@ -23,20 +23,22 @@ import (
 )
 
 type CreateDataNetworkParams struct {
-	Name     string `json:"name"`
-	IPv4Pool string `json:"ipv4_pool"`
-	IPv6Pool string `json:"ipv6_pool,omitempty"`
-	DNS      string `json:"dns"`
-	MTU      int32  `json:"mtu"`
-	IMS      *bool  `json:"ims,omitempty"`
+	Name      string `json:"name"`
+	IPv4Pool  string `json:"ipv4_pool"`
+	IPv6Pool  string `json:"ipv6_pool,omitempty"`
+	DNS       string `json:"dns"`
+	MTU       int32  `json:"mtu"`
+	IMS       *bool  `json:"ims,omitempty"`
+	Emergency *bool  `json:"emergency,omitempty"`
 }
 
 type UpdateDataNetworkParams struct {
-	IPv4Pool string `json:"ipv4_pool"`
-	IPv6Pool string `json:"ipv6_pool,omitempty"`
-	DNS      string `json:"dns"`
-	MTU      int32  `json:"mtu"`
-	IMS      *bool  `json:"ims,omitempty"`
+	IPv4Pool  string `json:"ipv4_pool"`
+	IPv6Pool  string `json:"ipv6_pool,omitempty"`
+	DNS       string `json:"dns"`
+	MTU       int32  `json:"mtu"`
+	IMS       *bool  `json:"ims,omitempty"`
+	Emergency *bool  `json:"emergency,omitempty"`
 }
 
 type DataNetworkStatus struct {
@@ -56,6 +58,7 @@ type DataNetwork struct {
 	DNS            string                   `json:"dns"`
 	MTU            int32                    `json:"mtu"`
 	IMS            bool                     `json:"ims"`
+	Emergency      bool                     `json:"emergency"`
 	Status         DataNetworkStatus        `json:"status"`
 	IPAllocation   *DataNetworkIPAllocation `json:"ip_allocation,omitempty"`
 	IPv6Allocation *DataNetworkIPAllocation `json:"ipv6_allocation,omitempty"`
@@ -125,12 +128,13 @@ func ListDataNetworks(dbInstance *db.Database, sessions smf.SessionQuerier) http
 			}
 
 			items = append(items, DataNetwork{
-				Name:     dbDataNetwork.Name,
-				IPv4Pool: dbDataNetwork.IPv4Pool,
-				IPv6Pool: dbDataNetwork.IPv6Pool,
-				DNS:      dbDataNetwork.DNS,
-				MTU:      dbDataNetwork.MTU,
-				IMS:      dbDataNetwork.IMS,
+				Name:      dbDataNetwork.Name,
+				IPv4Pool:  dbDataNetwork.IPv4Pool,
+				IPv6Pool:  dbDataNetwork.IPv6Pool,
+				DNS:       dbDataNetwork.DNS,
+				MTU:       dbDataNetwork.MTU,
+				IMS:       dbDataNetwork.IMS,
+				Emergency: dbDataNetwork.Emergency,
 				Status: DataNetworkStatus{
 					Sessions: sessionCount,
 				},
@@ -168,12 +172,13 @@ func GetDataNetwork(dbInstance *db.Database, sessions smf.SessionQuerier) http.H
 		}
 
 		dataNetwork := DataNetwork{
-			Name:     dbDataNetwork.Name,
-			IPv4Pool: dbDataNetwork.IPv4Pool,
-			IPv6Pool: dbDataNetwork.IPv6Pool,
-			DNS:      dbDataNetwork.DNS,
-			MTU:      dbDataNetwork.MTU,
-			IMS:      dbDataNetwork.IMS,
+			Name:      dbDataNetwork.Name,
+			IPv4Pool:  dbDataNetwork.IPv4Pool,
+			IPv6Pool:  dbDataNetwork.IPv6Pool,
+			DNS:       dbDataNetwork.DNS,
+			MTU:       dbDataNetwork.MTU,
+			IMS:       dbDataNetwork.IMS,
+			Emergency: dbDataNetwork.Emergency,
 			Status: DataNetworkStatus{
 				Sessions: sessionCount,
 			},
@@ -435,15 +440,30 @@ func CreateDataNetwork(dbInstance *db.Database) http.Handler {
 		}
 
 		dbDataNetwork := &db.DataNetwork{
-			Name:     createDataNetworkParams.Name,
-			IPv4Pool: createDataNetworkParams.IPv4Pool,
-			IPv6Pool: createDataNetworkParams.IPv6Pool,
-			DNS:      createDataNetworkParams.DNS,
-			MTU:      createDataNetworkParams.MTU,
-			IMS:      boolOr(createDataNetworkParams.IMS, createDataNetworkParams.Name == models.IMSDataNetworkName),
+			Name:      createDataNetworkParams.Name,
+			IPv4Pool:  createDataNetworkParams.IPv4Pool,
+			IPv6Pool:  createDataNetworkParams.IPv6Pool,
+			DNS:       createDataNetworkParams.DNS,
+			MTU:       createDataNetworkParams.MTU,
+			IMS:       boolOr(createDataNetworkParams.IMS, createDataNetworkParams.Name == models.IMSDataNetworkName),
+			Emergency: boolOr(createDataNetworkParams.Emergency, false),
+		}
+
+		if dbDataNetwork.Emergency && createDataNetworkParams.IMS == nil {
+			dbDataNetwork.IMS = false
+		}
+
+		if status, err := checkEmergency(r.Context(), dbInstance, dbDataNetwork, nil); err != nil {
+			writeError(r.Context(), w, status, err.Error(), nil, logger.APILog)
+			return
 		}
 
 		if err := dbInstance.CreateDataNetwork(r.Context(), dbDataNetwork); err != nil {
+			if status, msg, ok := emergencyWriteError(err); ok {
+				writeError(r.Context(), w, status, msg, nil, logger.APILog)
+				return
+			}
+
 			if errors.Is(err, db.ErrAlreadyExists) {
 				writeError(r.Context(), w, http.StatusConflict, "Data Network already exists", nil, logger.APILog)
 				return
@@ -513,12 +533,18 @@ func UpdateDataNetwork(dbInstance *db.Database, imsProfiles IMSProfileNotifier) 
 		}
 
 		dn := &db.DataNetwork{
-			Name:     name,
-			IPv4Pool: updateDataNetworkParams.IPv4Pool,
-			IPv6Pool: updateDataNetworkParams.IPv6Pool,
-			DNS:      updateDataNetworkParams.DNS,
-			MTU:      updateDataNetworkParams.MTU,
-			IMS:      boolOr(updateDataNetworkParams.IMS, existing.IMS),
+			Name:      name,
+			IPv4Pool:  updateDataNetworkParams.IPv4Pool,
+			IPv6Pool:  updateDataNetworkParams.IPv6Pool,
+			DNS:       updateDataNetworkParams.DNS,
+			MTU:       updateDataNetworkParams.MTU,
+			IMS:       boolOr(updateDataNetworkParams.IMS, existing.IMS),
+			Emergency: boolOr(updateDataNetworkParams.Emergency, existing.Emergency),
+		}
+
+		if status, err := checkEmergency(r.Context(), dbInstance, dn, existing); err != nil {
+			writeError(r.Context(), w, status, err.Error(), nil, logger.APILog)
+			return
 		}
 
 		if dn.IMS && !existing.IMS {
@@ -529,6 +555,11 @@ func UpdateDataNetwork(dbInstance *db.Database, imsProfiles IMSProfileNotifier) 
 		}
 
 		if err := dbInstance.UpdateDataNetwork(r.Context(), dn); err != nil {
+			if status, msg, ok := emergencyWriteError(err); ok {
+				writeError(r.Context(), w, status, msg, nil, logger.APILog)
+				return
+			}
+
 			if errors.Is(err, db.ErrNotFound) {
 				writeError(r.Context(), w, http.StatusNotFound, "Data Network not found", nil, logger.APILog)
 				return
@@ -547,6 +578,95 @@ func UpdateDataNetwork(dbInstance *db.Database, imsProfiles IMSProfileNotifier) 
 
 		logger.LogAuditEvent(r.Context(), UpdateDataNetworkAction, email, getClientIP(r), "User updated data network: "+name)
 	})
+}
+
+func checkEmergency(ctx context.Context, dbInstance *db.Database, dn *db.DataNetwork, existing *db.DataNetwork) (int, error) {
+	if !dn.Emergency || (existing != nil && existing.Emergency) {
+		if dn.Emergency && dn.IMS {
+			return http.StatusBadRequest, errors.New("an emergency data network gets the IMS handling of an ims data network; ims must be false")
+		}
+
+		return 0, nil
+	}
+
+	if dn.IMS {
+		return http.StatusBadRequest, errors.New("an emergency data network gets the IMS handling of an ims data network; ims must be false")
+	}
+
+	all, err := dbInstance.ListAllDataNetworks(ctx)
+	if err != nil {
+		return http.StatusInternalServerError, fmt.Errorf("list data networks: %w", err)
+	}
+
+	for _, other := range all {
+		if other.Name != dn.Name && other.Emergency {
+			return http.StatusConflict, fmt.Errorf("data network %s already serves emergency calls", other.Name)
+		}
+	}
+
+	if existing == nil {
+		return 0, nil
+	}
+
+	policies, err := dbInstance.CountPoliciesInDataNetwork(ctx, existing.ID)
+	if err != nil {
+		return http.StatusInternalServerError, fmt.Errorf("count the policies of data network %s: %w", dn.Name, err)
+	}
+
+	if policies > 0 {
+		return http.StatusConflict, fmt.Errorf("policies use data network %s; an emergency data network has no policies", dn.Name)
+	}
+
+	served, err := slicesServing(ctx, dbInstance, existing.ID)
+	if errors.Is(err, errForwardingOnEmergency) {
+		return http.StatusConflict, err
+	}
+
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+
+	if served > 1 {
+		return http.StatusConflict, fmt.Errorf("%d slices serve data network %s; an emergency data network is served by one slice", served, dn.Name)
+	}
+
+	return 0, nil
+}
+
+func slicesServing(ctx context.Context, dbInstance *db.Database, dataNetworkID string) (int, error) {
+	pairs, err := dbInstance.ListSliceDataNetworks(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("list slice data networks: %w", err)
+	}
+
+	n := 0
+
+	for _, p := range pairs {
+		if p.DataNetworkID != dataNetworkID {
+			continue
+		}
+
+		if p.NAT || p.LocalSwitch {
+			return 0, errForwardingOnEmergency
+		}
+
+		n++
+	}
+
+	return n, nil
+}
+
+var errForwardingOnEmergency = errors.New("an emergency data network uses neither NAT nor local switching; turn them off on its slice first")
+
+func emergencyWriteError(err error) (int, string, bool) {
+	switch {
+	case errors.Is(err, db.ErrEmergencyDataNetworkExists):
+		return http.StatusConflict, "Another data network already serves emergency calls", true
+	case errors.Is(err, db.ErrMigrationPending):
+		return http.StatusServiceUnavailable, "cluster is upgrading; emergency calls are unavailable until schema migration completes", true
+	}
+
+	return 0, "", false
 }
 
 func checkIMSPolicies(ctx context.Context, dbInstance *db.Database, dn *db.DataNetwork) error {

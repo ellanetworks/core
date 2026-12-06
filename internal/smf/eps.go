@@ -45,6 +45,14 @@ func (s *SMF) epsSessionSlice(ctx context.Context, supi etsi.SUPI, apn string, s
 	return &c.Snssai, nil
 }
 
+func epsSessionRequest(t eps.RequestType) sessionRequest {
+	if t == eps.RequestTypeEmergency {
+		return emergencySession
+	}
+
+	return normalSession
+}
+
 func (s *SMF) movingSessionSlice(supi etsi.SUPI, pduSessionID uint8) *models.Snssai {
 	sc := s.currentPDUSession(supi, pduSessionID)
 	if sc == nil {
@@ -93,7 +101,7 @@ func (s *SMF) CreateEPSSession(ctx context.Context, req models.EPSBearerRequest)
 
 	var inputs sessionInputs
 	if err == nil {
-		inputs, err = s.prepareSession(ctx, supi, snssai, req.APN)
+		inputs, err = s.prepareSession(ctx, supi, snssai, req.APN, epsSessionRequest(req.RequestType))
 	}
 
 	if err != nil {
@@ -124,6 +132,10 @@ func (s *SMF) CreateEPSSession(ctx context.Context, req models.EPSBearerRequest)
 
 	// §5.5.1.2.7 f)
 	s.supersedeIdentityHolders(ctx, supi, SessionIdentity{PDUSessionID: req.PDUSessionID, EBI: req.EPSBearerIdentity}, Access4G)
+
+	if req.RequestType == eps.RequestTypeEmergency {
+		s.replaceEmergencySessions(ctx, supi, Access4G)
+	}
 
 	requestedType, err := pduSessionTypeFor(req.RequestedPDNType)
 	if err != nil {

@@ -251,7 +251,7 @@ describe("CreatePolicyModal", () => {
       session_ambr_uplink: "100 Mbps",
       session_ambr_downlink: "100 Mbps",
       var5qi: 7,
-      arp: 1,
+      arp: 2,
       preemption_capability: "not_preempt",
       preemption_vulnerability: "not_preemptable",
       default: false,

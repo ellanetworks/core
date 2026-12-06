@@ -127,7 +127,7 @@ func (r *SettingsReconciler) Start() {
 	filtersDone := make(chan struct{})
 
 	settingsTracker := r.track(db.TopicDataNetworks, db.TopicFlowAccountingSettings, db.TopicN3Settings)
-	filtersTracker := r.track(db.TopicPolicies, db.TopicNetworkRules)
+	filtersTracker := r.track(db.TopicPolicies, db.TopicNetworkRules, db.TopicDataNetworks, db.TopicIMSSettings)
 
 	go r.loop(ctx, settingsDone, "upf settings reconcile failed", r.reconcileSettings, settingsTracker)
 
@@ -389,6 +389,10 @@ func (r *SettingsReconciler) reconcileFilters(ctx context.Context) (err error) {
 			uplink:   networkRulesToFilterRules(rules, directionUplinkString),
 			downlink: networkRulesToFilterRules(rules, directionDownlinkString),
 		}
+	}
+
+	if err := r.emergencyFilters(ctx, desired); err != nil {
+		return fmt.Errorf("emergency isolation filters: %w", err)
 	}
 
 	r.stateMu.Lock()

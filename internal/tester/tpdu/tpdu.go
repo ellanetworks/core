@@ -77,9 +77,11 @@ func unpackSeptets(b []byte, count, fill int) []byte {
 }
 
 func encodeAddress(digits string) ([]byte, error) {
-	digits = strings.TrimPrefix(digits, "+")
+	return encodeAddressType(strings.TrimPrefix(digits, "+"), 0x91)
+}
 
-	out := []byte{byte(len(digits)), 0x91}
+func encodeAddressType(digits string, addressType byte) ([]byte, error) {
+	out := []byte{byte(len(digits)), addressType}
 
 	for i := 0; i < len(digits); i += 2 {
 		lo, err := digit(digits[i])
@@ -145,6 +147,20 @@ func EncodeSubmit(reference uint8, to, text string) ([]byte, error) {
 		return nil, err
 	}
 
+	return encodeSubmit(reference, address, text)
+}
+
+// TS 23.040 clause 9.1.2.5
+func EncodeSubmitDialled(reference uint8, dialled, text string) ([]byte, error) {
+	address, err := encodeAddressType(dialled, 0x81)
+	if err != nil {
+		return nil, err
+	}
+
+	return encodeSubmit(reference, address, text)
+}
+
+func encodeSubmit(reference uint8, address []byte, text string) ([]byte, error) {
 	out := append([]byte{0x01, reference}, address...)
 
 	if septets, ok := gsm7Septets(text); ok {

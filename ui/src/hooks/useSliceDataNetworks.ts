@@ -26,6 +26,13 @@ export function useSliceDataNetworks(
   });
 
   const slices = slicesQuery.data?.items.map((s) => s.name) ?? [];
+  const snssais: Record<string, { sst: number; sd: string }> =
+    Object.fromEntries(
+      (slicesQuery.data?.items ?? []).map((s) => [
+        s.name,
+        { sst: s.sst, sd: s.sd },
+      ]),
+    );
 
   const served = useQueries({
     queries: slices.map((slice) => ({
@@ -41,6 +48,7 @@ export function useSliceDataNetworks(
 
   return {
     slices,
+    snssais,
     pairs,
     isLoading: slicesQuery.isLoading || served.some((q) => q.isLoading),
     isError: slicesQuery.isError || served.some((q) => q.isError),

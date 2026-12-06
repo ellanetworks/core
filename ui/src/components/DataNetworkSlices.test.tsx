@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import { describe, it, expect, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { setupApiServer } from "@/test/apiServer";
@@ -20,13 +20,18 @@ const pairs = [
   },
 ];
 
-const render = (ims = false) =>
+const render = (ims = false, emergency = false) =>
   renderWithProviders(
     <DataNetworkSlices
       accessToken="token"
       dataNetwork="internet"
       ims={ims}
+      emergency={emergency}
       slices={["default", "iot"]}
+      snssais={{
+        default: { sst: 1, sd: "102030" },
+        iot: { sst: 1, sd: "" },
+      }}
       pairs={pairs}
       networkInstances={["default", "ims"]}
       canEdit
@@ -36,25 +41,48 @@ const render = (ims = false) =>
   );
 
 describe("DataNetworkSlices", () => {
-  it("updates NAT and local switching of one slice", async () => {
+  const PUT = "/api/v1/slices/default/data-networks/internet";
+
+  const openEdit = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: "Edit default" }));
+    return screen.findByRole("dialog", { name: "Edit Slice" });
+  };
+
+  it("shows forwarding as read-only text", () => {
+    render();
+
+    const row = screen.getByRole("row", { name: /default/ });
+    expect(row).toHaveTextContent("Enabled");
+    expect(row).toHaveTextContent("Disabled");
+    expect(within(row).queryByRole("switch")).toBeNull();
+  });
+
+  it("edits the forwarding of one slice", async () => {
     const user = userEvent.setup();
     api.put("/api/v1/slices/:name/data-networks/:dn", () => ({}));
     render();
 
-    await user.click(screen.getByRole("switch", { name: "NAT on default" }));
-    await waitFor(() =>
-      expect(
-        api.lastRequest("/api/v1/slices/default/data-networks/internet")?.body,
-      ).toEqual({ nat: false }),
-    );
+    const dialog = await openEdit(user);
+    expect(
+      within(dialog).getByRole("combobox", { name: "Slice" }),
+    ).toHaveAttribute("aria-disabled", "true");
 
+    await user.click(within(dialog).getByRole("switch", { name: "NAT" }));
     await user.click(
-      screen.getByRole("switch", { name: "Local switch on default" }),
+      within(dialog).getByRole("switch", { name: "Local switch" }),
     );
+    await user.click(
+      within(dialog).getByRole("combobox", { name: "Network instance" }),
+    );
+    await user.click(await screen.findByRole("option", { name: "ims" }));
+    await user.click(within(dialog).getByRole("button", { name: "Update" }));
+
     await waitFor(() =>
-      expect(
-        api.lastRequest("/api/v1/slices/default/data-networks/internet")?.body,
-      ).toEqual({ local_switch: true }),
+      expect(api.lastRequest(PUT)?.body).toEqual({
+        nat: false,
+        local_switch: true,
+        network_instance: "ims",
+      }),
     );
   });
 
@@ -63,42 +91,95 @@ describe("DataNetworkSlices", () => {
     api.post("/api/v1/slices/:name/data-networks", () => ({}));
     render();
 
-    await user.click(screen.getByRole("combobox", { name: /Slice/ }));
-    await user.click(await screen.findByRole("option", { name: "iot" }));
     await user.click(screen.getByRole("button", { name: /Serve on slice/ }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Serve on Slice",
+    });
+    expect(
+      within(dialog).getByRole("combobox", { name: "Slice" }),
+    ).toHaveTextContent("iot");
+    await user.click(within(dialog).getByRole("button", { name: "Serve" }));
 
     await waitFor(() =>
       expect(api.lastRequest("/api/v1/slices/iot/data-networks")?.body).toEqual(
-        { data_network: "internet", nat: true, local_switch: false },
+        {
+          data_network: "internet",
+          nat: true,
+          local_switch: false,
+          network_instance: "default",
+        },
       ),
     );
   });
 
-  it("moves a slice to another network instance", async () => {
+  it("locks forwarding when editing an IMS data network", async () => {
     const user = userEvent.setup();
-    api.put("/api/v1/slices/:name/data-networks/:dn", () => ({}));
+    render(true);
+
+    const dialog = await openEdit(user);
+
+    expect(within(dialog).getByRole("switch", { name: "NAT" })).toBeDisabled();
+    expect(
+      within(dialog).getByRole("switch", { name: "Local switch" }),
+    ).toBeDisabled();
+  });
+
+  it("serves an emergency data network on one slice only, without forwarding", async () => {
+    const user = userEvent.setup();
+    render(false, true);
+
+    expect(
+      screen.getByRole("button", { name: /Serve on slice/ }),
+    ).toBeDisabled();
+
+    const dialog = await openEdit(user);
+    expect(within(dialog).getByRole("switch", { name: "NAT" })).toBeDisabled();
+  });
+
+  it("presets and locks forwarding when serving an IMS data network", async () => {
+    const user = userEvent.setup();
+    render(true);
+
+    await user.click(screen.getByRole("button", { name: /Serve on slice/ }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Serve on Slice",
+    });
+    const nat = within(dialog).getByRole("switch", { name: "NAT" });
+    const local = within(dialog).getByRole("switch", { name: "Local switch" });
+
+    expect(nat).toBeDisabled();
+    expect(nat).not.toBeChecked();
+    expect(local).toBeDisabled();
+    expect(local).toBeChecked();
+  });
+
+  it("shows the S-NSSAI of each slice", () => {
+    render();
+
+    const row = screen.getByRole("row", { name: /default/ });
+    expect(row).toHaveTextContent("SST 1 · SD 102030");
+  });
+
+  it("asks before it stops serving a slice", async () => {
+    const user = userEvent.setup();
+    api.delete("/api/v1/slices/:name/data-networks/:dn", () => ({}));
     render();
 
     await user.click(
-      screen.getByRole("combobox", { name: /Network instance on default/ }),
+      screen.getByRole("button", { name: "Stop serving on default" }),
     );
-    await user.click(await screen.findByRole("option", { name: "ims" }));
 
-    await waitFor(() =>
-      expect(
-        api.lastRequest("/api/v1/slices/default/data-networks/internet")?.body,
-      ).toEqual({ network_instance: "ims" }),
+    const dialog = await screen.findByRole("dialog", {
+      name: "Stop Serving on Slice",
+    });
+    expect(api.lastRequest(PUT)).toBeUndefined();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: /Delete|Confirm/ }),
     );
-  });
 
-  it("locks forwarding on an IMS data network", () => {
-    render(true);
-
-    expect(
-      screen.getByRole("switch", { name: "NAT on default" }),
-    ).toBeDisabled();
-    expect(
-      screen.getByRole("switch", { name: "Local switch on default" }),
-    ).toBeDisabled();
+    await waitFor(() => expect(api.lastRequest(PUT)).toBeDefined());
   });
 });

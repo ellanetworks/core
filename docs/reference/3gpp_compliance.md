@@ -91,5 +91,4 @@ Cell identity and E-CID positioning: LPPa on 4G, NRPPa on 5G. GNSS positioning i
 
 ## Limitations
 
-- **No emergency services.** Emergency sessions and emergency service requests are rejected.
 - **No home-routed roaming.** Ella Core supports inbound roaming with local breakout only.
