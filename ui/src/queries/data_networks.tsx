@@ -20,6 +20,7 @@ export type APIDataNetwork = {
   dns: string;
   mtu: number;
   ims: boolean;
+  emergency: boolean;
   status?: DataNetworkStatus;
   ip_allocation?: DataNetworkIPAllocation;
   ipv6_allocation?: DataNetworkIPAllocation;
@@ -86,6 +87,7 @@ export const createDataNetwork = async (
   dns: string,
   mtu: number,
   ims: boolean,
+  emergency: boolean,
   ipv6Pool?: string,
 ): Promise<void> => {
   const body: Record<string, unknown> = {
@@ -94,6 +96,7 @@ export const createDataNetwork = async (
     dns,
     mtu,
     ims,
+    emergency,
   };
   if (ipv6Pool) {
     body.ipv6_pool = ipv6Pool;
@@ -112,6 +115,7 @@ export const updateDataNetwork = async (
   dns: string,
   mtu: number,
   ims: boolean,
+  emergency: boolean,
   ipv6Pool?: string,
 ): Promise<void> => {
   const body: Record<string, unknown> = {
@@ -120,6 +124,7 @@ export const updateDataNetwork = async (
     dns,
     mtu,
     ims,
+    emergency,
   };
   if (ipv6Pool) {
     body.ipv6_pool = ipv6Pool;

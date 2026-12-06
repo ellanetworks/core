@@ -118,7 +118,8 @@ type MME struct {
 	SMS           smsf.Handler
 	smsDecisionMu sync.RWMutex
 
-	IMSVoice IMSVoice
+	IMSVoice  IMSVoice
+	Emergency Emergency
 
 	// EPSNetworkFeatureSupport is advertised in Attach/TAU Accept (TS 24.301
 	// §9.9.3.12A); nil falls back to the default.
@@ -245,13 +246,14 @@ func New(cred credentialProvider, bearer bearerStore, session epsSessionManager)
 	return m
 }
 
-func (m *MME) NetworkFeatureSupport(ueCap eps.UENetworkCapability, imsVoPS bool) *eps.NetworkFeatureSupport {
+func (m *MME) NetworkFeatureSupport(ueCap eps.UENetworkCapability, imsVoPS, emergency bool) *eps.NetworkFeatureSupport {
 	nfs := eps.NetworkFeatureSupport{}
 	if m.EPSNetworkFeatureSupport != nil {
 		nfs = *m.EPSNetworkFeatureSupport
 	}
 
 	nfs.IMSVoPS = imsVoPS
+	nfs.EMCBS = emergency
 
 	nfs.EPCO = ueCap.SupportsEPCO()
 

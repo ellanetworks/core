@@ -137,7 +137,7 @@ func createDataNetworkAndPolicy(url string, client *http.Client, token string) e
 		SessionAmbrUplink:   "100 Mbps",
 		SessionAmbrDownlink: "100 Mbps",
 		Var5qi:              9,
-		Arp:                 1,
+		Arp:                 2,
 		DataNetworkName:     DataNetworkName,
 	}
 

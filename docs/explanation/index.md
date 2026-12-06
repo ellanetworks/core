@@ -14,5 +14,6 @@ The following explanations provide context and clarification on key-topics relat
 - [Advertising and receiving routes via BGP](bgp.md)
 - [Ella Core and VRFs](vrf.md)
 - [IMS Integration](ims_integration.md)
+- [Emergency Services](emergency_services.md)
 - [SMS Integration](sms_integration.md)
 - [Roaming](roaming.md)

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import React from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
 import { createDataNetwork } from "@/queries/data_networks";
@@ -12,6 +12,8 @@ import TextControl from "@/components/form/TextControl";
 import {
   DataNetworkFields,
   dataNetworkNameRegex,
+  EmergencySwitch,
+  emergencySchema,
   IMSSwitch,
   poolAndDnsSchema,
 } from "@/components/dataNetworkForm";
@@ -33,6 +35,7 @@ export const schema = yup.object({
     .required("Data Network Name is required"),
   ...poolAndDnsSchema,
   ims: yup.boolean().default(false),
+  emergency: emergencySchema,
 });
 
 type FormValues = yup.InferType<typeof schema>;
@@ -54,6 +57,7 @@ const CreateDataNetworkModal: React.FC<CreateDataNetworkModalProps> = ({
       dns: "8.8.8.8",
       mtu: 1400,
       ims: false,
+      emergency: false,
     },
   });
 
@@ -63,6 +67,8 @@ const CreateDataNetworkModal: React.FC<CreateDataNetworkModalProps> = ({
     }
   };
 
+  const emergency = useWatch({ control: form.control, name: "emergency" });
+
   const submit = async (values: FormValues) => {
     if (!accessToken) return false;
     await createDataNetwork(
@@ -71,7 +77,8 @@ const CreateDataNetworkModal: React.FC<CreateDataNetworkModalProps> = ({
       values.ipv4_pool,
       values.dns,
       values.mtu,
-      values.ims,
+      !values.emergency && values.ims,
+      values.emergency,
       values.ipv6_pool || undefined,
     );
   };
@@ -91,7 +98,12 @@ const CreateDataNetworkModal: React.FC<CreateDataNetworkModalProps> = ({
     >
       <TextControl<FormValues> name="name" label="Name" autoFocus />
       <DataNetworkFields />
-      <IMSSwitch<FormValues> control={form.control} onChange={onIMSChange} />
+      <IMSSwitch<FormValues>
+        control={form.control}
+        onChange={onIMSChange}
+        disabled={emergency}
+      />
+      <EmergencySwitch<FormValues> control={form.control} />
     </FormDialog>
   );
 };

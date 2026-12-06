@@ -236,7 +236,7 @@ func mcpttCallSteps(ctx context.Context, as *scenarios.MCPTTServer, call *scenar
 		return hangUp(fmt.Errorf("the upgrade to %s moved the MCPTT flow from QFI %d to %d, want it modified in place", mcpttUpgradePriority, flow.QFI, upgraded.QFI))
 	}
 
-	if err := l.requireFlow(upgraded, 1, mcpttUpgradePriority); err != nil {
+	if err := l.requireFlow(upgraded, 2, mcpttUpgradePriority); err != nil {
 		return hangUp(err)
 	}
 

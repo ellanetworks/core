@@ -50,7 +50,7 @@ func TestPolicyDataNetworkBinding(t *testing.T) {
 	mk := func(name, slice, dn string) *CreatePolicyParams {
 		return &CreatePolicyParams{
 			Name: name, ProfileName: "prof-5g", SliceName: slice, DataNetworkName: dn,
-			SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 1,
+			SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 2,
 		}
 	}
 

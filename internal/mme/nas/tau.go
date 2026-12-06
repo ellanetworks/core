@@ -295,7 +295,7 @@ func buildTrackingAreaUpdateAccept(ctx context.Context, m *mme.MME, ue *mme.UeCo
 		EPSUpdateResult:       eps.EPSUpdateResultTA,
 		GUTI:                  &guti,
 		TAIList:               &taiList,
-		NetworkFeatureSupport: m.NetworkFeatureSupport(ue.UeNetCap(), m.DecideIMSVoPS(ctx, ue)),
+		NetworkFeatureSupport: m.NetworkFeatureSupport(ue.UeNetCap(), m.DecideIMSVoPS(ctx, ue), m.DecideEmergencySupport(ctx, ue)),
 	}
 
 	switch {

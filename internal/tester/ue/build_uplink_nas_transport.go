@@ -61,6 +61,10 @@ func BuildUplinkNasTransport(opts *UplinkNasTransportOpts) ([]byte, error) {
 		SNSSAI:               &snssai,
 	}
 
+	if requestType == fgs.RequestTypeInitialEmergencyRequest {
+		m.SNSSAI = nil
+	}
+
 	if opts.DNN != "" {
 		m.DNN = new(fgs.DNN(opts.DNN))
 	}

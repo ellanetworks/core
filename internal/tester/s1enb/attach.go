@@ -47,6 +47,7 @@ type AttachResult struct {
 	BearerStatus        *nas.EPSBearerContextStatus
 	PCSCF               []netip.Addr
 	IMSVoPS             bool
+	EMCBS               bool
 	ULTEID              uint32 // S-GW/UPF uplink TEID
 	DLTEID              uint32 // eNB downlink TEID reported to the MME
 }
@@ -183,6 +184,7 @@ func (e *ENB) awaitAttachAccept(ue *UE, enbUEID int64, identityRequested bool, t
 		ULTEID:            uint32(erab.GTPTEID),
 		DLTEID:            dlTEID,
 		IMSVoPS:           accept.NetworkFeatureSupport != nil && accept.NetworkFeatureSupport.IMSVoPS,
+		EMCBS:             accept.NetworkFeatureSupport != nil && accept.NetworkFeatureSupport.EMCBS,
 	}
 
 	if act, err := eps.ParseActivateDefaultEPSBearerContextRequest(accept.ESMMessageContainer); err == nil {

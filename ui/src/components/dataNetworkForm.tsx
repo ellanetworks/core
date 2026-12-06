@@ -85,9 +85,11 @@ export const DataNetworkFields = ({
 export const IMSSwitch = <T extends FieldValues>({
   control,
   onChange,
+  disabled,
 }: {
   control: Control<T>;
   onChange?: (on: boolean) => void;
+  disabled?: boolean;
 }) => {
   const { field } = useController({ control, name: "ims" as Path<T> });
 
@@ -96,7 +98,8 @@ export const IMSSwitch = <T extends FieldValues>({
       <FormControlLabel
         control={
           <Switch
-            checked={!!field.value}
+            checked={!!field.value && !disabled}
+            disabled={disabled}
             onChange={(_, on) => {
               field.onChange(on);
               onChange?.(on);
@@ -106,9 +109,33 @@ export const IMSSwitch = <T extends FieldValues>({
         label="IMS (voice and mission critical services)"
       />
       <FormHelperText>
-        Phones get the P-CSCF addresses, traffic is NAT exempt and locally
-        switched, and policies use 5QI 5 or 69.
+        Phones use it to reach the IMS for calls and messaging.
       </FormHelperText>
+    </>
+  );
+};
+
+export const emergencySchema = yup.boolean().default(false);
+
+export const EmergencySwitch = <T extends FieldValues>({
+  control,
+}: {
+  control: Control<T>;
+}) => {
+  const { field } = useController({ control, name: "emergency" as Path<T> });
+
+  return (
+    <>
+      <FormControlLabel
+        control={
+          <Switch
+            checked={!!field.value}
+            onChange={(_, on) => field.onChange(on)}
+          />
+        }
+        label="Emergency calls"
+      />
+      <FormHelperText>Phones use it for emergency calls.</FormHelperText>
     </>
   );
 };

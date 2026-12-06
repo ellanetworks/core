@@ -146,6 +146,7 @@ type Policy struct {
 	RatingGroup      uint32
 	DNS              net.IP
 	IMS              bool
+	Emergency        bool
 	PCSCF            []netip.Addr
 	SliceDataNetwork string
 	NetworkInstance  string
@@ -192,6 +193,8 @@ type SMF struct {
 	usageDone      chan struct{}
 
 	replans sync.WaitGroup
+
+	emergencyInactivity time.Duration
 }
 
 // maxSMProcedureRetransmissions is the number of command retransmissions before
@@ -232,6 +235,7 @@ func New(pcf PCF, store SessionStore, upf UPFClient, amf AMFCallback, opts ...Op
 		usageFlush: make(chan struct{}, 1),
 
 		dedicatedAwaitLimit: 30 * time.Second,
+		emergencyInactivity: defaultEmergencyInactivity,
 	}
 	s.usageConsumers = []usageConsumer{s.recordSubscriberUsage}
 
@@ -263,6 +267,10 @@ func (s *SMF) AllocateSEID() uint64 {
 }
 
 func (s *SMF) NewSession(supi etsi.SUPI, access AccessType, id SessionIdentity, dnn string, snssai *models.Snssai) (*SMContext, error) {
+	return s.newSession(supi, access, id, dnn, snssai, false)
+}
+
+func (s *SMF) newSession(supi etsi.SUPI, access AccessType, id SessionIdentity, dnn string, snssai *models.Snssai, emergency bool) (*SMContext, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -288,6 +296,7 @@ func (s *SMF) NewSession(supi etsi.SUPI, access AccessType, id SessionIdentity, 
 		Access:          access,
 		Dnn:             dnn,
 		Snssai:          snssai,
+		Emergency:       emergency,
 		Ref:             fmt.Sprintf("%s#%d", canonicalName(supi, id.sessionKey()), s.refSeq),
 	}
 

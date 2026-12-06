@@ -23,6 +23,14 @@ func requestTypeRefusal(t eps.RequestType) (eps.ESMCause, bool) {
 	}
 }
 
+func pdnRequestTypeRefusal(t eps.RequestType) (eps.ESMCause, bool) {
+	if t == eps.RequestTypeEmergency {
+		return 0, false
+	}
+
+	return requestTypeRefusal(t)
+}
+
 func transferRejectCause(err error) eps.ESMCause {
 	switch {
 	case errors.Is(err, models.ErrSessionNotTransferable):

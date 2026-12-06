@@ -268,7 +268,7 @@ func createFlowReportTestSubscriber(t *testing.T, dbInstance *db.Database) strin
 		SessionAmbrUplink:   "100 Mbps",
 		SessionAmbrDownlink: "200 Mbps",
 		Var5qi:              9,
-		Arp:                 1,
+		Arp:                 2,
 		DataNetworkID:       createdDN.ID,
 		ProfileID:           createdProfile.ID,
 		SliceID:             createdSlice.ID,

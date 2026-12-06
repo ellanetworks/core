@@ -49,6 +49,7 @@ type PCF struct {
 	mu           sync.Mutex
 	diameter     Diameter
 	owners       Owners
+	identities   Identities
 	enforcer     Enforcer
 	revision     uint64
 	associations map[string]*association

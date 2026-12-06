@@ -56,8 +56,13 @@ type SMContext struct {
 	EstablishedAt time.Time
 	Dnn           string
 	Snssai        *models.Snssai
-	Tunnel        *UPTunnel
-	PolicyData    *Policy
+	Emergency     bool
+
+	emergencyMedia           bool
+	emergencyInactivityTimer *time.Timer
+	emergencyInactivityGen   uint64
+	Tunnel                   *UPTunnel
+	PolicyData               *Policy
 
 	roamingHPLMN    models.PlmnID
 	hplmn           atomic.Pointer[hplmnBinding]

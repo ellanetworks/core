@@ -244,7 +244,21 @@ func attachAndTunnelIMSUE(env scenarios.Env, e *s1enb.ENB, sub scenarios.Subscri
 	if apn != scenarios.DefaultDNN {
 		ue.RequestPCSCFAddresses()
 
-		pdn, err := e.OpenPDN(ue, attached.MMEUES1APID, attached.ENBUES1APID, apn, env.PDUSessionType(), attachTimeout)
+		open := func() (*s1enb.PDNResult, error) {
+			return e.OpenPDN(ue, attached.MMEUES1APID, attached.ENBUES1APID, apn, env.PDUSessionType(), attachTimeout)
+		}
+
+		if apn == imsEmergencyAPN {
+			if !attached.EMCBS {
+				return nil, fmt.Errorf("attach accept without EMC BS")
+			}
+
+			open = func() (*s1enb.PDNResult, error) {
+				return e.OpenEmergencyPDN(ue, attached.MMEUES1APID, attached.ENBUES1APID, env.PDUSessionType(), attachTimeout)
+			}
+		}
+
+		pdn, err := open()
 		if err != nil {
 			return nil, fmt.Errorf("open the %s PDN connection: %w", apn, err)
 		}
@@ -300,9 +314,10 @@ func pdnView(attached *s1enb.AttachResult, pdn *s1enb.PDNResult) *s1enb.AttachRe
 }
 
 type imsCallUE struct {
-	ue       *s1enb.UE
-	res      *s1enb.AttachResult
-	internet s1ap.ERABID
+	ue        *s1enb.UE
+	res       *s1enb.AttachResult
+	internet  s1ap.ERABID
+	emergency bool
 }
 
 func attachIMSCallUEs(env scenarios.Env, e *s1enb.ENB, subs ...scenarios.SubscriberSpec) ([]scenarios.IMSEndpoint, []imsCallUE, func(), error) {
@@ -464,6 +479,14 @@ func sendVoiceBetween(ctx context.Context, e, peer *s1enb.ENB, from imsCallUE, u
 
 type releaseAwaiter func(ue *s1enb.UE, enbUEID int64, timeout time.Duration) (s1ap.ERABID, *eps.DeactivateEPSBearerContextRequest, error)
 
+func voiceARP(u imsCallUE) uint8 {
+	if u.emergency {
+		return 1
+	}
+
+	return 2
+}
+
 func voiceBearerLifecycle(e *s1enb.ENB, u imsCallUE, active chan<- *s1enb.DedicatedBearer, release releaseAwaiter) error {
 	signalled := false
 
@@ -489,8 +512,8 @@ func voiceBearerLifecycle(e *s1enb.ENB, u imsCallUE, active chan<- *s1enb.Dedica
 		return fmt.Errorf("UE %s voice E-RAB has no guaranteed bit rate: %+v", u.ue.IMSI, b.QoS.GBR)
 	case !ok || rates.GuaranteedDownlinkKbps == 0 || rates.GuaranteedUplinkKbps == 0:
 		return fmt.Errorf("UE %s voice EPS QoS has no guaranteed bit rate", u.ue.IMSI)
-	case b.QoS.ARP.PriorityLevel != 2 || b.QoS.ARP.PreemptionCapability != s1ap.PreemptionMayTrigger || b.QoS.ARP.PreemptionVulnerability != s1ap.PreemptionNotPreemptable:
-		return fmt.Errorf("UE %s voice bearer ARP %+v, want priority 2, may pre-empt, not pre-emptable", u.ue.IMSI, b.QoS.ARP)
+	case b.QoS.ARP.PriorityLevel != voiceARP(u) || b.QoS.ARP.PreemptionCapability != s1ap.PreemptionMayTrigger || b.QoS.ARP.PreemptionVulnerability != s1ap.PreemptionNotPreemptable:
+		return fmt.Errorf("UE %s voice bearer ARP %+v, want priority %d, may pre-empt, not pre-emptable", u.ue.IMSI, b.QoS.ARP, voiceARP(u))
 	case b.TFT.Operation != eps.TFTCreate || len(b.TFT.Filters) == 0:
 		return fmt.Errorf("UE %s voice bearer TFT %+v, want new packet filters", u.ue.IMSI, b.TFT)
 	}

@@ -234,7 +234,7 @@ func (conn *SessionEngine) modifySessionLocked(ctx context.Context, span trace.S
 		}
 
 		if policyID := modifyPolicyID(req, session); policyID != "" {
-			spdrInfo.PdrInfo.FilterMapIndex = conn.resolveFilterIndexLocked(policyID, pdrDirection(spdrInfo))
+			spdrInfo.PdrInfo.FilterMapIndex = policyFilterIndex(policyID, spdrInfo, conn.resolveFilterIndexLocked(policyID, pdrDirection(spdrInfo)))
 		}
 
 		session.PutPDR(uint32(pdr.PDRID), spdrInfo)

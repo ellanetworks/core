@@ -23,6 +23,7 @@ const (
 	ReleaseAccessReleased             SessionReleaseReason = "access_released"
 	ReleaseNetworkFailure             SessionReleaseReason = "network_failure"
 	ReleaseNetworkInstanceUnavailable SessionReleaseReason = "network_instance_unavailable"
+	ReleaseEmergencyInactivity        SessionReleaseReason = "emergency_inactivity"
 )
 
 var SessionReleaseReasons = []SessionReleaseReason{
@@ -43,6 +44,7 @@ var SessionReleaseReasons = []SessionReleaseReason{
 	ReleaseAccessReleased,
 	ReleaseNetworkFailure,
 	ReleaseNetworkInstanceUnavailable,
+	ReleaseEmergencyInactivity,
 }
 
 func (r SessionReleaseReason) String() string { return string(r) }
@@ -57,7 +59,7 @@ const (
 
 func (r SessionReleaseReason) ChargingTrigger() ChargingTerminationTrigger {
 	switch r {
-	case ReleaseUERequested, ReleaseDeregistration, ReleaseImplicitDeregistration, ReleaseStatusMismatch, ReleaseDuplicateSessionID:
+	case ReleaseUERequested, ReleaseDeregistration, ReleaseImplicitDeregistration, ReleaseStatusMismatch, ReleaseDuplicateSessionID, ReleaseEmergencyInactivity:
 		return ChargingTriggerFinal
 	case ReleaseSubscriptionWithdrawn, ReleaseSubscriptionChanged, ReleasePolicyChanged, ReleaseNetworkInstanceUnavailable:
 		return ChargingTriggerManagementIntervention

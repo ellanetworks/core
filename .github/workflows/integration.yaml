@@ -31,8 +31,9 @@ jobs:
     name: ${{ matrix.name }}
     needs: discover
     env:
-      ELLA_IMS_IMAGE: ghcr.io/ellanetworks/ella-ims:sha-e0f260f6fa2c
-      ELLA_SMSC_IMAGE: ghcr.io/ellanetworks/ella-smsc:sha-28c84f24146f
+      ELLA_IMS_IMAGE: ghcr.io/ellanetworks/ella-ims:sha-0ff1b1a23fc0
+      ELLA_SMSC_IMAGE: ghcr.io/ellanetworks/ella-smsc:sha-3e6fb515ec9d
+      ELLA_PSAP_IMAGE: ghcr.io/ellanetworks/ella-psap:sha-8111c17ae810
     runs-on: ${{ (matrix.arch == 'arm64' && 'ubuntu-26.04-arm') || 'ubuntu-26.04' }}
     timeout-minutes: ${{ matrix.timeout_minutes }}
     strategy:
@@ -70,6 +71,10 @@ jobs:
       - name: Pull Ella IMS image
         if: ${{ matrix.needs_ims }}
         run: docker pull "$ELLA_IMS_IMAGE"
+
+      - name: Pull Ella PSAP image
+        if: ${{ matrix.needs_ims }}
+        run: docker pull "$ELLA_PSAP_IMAGE"
 
       - uses: actions/setup-go@v7
         with:

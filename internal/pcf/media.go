@@ -6,6 +6,7 @@ package pcf
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/ellanetworks/core/diameter/rx"
 	"github.com/ellanetworks/core/diameter/tgpp"
@@ -132,6 +133,10 @@ func forkedRule(prev, next smf.PCCRule) smf.PCCRule {
 }
 
 func componentQoS(c rx.MediaComponent, svc serviceContext) (uint8, models.Arp, bool) {
+	if svc.emergency {
+		return emergencyMediaQoS(c)
+	}
+
 	if svc.service(c) == mcpttICSI {
 		if qci, arp, ok := mcpttQoS(c, svc.mcptt); ok {
 			return qci, arp, true
@@ -154,6 +159,27 @@ func mediaQoS(c rx.MediaComponent) (uint8, models.Arp, bool) {
 	default:
 		return 0, models.Arp{}, false
 	}
+}
+
+func emergencyMediaQoS(c rx.MediaComponent) (uint8, models.Arp, bool) {
+	if c.Type == nil {
+		return 0, models.Arp{}, false
+	}
+
+	switch *c.Type {
+	case rx.MediaAudio:
+		return models.EmergencyVoice5QI, models.EmergencyARP, true
+	case rx.MediaVideo:
+		return models.EmergencyVideo5QI, models.EmergencyARP, true
+	default:
+		return 0, models.Arp{}, false
+	}
+}
+
+func emergencyServiceURN(urn string) bool {
+	urn = strings.ToLower(strings.TrimPrefix(strings.ToLower(urn), "urn:service:"))
+
+	return urn == "sos" || strings.HasPrefix(urn, "sos.")
 }
 
 func guaranteedRates(c rx.MediaComponent, sub rx.MediaSubComponent, mbr models.Ambr) models.Ambr {

@@ -187,6 +187,7 @@ type AMF struct {
 	LPPHandler               LPPHandler
 	SMS                      smsf.Handler
 	IMSVoice                 IMSVoice
+	Emergency                Emergency
 	EPS                      interworking.EPSPeer
 	HPLMN                    *roaming.AMFHPLMN
 	Roaming                  RoamingStore

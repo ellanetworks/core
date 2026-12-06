@@ -67,7 +67,7 @@ type ueAddresses struct {
 func (s *SMF) establishSession(ctx context.Context, req SessionRequest) (*SMContext, error) {
 	dn := req.DN
 
-	sc, err := s.NewSession(req.Supi, req.Access, req.Identity, req.Dnn, req.Snssai)
+	sc, err := s.newSession(req.Supi, req.Access, req.Identity, req.Dnn, req.Snssai, req.Policy != nil && req.Policy.Emergency)
 	if errors.Is(err, ErrDatapathCapacity) {
 		return nil, err
 	}
@@ -152,6 +152,7 @@ func (s *SMF) establishSession(ctx context.Context, req SessionRequest) (*SMCont
 		IPv4:         addrs.IPv4,
 		IPv6Prefix:   ipv6Prefix(addrs.IPv6Prefix),
 		IMS:          req.Policy.IMS,
+		Emergency:    req.Policy.Emergency,
 		Subscribed:   req.Subscribed,
 	})
 	if err != nil {

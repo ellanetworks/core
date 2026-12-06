@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
@@ -18,18 +19,56 @@ import (
 const DataNetworksTableName = "data_networks"
 
 const (
-	listDataNetworksPagedSQL = "SELECT id, name, ipPool, ipv6Pool, dns, mtu, ims, COUNT(*) OVER() from " + DataNetworksTableName + " ORDER BY id LIMIT ? OFFSET ?"
-	listAllDataNetworksSQL   = "SELECT id, name, ipPool, ipv6Pool, dns, mtu, ims FROM " + DataNetworksTableName + " ORDER BY id ASC"
-	getDataNetworkSQL        = "SELECT id, name, ipPool, ipv6Pool, dns, mtu, ims from " + DataNetworksTableName + " WHERE name==?"
-	getDataNetworkByIDSQL    = "SELECT id, name, ipPool, ipv6Pool, dns, mtu, ims FROM " + DataNetworksTableName + " WHERE id==?"
-	createDataNetworkSQL     = "INSERT INTO " + DataNetworksTableName + " (id, name, ipPool, ipv6Pool, dns, mtu, ims) VALUES (?, ?, ?, ?, ?, ?, ?)"
-	editDataNetworkSQL       = "UPDATE " + DataNetworksTableName + " SET ipPool=?, ipv6Pool=?, dns=?, mtu=?, ims=? WHERE name==?"
+	EmergencyARP    = 1
+	LowestPolicyARP = 2
+
+	emergencySchema = 33
+)
+
+const (
+	dataNetworkColumns       = "id, name, ipPool, ipv6Pool, dns, mtu, ims, emergency"
+	dataNetworkColumnsV31    = "id, name, ipPool, ipv6Pool, dns, mtu, ims, FALSE"
+	listDataNetworksPagedSQL = "SELECT %s, COUNT(*) OVER() from " + DataNetworksTableName + " ORDER BY id LIMIT ? OFFSET ?"
+	listAllDataNetworksSQL   = "SELECT %s FROM " + DataNetworksTableName + " ORDER BY id ASC"
+	getDataNetworkSQL        = "SELECT %s from " + DataNetworksTableName + " WHERE name==?"
+	getDataNetworkByIDSQL    = "SELECT %s FROM " + DataNetworksTableName + " WHERE id==?"
+	createDataNetworkSQL     = "INSERT INTO " + DataNetworksTableName + " (id, name, ipPool, ipv6Pool, dns, mtu, ims, emergency) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+	createDataNetworkV31SQL  = "INSERT INTO " + DataNetworksTableName + " (id, name, ipPool, ipv6Pool, dns, mtu, ims) VALUES (?, ?, ?, ?, ?, ?, ?)"
+	editDataNetworkSQL       = "UPDATE " + DataNetworksTableName + " SET ipPool=?, ipv6Pool=?, dns=?, mtu=?, ims=?, emergency=? WHERE name==?"
+	editDataNetworkV31SQL    = "UPDATE " + DataNetworksTableName + " SET ipPool=?, ipv6Pool=?, dns=?, mtu=?, ims=? WHERE name==?"
 	deleteDataNetworkSQL     = "DELETE FROM " + DataNetworksTableName + " WHERE name==?"
 	countDataNetworksSQL     = "SELECT COUNT(*) FROM " + DataNetworksTableName
 )
 
+func (db *Database) dataNetworkSQL(query string) string {
+	if db.cachedAppliedSchema() < emergencySchema {
+		return fmt.Sprintf(query, dataNetworkColumnsV31)
+	}
+
+	return fmt.Sprintf(query, dataNetworkColumns)
+}
+
+func isOneEmergencyError(err error) bool {
+	return err != nil && strings.Contains(err.Error(), DataNetworksTableName+".emergency")
+}
+
+func (db *Database) EmergencySupported() bool {
+	return db.cachedAppliedSchema() >= emergencySchema
+}
+
 type DataNetwork struct {
-	ID       string // UUIDv7
+	ID        string // UUIDv7
+	Name      string
+	IPv4Pool  string
+	IPv6Pool  string
+	DNS       string
+	MTU       int32
+	IMS       bool
+	Emergency bool
+}
+
+type dataNetworkV31 struct {
+	ID       string
 	Name     string
 	IPv4Pool string
 	IPv6Pool string
@@ -38,11 +77,19 @@ type DataNetwork struct {
 	IMS      bool
 }
 
+func (dn *DataNetwork) v31() *dataNetworkV31 {
+	return &dataNetworkV31{ID: dn.ID, Name: dn.Name, IPv4Pool: dn.IPv4Pool, IPv6Pool: dn.IPv6Pool, DNS: dn.DNS, MTU: dn.MTU, IMS: dn.IMS}
+}
+
+func (dn DataNetwork) ServesIMS() bool {
+	return dn.IMS || dn.Emergency
+}
+
 func (db *Database) ListDataNetworksPage(ctx context.Context, page, perPage int) (_ []DataNetwork, _ int, err error) {
 	ctx, finish := startDBQueryNamed(ctx, "SELECT "+DataNetworksTableName+" (paged)", DataNetworksTableName, "SELECT", attribute.Int("ella.db.page", page), attribute.Int("ella.db.page_size", perPage))
 	defer func() { finish(err) }()
 
-	dataNetworks, count, err := queryPageWithTotal(ctx, db.reader(), listDataNetworksPagedSQL, scanDataNetwork, perPage, (page-1)*perPage)
+	dataNetworks, count, err := queryPageWithTotal(ctx, db.reader(), db.dataNetworkSQL(listDataNetworksPagedSQL), scanDataNetwork, perPage, (page-1)*perPage)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query failed: %w", err)
 	}
@@ -63,7 +110,7 @@ func (db *Database) ListAllDataNetworks(ctx context.Context) (_ []DataNetwork, e
 	ctx, finish := startDBQuery(ctx, DataNetworksTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	dataNetworks, err := queryAll(ctx, db.reader(), listAllDataNetworksSQL, scanDataNetwork)
+	dataNetworks, err := queryAll(ctx, db.reader(), db.dataNetworkSQL(listAllDataNetworksSQL), scanDataNetwork)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
@@ -75,7 +122,7 @@ func (db *Database) GetDataNetwork(ctx context.Context, name string) (_ *DataNet
 	ctx, finish := startDBQuery(ctx, DataNetworksTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	row, err := scanDataNetwork(db.reader().QueryRowContext(ctx, getDataNetworkSQL, name))
+	row, err := scanDataNetwork(db.reader().QueryRowContext(ctx, db.dataNetworkSQL(getDataNetworkSQL), name))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -91,7 +138,7 @@ func (db *Database) GetDataNetworkByID(ctx context.Context, id string) (_ *DataN
 	ctx, finish := startDBQuery(ctx, DataNetworksTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	row, err := scanDataNetwork(db.reader().QueryRowContext(ctx, getDataNetworkByIDSQL, id))
+	row, err := scanDataNetwork(db.reader().QueryRowContext(ctx, db.dataNetworkSQL(getDataNetworkByIDSQL), id))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -116,7 +163,14 @@ func (db *Database) CreateDataNetwork(ctx context.Context, dataNetwork *DataNetw
 		dataNetwork.ID = id.String()
 	}
 
-	_, err = opCreateDataNetwork.Invoke(ctx, db, dataNetwork)
+	if db.EmergencySupported() {
+		_, err = opCreateDataNetworkEmergency.Invoke(ctx, db, dataNetwork)
+	} else if dataNetwork.Emergency {
+		err = ErrMigrationPending
+	} else {
+		_, err = opCreateDataNetwork.Invoke(ctx, db, dataNetwork.v31())
+	}
+
 	if err != nil {
 		return err
 	}
@@ -128,7 +182,14 @@ func (db *Database) UpdateDataNetwork(ctx context.Context, dataNetwork *DataNetw
 	ctx, finish := startDBQuery(ctx, DataNetworksTableName, "UPDATE")
 	defer func() { finish(err) }()
 
-	_, err = opUpdateDataNetwork.Invoke(ctx, db, dataNetwork)
+	if db.EmergencySupported() {
+		_, err = opUpdateDataNetworkEmergency.Invoke(ctx, db, dataNetwork)
+	} else if dataNetwork.Emergency {
+		err = ErrMigrationPending
+	} else {
+		_, err = opUpdateDataNetwork.Invoke(ctx, db, dataNetwork.v31())
+	}
+
 	if err != nil {
 		return err
 	}
@@ -163,7 +224,7 @@ func (db *Database) CountDataNetworks(ctx context.Context) (_ int, err error) {
 func scanDataNetwork(row scanner) (DataNetwork, error) {
 	var v DataNetwork
 
-	if err := row.Scan(&v.ID, &v.Name, &v.IPv4Pool, &v.IPv6Pool, &v.DNS, &v.MTU, &v.IMS); err != nil {
+	if err := row.Scan(&v.ID, &v.Name, &v.IPv4Pool, &v.IPv6Pool, &v.DNS, &v.MTU, &v.IMS, &v.Emergency); err != nil {
 		return DataNetwork{}, err
 	}
 

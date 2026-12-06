@@ -185,3 +185,42 @@ func TestAttachUnknownIMSI(t *testing.T) {
 
 	parseUEContextReleaseCommand(t, cc.sent[1])
 }
+
+func TestEmergencyAttachRejected(t *testing.T) {
+	m := newTestMME(t)
+	cc := &captureConn{}
+	ue := newAttachUe(m, cc, 7)
+
+	esm, err := (&eps.PDNConnectivityRequest{PTI: 1, RequestType: eps.RequestTypeEmergency, PDNType: 1}).MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	attach := &eps.AttachRequest{
+		EPSAttachType:       eps.AttachTypeEPSEmergency,
+		NASKeySetIdentifier: nas.KeySetIdentifier{Value: 7},
+		EPSMobileIdentity:   eps.IMSIIdentity(eps.IMSI(testSubscriber.IMSI)),
+		UENetworkCapability: eps.UENetworkCapability{EEA: 0xf0, EIA: 0x70},
+		ESMMessageContainer: esm,
+	}
+
+	b, err := attach.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	HandleNAS(context.Background(), m, ue.Conn(), b)
+
+	if len(cc.sent) == 0 {
+		t.Fatal("no answer to the emergency attach")
+	}
+
+	rej, err := eps.ParseAttachReject(decodeDownlinkNAS(t, cc.sent[0]))
+	if err != nil {
+		t.Fatalf("not an Attach Reject: %v", err)
+	}
+
+	if rej.Cause != eps.EMMCauseNoSuitableCellsInTrackingArea {
+		t.Fatalf("Attach Reject cause = %d, want #15", rej.Cause)
+	}
+}
