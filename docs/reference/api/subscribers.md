@@ -23,6 +23,7 @@ This path returns the list of network subscribers, ordered by IMSI.
 | `radio`    | query | str  |         |         | Filter by the `ref` of the last serving radio, e.g. `gNB:001-01:00002a@24`. |
 | `data_network` | query | str |     |         | Filter by data network name.|
 | `search`   | query | str  |         | ≤ 254 chars | Filter by IMSI, MSISDN or description substring. |
+| `imsi`     | query | str  |         | ≤ 100 values | Only the subscribers with these IMSIs. Repeat for each IMSI, e.g. `?imsi=001010000000001&imsi=001010000000002`. |
 
 ### Sample Response
 

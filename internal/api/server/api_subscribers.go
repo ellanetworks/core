@@ -357,6 +357,39 @@ func connectionState(present, connected bool) string {
 	}
 }
 
+const MaxIMSIFilter = 100
+
+func imsiFilter(raw []string) ([]string, error) {
+	if len(raw) > MaxIMSIFilter {
+		return nil, fmt.Errorf("at most %d imsi values are allowed", MaxIMSIFilter)
+	}
+
+	for _, imsi := range raw {
+		if _, err := etsi.NewSUPIFromIMSI(imsi); err != nil {
+			return nil, fmt.Errorf("invalid imsi %q", imsi)
+		}
+	}
+
+	return raw, nil
+}
+
+func intersect(a, b []string) []string {
+	in := make(map[string]bool, len(b))
+	for _, v := range b {
+		in[v] = true
+	}
+
+	out := make([]string, 0, len(a))
+
+	for _, v := range a {
+		if in[v] {
+			out = append(out, v)
+		}
+	}
+
+	return out
+}
+
 func ListSubscribers(dbInstance *db.Database, amfInstance *amf.AMF, mmeInstance *mme.MME) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -365,6 +398,12 @@ func ListSubscribers(dbInstance *db.Database, amfInstance *amf.AMF, mmeInstance 
 		radioFilter := q.Get("radio")
 		dataNetworkFilter := q.Get("data_network")
 		searchFilter := strings.TrimSpace(q.Get("search"))
+
+		imsiValues, err := imsiFilter(q["imsi"])
+		if err != nil {
+			writeError(r.Context(), w, http.StatusBadRequest, err.Error(), nil, logger.APILog)
+			return
+		}
 
 		if page < 1 {
 			writeError(r.Context(), w, http.StatusBadRequest, "page must be >= 1", nil, logger.APILog)
@@ -399,6 +438,14 @@ func ListSubscribers(dbInstance *db.Database, amfInstance *amf.AMF, mmeInstance 
 			filters.IMSIs = make([]string, 0, len(radioIMSIs))
 			for imsi := range radioIMSIs {
 				filters.IMSIs = append(filters.IMSIs, imsi)
+			}
+		}
+
+		if imsiValues != nil {
+			if filters.IMSIs != nil {
+				filters.IMSIs = intersect(filters.IMSIs, imsiValues)
+			} else {
+				filters.IMSIs = imsiValues
 			}
 		}
 

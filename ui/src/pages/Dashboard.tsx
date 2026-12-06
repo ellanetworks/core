@@ -7,6 +7,7 @@ import {
   Typography,
   Chip,
   Card,
+  type CardProps,
   CardHeader,
   CardContent,
   CardActionArea,
@@ -20,11 +21,9 @@ import {
   Tooltip,
 } from "@mui/material";
 import Grid from "@mui/material/Grid";
-import { useTheme } from "@mui/material/styles";
-import EastIcon from "@mui/icons-material/East";
-import WestIcon from "@mui/icons-material/West";
+import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
 import { PieChart } from "@mui/x-charts/PieChart";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -33,20 +32,20 @@ import {
   type ClusterHealthState,
 } from "@/queries/cluster";
 import { getMetrics } from "@/queries/metrics";
+import { getStatus } from "@/queries/status";
 import {
   listSubscribers,
+  listSubscribersByIMSI,
   type ListSubscribersResponse,
 } from "@/queries/subscribers";
+import { getOIDCLogin } from "@/queries/oidc";
+import { subscriberStatus } from "@/components/SubscriberStatusCell";
 import {
   listRadios,
   radioDisplayName,
   radioPath,
   type ListRadiosResponse,
 } from "@/queries/radios";
-import {
-  listRadioEvents,
-  type ListRadioEventsResponse,
-} from "@/queries/radio_events";
 import {
   getFlowReportStats,
   type FlowReportStatsResponse,
@@ -72,7 +71,6 @@ import {
   type TimeRangeFilter,
 } from "@/components/TimeRangePicker";
 import PageTitle from "@/components/PageTitle";
-import { PRODUCT } from "@/utils/product";
 
 const nf = new Intl.NumberFormat();
 const formatNumber = (n: number | null | undefined) =>
@@ -126,41 +124,44 @@ const parseMetrics = (raw: string): ParsedMetrics => {
   };
 };
 
-type KpiCardProps = {
-  title: React.ReactNode;
-  value?: React.ReactNode;
-  loading?: boolean;
-  error?: boolean;
-  onClick?: () => void;
-  children?: React.ReactNode;
-  minHeight?: number;
-  alignTop?: boolean;
+const headerSx = {
+  backgroundColor: "backgroundSubtle",
+  borderTopLeftRadius: 8,
+  borderTopRightRadius: 8,
+  "& .MuiCardHeader-title": { fontWeight: 600, fontSize: "1rem" },
 };
 
-function KpiCard({
+const titleLinkSx = {
+  textDecoration: "none",
+  color: "inherit",
+  "&:hover": { textDecoration: "underline" },
+};
+
+interface PanelProps extends Omit<CardProps, "title"> {
+  title: string;
+  to?: string;
+  loading?: boolean;
+  error?: boolean;
+  minHeight?: number;
+  alignTop?: boolean;
+  action?: React.ReactNode;
+  children?: React.ReactNode;
+}
+
+function Panel({
   title,
-  value,
+  to,
   loading,
   error,
-  onClick,
+  minHeight = 104,
+  alignTop,
+  action,
   children,
-  minHeight = 200,
-  alignTop = false,
-}: KpiCardProps) {
-  const body =
-    children ??
-    (loading ? (
-      <Skeleton width={120} height={40} />
-    ) : error ? (
-      <Typography variant="body2" color="error">
-        Failed to load data.
-      </Typography>
-    ) : (
-      <Typography variant="h4">{value}</Typography>
-    ));
-
-  const CardInner = (
+  ...cardProps
+}: PanelProps) {
+  return (
     <Card
+      {...cardProps}
       sx={{
         height: "100%",
         display: "flex",
@@ -170,16 +171,18 @@ function KpiCard({
       }}
     >
       <CardHeader
-        title={title}
-        sx={{
-          backgroundColor: "backgroundSubtle",
-          borderTopLeftRadius: 8,
-          borderTopRightRadius: 8,
-          "& .MuiCardHeader-title": {
-            fontWeight: 600,
-            fontSize: "1rem",
-          },
-        }}
+        title={
+          to ? (
+            <Box component={Link} to={to} sx={titleLinkSx}>
+              {title}
+            </Box>
+          ) : (
+            title
+          )
+        }
+        action={action}
+        slotProps={{ title: { component: "h3" } }}
+        sx={headerSx}
       />
       <CardContent
         sx={{
@@ -187,67 +190,234 @@ function KpiCard({
           display: "flex",
           alignItems: alignTop ? "flex-start" : "center",
           justifyContent: alignTop ? "flex-start" : "center",
-          minHeight: minHeight,
+          minHeight,
         }}
       >
-        {body}
+        {loading ? (
+          <Skeleton
+            variant="rounded"
+            width={alignTop ? "100%" : 120}
+            height={alignTop ? minHeight - 32 : 40}
+          />
+        ) : error ? (
+          <Typography variant="body2" color="error">
+            Failed to load data.
+          </Typography>
+        ) : (
+          children
+        )}
       </CardContent>
     </Card>
   );
+}
 
-  if (onClick) {
+interface KpiCardProps {
+  title: string;
+  hint: string;
+  value?: React.ReactNode;
+  loading?: boolean;
+  error?: boolean;
+  to?: string;
+}
+
+function KpiCard({ title, hint, value, to, ...state }: KpiCardProps) {
+  const content =
+    typeof value === "string" ? (
+      <Typography variant="h4">{value}</Typography>
+    ) : (
+      value
+    );
+
+  if (to) {
     return (
-      <CardActionArea
-        onClick={onClick}
-        sx={{ height: "100%", borderRadius: 3 }}
-      >
-        {CardInner}
-      </CardActionArea>
+      <Tooltip title={hint} arrow describeChild>
+        <CardActionArea
+          component={Link}
+          to={to}
+          sx={{ height: "100%", borderRadius: 3 }}
+        >
+          <Panel title={title} {...state}>
+            {content}
+          </Panel>
+        </CardActionArea>
+      </Tooltip>
     );
   }
 
-  return CardInner;
+  return (
+    <Tooltip title={hint} arrow describeChild>
+      <Box tabIndex={0} sx={{ height: "100%", borderRadius: 3 }}>
+        <Panel title={title} {...state}>
+          {content}
+        </Panel>
+      </Box>
+    </Tooltip>
+  );
 }
+
+function Section({
+  title,
+  first,
+  children,
+}: {
+  title: string;
+  first?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <Box component="section" aria-label={title}>
+      <Typography variant="h5" component="h2" sx={{ mt: first ? 0 : 3, mb: 2 }}>
+        {title}
+      </Typography>
+      <Grid container spacing={4} sx={{ alignItems: "stretch" }}>
+        {children}
+      </Grid>
+    </Box>
+  );
+}
+
+function SystemItem({
+  label,
+  hint,
+  loading,
+  children,
+}: {
+  label: string;
+  hint: string;
+  loading?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <Tooltip title={hint} arrow describeChild>
+      <Grid size={{ xs: 6, sm: 4, md: "grow" }} tabIndex={0}>
+        <Typography component="dt" variant="body2" color="textSecondary">
+          {label}
+        </Typography>
+        <Typography
+          component="dd"
+          variant="body1"
+          sx={{ m: 0, overflowWrap: "anywhere" }}
+        >
+          {loading ? <Skeleton width={80} /> : children}
+        </Typography>
+      </Grid>
+    </Tooltip>
+  );
+}
+
+export const formatUptime = (seconds: number): string => {
+  const s = Math.max(0, Math.floor(seconds));
+  const days = Math.floor(s / 86_400);
+  const hours = Math.floor((s % 86_400) / 3600);
+  const minutes = Math.floor((s % 3600) / 60);
+  if (days > 0) return `${days} d ${hours} h`;
+  if (hours > 0) return `${hours} h ${minutes} min`;
+  return `${minutes} min`;
+};
+
+const ENCRYPTION_KEYS: Record<string, { label: string; hint: string }> = {
+  file: {
+    label: "File",
+    hint: "A key file protects the stored subscriber credentials and secrets.",
+  },
+  pkcs11: {
+    label: "HSM",
+    hint: "A key on an HSM protects the stored subscriber credentials and secrets. The key never leaves the HSM.",
+  },
+};
+
+const SINGLE_NODE_HINT =
+  "A single node. Add nodes to keep the core working when one fails.";
 
 const HA_HINTS: Record<ClusterHealthState, string> = {
   healthy: "Healthy voters out of the cluster's total.",
-  degraded: "At least one node is unhealthy.",
+  degraded: "At least one voter is unhealthy.",
   no_leader:
     "No node holds leadership. The cluster cannot accept writes until enough voters recover.",
   unknown: "Cluster health could not be read from this node.",
 };
 
-const UNKNOWN_HA_HINT = HA_HINTS.unknown;
-
-const ClusterHealthValue: React.FC<{
-  loading: boolean;
-  health?: ClusterHealth;
-}> = ({ loading, health }) => {
-  if (loading) {
-    return <Skeleton width={120} height={40} />;
-  }
-
+function clusterHealth(health?: ClusterHealth): {
+  hint: string;
+  value: React.ReactNode;
+} {
   if (!health || health.state === "unknown") {
-    return <Chip label="Unknown" size="small" />;
+    return { hint: HA_HINTS.unknown, value: <Chip label="Unknown" /> };
   }
-
   if (health.state === "no_leader") {
-    return <Chip label="No leader" size="small" color="error" />;
+    return {
+      hint: HA_HINTS.no_leader,
+      value: <Chip label="No leader" color="error" />,
+    };
   }
+  const single = health.state === "healthy" && health.totalVoters === 1;
+  return {
+    hint: single ? SINGLE_NODE_HINT : HA_HINTS[health.state],
+    value: (
+      <Typography
+        variant="h4"
+        sx={{ color: health.state === "healthy" ? undefined : "error.main" }}
+      >
+        {`${health.healthyVoters}/${health.totalVoters}`}
+      </Typography>
+    ),
+  };
+}
 
-  return (
-    <Typography variant="h4">
-      {`${health.healthyVoters}/${health.totalVoters}`}
-    </Typography>
-  );
-};
+const TILE = { xs: 12, sm: 6, md: "grow" } as const;
+
+const failedToLoad = (q: { error: Error | null; data: unknown }) =>
+  !!q.error && q.data === undefined;
 
 const TOP_USERS = 10;
+
+function Meter({
+  value,
+  max,
+  label,
+  color,
+  sx,
+}: {
+  value: number;
+  max: number;
+  label: string;
+  color: string;
+  sx?: SxProps<Theme>;
+}) {
+  const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
+  return (
+    <Box
+      role="meter"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      sx={[
+        {
+          height: 8,
+          borderRadius: 4,
+          backgroundColor: "action.hover",
+          overflow: "hidden",
+        },
+        ...(Array.isArray(sx) ? sx : [sx]),
+      ]}
+    >
+      <Box
+        sx={{
+          height: "100%",
+          width: `${pct}%`,
+          minWidth: value > 0 ? 4 : 0,
+          borderRadius: 4,
+          backgroundColor: color,
+        }}
+      />
+    </Box>
+  );
+}
 
 const DEFAULT_RANGE: TimeRangeFilter = { relative: "7d" };
 
 const Dashboard = () => {
-  const navigate = useNavigate();
   const theme = useTheme();
   const { accessToken, authReady, role } = useAuth();
 
@@ -259,6 +429,9 @@ const Dashboard = () => {
     refetchOnWindowFocus: true,
     placeholderData: (prev) => prev,
   });
+
+  const statusQuery = useQuery({ queryKey: ["status"], queryFn: getStatus });
+  const ssoQuery = useQuery({ queryKey: ["oidcLogin"], queryFn: getOIDCLogin });
 
   const subscribersQuery = useQuery<ListSubscribersResponse>({
     queryKey: ["dashboardSubscribers"],
@@ -281,15 +454,6 @@ const Dashboard = () => {
   const metricsQuery = useQuery<ParsedMetrics>({
     queryKey: ["dashboardMetrics"],
     queryFn: async () => parseMetrics(await getMetrics()),
-    refetchInterval: 5000,
-    refetchOnWindowFocus: true,
-    placeholderData: (prev) => prev,
-  });
-
-  const radioEventsQuery = useQuery<ListRadioEventsResponse>({
-    queryKey: ["dashboardRadioEvents"],
-    queryFn: () => listRadioEvents(accessToken!, 1, 10),
-    enabled: authReady && !!accessToken,
     refetchInterval: 5000,
     refetchOnWindowFocus: true,
     placeholderData: (prev) => prev,
@@ -329,11 +493,6 @@ const Dashboard = () => {
   const subscriberCount = subscribersQuery.data?.total_count ?? null;
   const radioCount = radiosQuery.data?.total_count ?? null;
   const m = metricsQuery.data;
-  const networkLogs = radioEventsQuery.data?.items ?? [];
-  const metricsLoading = metricsQuery.isLoading;
-  const radiosLoading = radiosQuery.isLoading;
-  const subscribersLoading = subscribersQuery.isLoading;
-  const eventsLoading = radioEventsQuery.isLoading;
 
   const activeSessions = m?.pduSessions ?? null;
   const datapathMemory = m?.datapathMemoryBytes ?? null;
@@ -341,12 +500,13 @@ const Dashboard = () => {
   const databaseSize = m?.databaseSizeBytes ?? null;
   const allocatedIPs = m?.allocatedIPs ?? null;
   const totalIPs = m?.totalIPs ?? null;
-  const upSince = m?.processStart ? new Date(m.processStart * 1000) : null;
-
-  const clusterHealth = clusterHealthQuery.data;
-  const haCardHint = clusterHealth
-    ? HA_HINTS[clusterHealth.state]
-    : UNKNOWN_HA_HINT;
+  const startedAt = m?.processStart ?? null;
+  const ha = clusterHealth(clusterHealthQuery.data);
+  const encryptionKey = ENCRYPTION_KEYS[statusQuery.data?.encryptionKey ?? ""];
+  const metricCard = {
+    loading: metricsQuery.isPending,
+    error: failedToLoad(metricsQuery),
+  };
 
   const ipChart = useMemo(() => {
     const alloc = allocatedIPs ?? 0;
@@ -356,12 +516,13 @@ const Dashboard = () => {
   }, [allocatedIPs, totalIPs]);
 
   const protocolPieData = useMemo(() => {
-    if (!flowStatsQuery.data?.protocols?.length) return [];
+    const protocols = flowStatsQuery.data?.protocols ?? [];
+    if (!protocols.length) return [];
     const colorMap = buildProtocolColorMap(
-      flowStatsQuery.data.protocols.map((p) => p.protocol),
+      protocols.map((p) => p.protocol),
       theme.palette.chart,
     );
-    return flowStatsQuery.data.protocols.map((p) => ({
+    return protocols.map((p) => ({
       id: p.protocol,
       value: p.count,
       label: formatProtocol(p.protocol),
@@ -369,530 +530,327 @@ const Dashboard = () => {
     }));
   }, [flowStatsQuery.data, theme]);
 
+  const protocolTotal = protocolPieData.reduce((sum, r) => sum + r.value, 0);
+
   type TopUser = {
-    id: string;
-    subscriber: string;
+    imsi: string;
     roamer: boolean;
+    partner?: string;
     total_bytes: number;
     uplink_bytes: number;
     downlink_bytes: number;
   };
 
-  const topUsers: TopUser[] = useMemo(() => {
-    if (!usageQuery.data) return [];
-    const items: TopUser[] = [];
-    for (const usage of usageQuery.data as PerSubscriberUsage[]) {
-      items.push({
-        id: usage.imsi,
-        subscriber: usage.imsi,
-        roamer: usage.home_plmn !== undefined,
-        total_bytes: usage.total_bytes,
-        uplink_bytes: usage.uplink_bytes,
-        downlink_bytes: usage.downlink_bytes,
-      });
-    }
-    return items.slice(0, TOP_USERS);
-  }, [usageQuery.data]);
+  const topUsers: TopUser[] = useMemo(
+    () =>
+      ((usageQuery.data ?? []) as PerSubscriberUsage[])
+        .filter((u) => u.total_bytes > 0)
+        .slice(0, TOP_USERS)
+        .map((u) => ({
+          imsi: u.imsi,
+          roamer: u.home_plmn !== undefined,
+          partner: u.roaming_partner,
+          total_bytes: u.total_bytes,
+          uplink_bytes: u.uplink_bytes,
+          downlink_bytes: u.downlink_bytes,
+        })),
+    [usageQuery.data],
+  );
+
+  const topIMSIs = topUsers.filter((u) => !u.roamer).map((u) => u.imsi);
+
+  const topSubscribersQuery = useQuery({
+    queryKey: ["dashboardTopSubscribers", topIMSIs],
+    queryFn: () => listSubscribersByIMSI(accessToken!, topIMSIs),
+    enabled: authReady && !!accessToken && topIMSIs.length > 0,
+    refetchInterval: 10000,
+    placeholderData: (prev) => prev,
+  });
+
+  const subscriberByIMSI = new Map(
+    (topSubscribersQuery.data?.items ?? []).map((s) => [s.imsi, s]),
+  );
 
   return (
     <Box
       sx={{ pt: 6, pb: 4, maxWidth: MAX_WIDTH, mx: "auto", px: PAGE_PADDING_X }}
     >
-      <Box sx={{ mb: 3 }}>
-        <PageTitle title={PRODUCT.name} documentTitle="Dashboard" />
-      </Box>
+      <PageTitle title="Dashboard" sx={{ mb: 3 }} />
 
-      <Typography variant="h5" component="h2" sx={{ mb: 2 }}>
-        Network Status
-      </Typography>
-
-      <Grid
-        container
-        spacing={4}
-        sx={{ alignItems: "stretch", justifyContent: "flex-start" }}
-      >
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Tooltip
-            title="Number of radio base stations (gNBs / eNBs) connected to this core"
-            arrow
-          >
-            <Box>
-              <KpiCard
-                title="Radios"
-                loading={radiosLoading}
-                error={!!radiosQuery.error}
-                value={formatNumber(radioCount)}
-                onClick={() => navigate("/radios")}
-              />
-            </Box>
-          </Tooltip>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Tooltip
-            title="Total number of subscribers provisioned in the network"
-            arrow
-          >
-            <Box>
-              <KpiCard
-                title="Subscribers"
-                loading={subscribersLoading}
-                error={!!subscribersQuery.error}
-                value={formatNumber(subscriberCount)}
-                onClick={() => navigate("/subscribers")}
-              />
-            </Box>
-          </Tooltip>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Tooltip
-            title="Number of active sessions (devices currently connected with data sessions)"
-            arrow
-          >
-            <Box>
-              <KpiCard
-                title="Active Sessions"
-                loading={metricsLoading}
-                error={!!metricsQuery.error}
-                value={formatNumber(activeSessions)}
-              />
-            </Box>
-          </Tooltip>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Tooltip title={haCardHint} arrow>
-            <Box>
-              <KpiCard
-                title="High Availability"
-                onClick={
-                  role === "Admin" ? () => navigate("/cluster") : undefined
-                }
-              >
-                <ClusterHealthValue
-                  loading={clusterHealthQuery.isLoading}
-                  health={clusterHealth}
-                />
-              </KpiCard>
-            </Box>
-          </Tooltip>
-        </Grid>
-      </Grid>
-
-      <Typography variant="h5" component="h2" sx={{ mt: 4, mb: 2 }}>
-        Control Plane
-      </Typography>
-
-      <Grid
-        container
-        spacing={4}
-        sx={{ alignItems: "stretch", justifyContent: "flex-start" }}
-      >
-        <Grid size={{ xs: 12, sm: 12, md: 4 }}>
+      <Section title="Network Status" first>
+        <Grid size={TILE}>
           <KpiCard
-            title="IP Allocation"
-            loading={metricsLoading}
-            error={!!metricsQuery.error}
-            minHeight={240}
-          >
-            {metricsLoading ? (
-              <Skeleton variant="rounded" width="100%" height={200} />
-            ) : (
-              <Box sx={{ width: "100%", height: 220 }}>
-                <PieChart
-                  series={[
-                    {
-                      data: [
-                        { id: 0, value: ipChart.alloc, label: "Allocated" },
-                        { id: 1, value: ipChart.available, label: "Available" },
-                      ],
-                      innerRadius: 40,
-                      outerRadius: 100,
-                      paddingAngle: 2,
-                      cornerRadius: 5,
-                    },
-                  ]}
-                  height={220}
-                  width={undefined}
-                />
-                <Typography
-                  variant="body2"
-                  color="textSecondary"
-                  sx={{ mt: 1 }}
-                >
-                  {ipChart.total > 0
-                    ? `${Math.round((ipChart.alloc / ipChart.total) * 100)}% used`
-                    : "N/A"}
+            title="Radios"
+            hint="Number of radio base stations (gNBs / eNBs) connected to this core"
+            loading={radiosQuery.isPending}
+            error={failedToLoad(radiosQuery)}
+            value={formatNumber(radioCount)}
+            to="/radios"
+          />
+        </Grid>
+        <Grid size={TILE}>
+          <KpiCard
+            title="Subscribers"
+            hint="Total number of subscribers provisioned in the network"
+            loading={subscribersQuery.isPending}
+            error={failedToLoad(subscribersQuery)}
+            value={formatNumber(subscriberCount)}
+            to="/subscribers"
+          />
+        </Grid>
+        <Grid size={TILE}>
+          <KpiCard
+            title="Active Sessions"
+            hint="Number of active sessions (devices currently connected with data sessions)"
+            {...metricCard}
+            value={formatNumber(activeSessions)}
+          />
+        </Grid>
+        <Grid size={TILE}>
+          <KpiCard
+            title="High Availability"
+            hint={ha.hint}
+            loading={clusterHealthQuery.isPending}
+            value={ha.value}
+            to={role === "Admin" ? "/cluster" : undefined}
+          />
+        </Grid>
+      </Section>
+
+      <Grid container spacing={4} sx={{ mt: 4, alignItems: "stretch" }}>
+        <Grid
+          size={{ xs: 12, md: 4 }}
+          sx={{ display: "flex", flexDirection: "column", gap: 4 }}
+        >
+          <Box sx={{ flex: 1, display: "flex", flexDirection: "column" }}>
+            <Panel
+              title="IP Allocation"
+              {...metricCard}
+              action={
+                ipChart.total > 0 && (
+                  <Typography variant="body2" color="textSecondary">
+                    {`${Math.round((ipChart.alloc / ipChart.total) * 100)}% used`}
+                  </Typography>
+                )
+              }
+            >
+              <Box sx={{ width: "100%" }}>
+                <Typography variant="h4" component="p">
+                  {nf.format(ipChart.alloc)}
+                  <Typography
+                    component="span"
+                    variant="body1"
+                    color="textSecondary"
+                    sx={{ ml: 1 }}
+                  >
+                    {`of ${nf.format(ipChart.total)} addresses`}
+                  </Typography>
                 </Typography>
-              </Box>
-            )}
-          </KpiCard>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 12, md: 8 }}>
-          <KpiCard
-            title={
-              <Box
-                component={Link}
-                to="/radios/events"
-                sx={{
-                  textDecoration: "none",
-                  color: "inherit",
-                  "&:hover": { textDecoration: "underline" },
-                  cursor: "pointer",
-                }}
-              >
-                Recent Network Events
-              </Box>
-            }
-            loading={eventsLoading}
-            minHeight={240}
-            alignTop
-          >
-            {radioEventsQuery.error ? (
-              <Typography color="error" sx={{ p: 2 }}>
-                Failed to fetch radio events.
-              </Typography>
-            ) : (
-              <TableContainer
-                sx={{
-                  width: "100%",
-                  maxHeight: 220,
-                  overflowY: "auto",
-                }}
-              >
-                <Table
-                  size="small"
-                  stickyHeader
-                  aria-label="recent-network-events"
-                >
-                  <TableHead>
-                    <TableRow>
-                      <TableCell
-                        sx={{
-                          fontWeight: 600,
-                          width: 150,
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        Timestamp
-                      </TableCell>
-
-                      <TableCell sx={{ fontWeight: 600, whiteSpace: "nowrap" }}>
-                        Radio
-                      </TableCell>
-
-                      <TableCell sx={{ fontWeight: 600, minWidth: 220 }}>
-                        Message Type
-                      </TableCell>
-
-                      <TableCell
-                        sx={{
-                          fontWeight: 600,
-                          whiteSpace: "nowrap",
-                          width: 90,
-                          textAlign: "center",
-                        }}
-                      >
-                        Direction
-                      </TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {(networkLogs ?? []).slice(0, 10).map((row) => {
-                      const dirIcon =
-                        row.direction === "outbound" ? (
-                          <EastIcon
-                            fontSize="small"
-                            sx={{ color: theme.palette.info.main }}
-                          />
-                        ) : row.direction === "inbound" ? (
-                          <WestIcon
-                            fontSize="small"
-                            sx={{ color: theme.palette.success.main }}
-                          />
-                        ) : null;
-                      const dirTitle =
-                        row.direction === "inbound"
-                          ? "Receive (inbound)"
-                          : row.direction === "outbound"
-                            ? "Send (outbound)"
-                            : "";
-                      return (
-                        <TableRow key={row.id} hover>
-                          <TableCell sx={{ whiteSpace: "nowrap" }}>
-                            {formatDateTime(row.timestamp, { seconds: true })}
-                          </TableCell>
-
-                          <TableCell sx={{ whiteSpace: "nowrap" }}>
-                            {row.radio_ref ? (
-                              <Link
-                                to={`/radios/${radioPath(row.radio_ref)}`}
-                                style={{ textDecoration: "none" }}
-                              >
-                                <Typography
-                                  variant="body2"
-                                  sx={{
-                                    color: theme.palette.link,
-                                    textDecoration: "underline",
-                                    "&:hover": { textDecoration: "underline" },
-                                  }}
-                                >
-                                  {radioDisplayName(row.radio, row.radio_ref)}
-                                </Typography>
-                              </Link>
-                            ) : (
-                              <Typography variant="body2" color="textSecondary">
-                                {row.radio || "—"}
-                              </Typography>
-                            )}
-                          </TableCell>
-
-                          <TableCell
-                            sx={{
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                            }}
-                            title={row.message_type}
-                          >
-                            {row.message_type}
-                          </TableCell>
-
-                          <TableCell sx={{ textAlign: "center" }}>
-                            {dirIcon && (
-                              <Tooltip title={dirTitle}>{dirIcon}</Tooltip>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                    {(!networkLogs || networkLogs.length === 0) && (
-                      <TableRow>
-                        <TableCell colSpan={4}>
-                          <Typography variant="body2" color="textSecondary">
-                            No network events.
-                          </Typography>
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
-          </KpiCard>
-        </Grid>
-      </Grid>
-
-      <Typography variant="h5" component="h2" sx={{ mt: 4, mb: 2 }}>
-        User Plane
-      </Typography>
-
-      <Grid
-        container
-        spacing={4}
-        sx={{ alignItems: "stretch", justifyContent: "flex-start" }}
-      >
-        <Grid size={{ xs: 12, sm: 12, md: 4 }}>
-          <KpiCard
-            title={
-              <Box
-                component={Link}
-                to="/traffic/flows"
-                sx={{
-                  textDecoration: "none",
-                  color: "inherit",
-                  "&:hover": { textDecoration: "underline" },
-                  cursor: "pointer",
-                }}
-              >
-                Flow Protocols (Last 7 days)
-              </Box>
-            }
-            loading={flowStatsQuery.isLoading}
-            minHeight={240}
-          >
-            {flowStatsQuery.isLoading ? (
-              <Skeleton variant="rounded" width="100%" height={200} />
-            ) : protocolPieData.length === 0 ? (
-              <Typography variant="body2" color="textSecondary">
-                No flow data available.
-              </Typography>
-            ) : (
-              <Box sx={{ width: "100%", height: 220 }}>
-                <PieChart
-                  series={[
-                    {
-                      data: protocolPieData,
-                      innerRadius: 40,
-                      outerRadius: 100,
-                      paddingAngle: 2,
-                      cornerRadius: 5,
-                      valueFormatter: (item) =>
-                        formatCountShare(
-                          item.value,
-                          protocolPieData.reduce((s, d) => s + d.value, 0),
-                          "flow",
-                        ),
-                    },
-                  ]}
-                  height={220}
-                  width={undefined}
+                <Meter
+                  value={ipChart.alloc}
+                  max={ipChart.total}
+                  label="IP addresses allocated"
+                  color={theme.palette.chart.series[0]}
+                  sx={{ mt: 1.5 }}
                 />
               </Box>
-            )}
-          </KpiCard>
+            </Panel>
+          </Box>
+          <Box sx={{ flex: 1, display: "flex", flexDirection: "column" }}>
+            <Panel
+              title="Flow Protocols (Last 7 days)"
+              to="/traffic/flows"
+              loading={flowStatsQuery.isPending}
+              error={failedToLoad(flowStatsQuery)}
+              action={
+                protocolTotal > 0 && (
+                  <Typography variant="body2" color="textSecondary">
+                    {`${nf.format(protocolTotal)} ${protocolTotal === 1 ? "flow" : "flows"}`}
+                  </Typography>
+                )
+              }
+            >
+              {protocolPieData.length === 0 ? (
+                <Typography variant="body2" color="textSecondary">
+                  No flow data available.
+                </Typography>
+              ) : (
+                <Box sx={{ width: "100%", height: "100%", minHeight: 180 }}>
+                  <PieChart
+                    series={[
+                      {
+                        data: protocolPieData,
+                        innerRadius: "38%",
+                        outerRadius: "100%",
+                        paddingAngle: 2,
+                        cornerRadius: 5,
+                        valueFormatter: (item) =>
+                          formatCountShare(item.value, protocolTotal, "flow"),
+                      },
+                    ]}
+                  />
+                </Box>
+              )}
+            </Panel>
+          </Box>
         </Grid>
-        <Grid size={{ xs: 12, sm: 12, md: 8 }}>
-          <KpiCard
-            title={
-              <Box
-                component={Link}
-                to="/traffic/usage"
-                sx={{
-                  textDecoration: "none",
-                  color: "inherit",
-                  "&:hover": { textDecoration: "underline" },
-                  cursor: "pointer",
-                }}
-              >
-                Top 10 Data Users (Last 7 days)
-              </Box>
-            }
-            loading={usageQuery.isLoading}
-            minHeight={240}
+        <Grid size={{ xs: 12, md: 8 }}>
+          <Panel
+            title="Top Data Users (Last 7 days)"
+            to="/traffic/usage"
+            loading={usageQuery.isPending}
+            error={failedToLoad(usageQuery)}
+            minHeight={150}
             alignTop
           >
-            {usageQuery.isLoading ? (
-              <Skeleton variant="rounded" width="100%" height={200} />
-            ) : topUsers.length === 0 ? (
+            {topUsers.length === 0 ? (
               <Typography variant="body2" color="textSecondary">
                 No usage data available.
               </Typography>
             ) : (
-              <TableContainer
-                sx={{
-                  width: "100%",
-                  maxHeight: 220,
-                  overflowY: "auto",
-                }}
-              >
-                <Table size="small" stickyHeader aria-label="top-data-users">
+              <TableContainer sx={{ width: "100%" }}>
+                <Table size="small" aria-label="top-data-users">
                   <TableHead>
                     <TableRow>
-                      <TableCell sx={{ fontWeight: 600, minWidth: 160 }}>
-                        Subscriber
-                      </TableCell>
+                      <TableCell sx={{ fontWeight: 600 }}>Subscriber</TableCell>
+                      <TableCell sx={{ fontWeight: 600 }}>Number</TableCell>
+                      <TableCell sx={{ fontWeight: 600 }}>Status</TableCell>
+                      <TableCell sx={{ fontWeight: 600 }}>Radio</TableCell>
                       <TableCell sx={{ fontWeight: 600 }} align="right">
-                        Downlink
-                      </TableCell>
-                      <TableCell sx={{ fontWeight: 600 }} align="right">
-                        Uplink
-                      </TableCell>
-                      <TableCell sx={{ fontWeight: 600 }} align="right">
-                        Total
+                        Data
                       </TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {topUsers.map((row) => (
-                      <TableRow key={row.id} hover>
-                        <TableCell>
-                          <Link
-                            to={`/subscribers/${row.roamer ? "roamers/" : ""}${encodeURIComponent(row.subscriber)}`}
-                            style={{ textDecoration: "none" }}
-                          >
-                            <Typography
-                              variant="body2"
-                              sx={{
-                                color: theme.palette.link,
-                                textDecoration: "underline",
-                                "&:hover": { textDecoration: "underline" },
-                              }}
+                    {topUsers.map((row) => {
+                      const sub = subscriberByIMSI.get(row.imsi);
+                      const radioRef = sub?.status.last_seen_radio_ref;
+                      return (
+                        <TableRow key={row.imsi} hover>
+                          <TableCell sx={{ whiteSpace: "nowrap" }}>
+                            <Link
+                              to={`/subscribers/${row.roamer ? "roamers/" : ""}${encodeURIComponent(row.imsi)}`}
+                              style={{ color: theme.palette.link }}
                             >
-                              {row.subscriber}
-                            </Typography>
-                          </Link>
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatBytesAutoUnit(row.downlink_bytes)}
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatBytesAutoUnit(row.uplink_bytes)}
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatBytesAutoUnit(row.total_bytes)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                              {row.imsi}
+                            </Link>
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: "nowrap" }}>
+                            {row.roamer
+                              ? `Roamer${row.partner ? ` · ${row.partner}` : ""}`
+                              : sub?.msisdn || "—"}
+                          </TableCell>
+                          <TableCell>
+                            {row.roamer ? (
+                              "—"
+                            ) : (
+                              <Chip
+                                size="small"
+                                label={subscriberStatus(sub?.status).label}
+                                color={subscriberStatus(sub?.status).color}
+                              />
+                            )}
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: "nowrap" }}>
+                            {radioRef ? (
+                              <Link
+                                to={`/radios/${radioPath(radioRef)}`}
+                                style={{ color: theme.palette.link }}
+                              >
+                                {radioDisplayName(
+                                  sub?.status.last_seen_radio ?? "",
+                                  radioRef,
+                                )}
+                              </Link>
+                            ) : (
+                              "—"
+                            )}
+                          </TableCell>
+                          <Tooltip
+                            title={`Downlink ${formatBytesAutoUnit(row.downlink_bytes)} · Uplink ${formatBytesAutoUnit(row.uplink_bytes)}`}
+                            arrow
+                            describeChild
+                          >
+                            <TableCell align="right" tabIndex={0}>
+                              {formatBytesAutoUnit(row.total_bytes)}
+                            </TableCell>
+                          </Tooltip>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               </TableContainer>
             )}
-          </KpiCard>
+          </Panel>
         </Grid>
       </Grid>
 
-      <Typography variant="h5" component="h2" sx={{ mt: 4, mb: 2 }}>
-        System
-      </Typography>
-
-      <Grid
-        container
-        spacing={4}
-        sx={{ alignItems: "stretch", justifyContent: "flex-start" }}
-      >
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Tooltip
-            title="Kernel memory held by the eBPF data plane packet-processing tables."
-            arrow
-          >
-            <Box>
-              <KpiCard
-                title="Datapath Memory"
-                loading={metricsLoading}
-                error={!!metricsQuery.error}
-                value={formatMemory(datapathMemory)}
-              />
-            </Box>
-          </Tooltip>
+      <Section title="System">
+        <Grid size={12}>
+          <Card sx={{ borderRadius: 3, boxShadow: 2, p: 2 }}>
+            <Grid container spacing={2} component="dl" sx={{ m: 0 }}>
+              <SystemItem
+                label="Encryption Key"
+                hint={
+                  encryptionKey?.hint ??
+                  "Where the encryption key of this core is."
+                }
+                loading={statusQuery.isPending}
+              >
+                {encryptionKey?.label ?? "N/A"}
+              </SystemItem>
+              <SystemItem
+                label="Uptime"
+                hint={
+                  startedAt === null
+                    ? "Time since the core process was started."
+                    : `Started ${formatDateTime(new Date(startedAt * 1000).toISOString())}.`
+                }
+                loading={metricsQuery.isPending}
+              >
+                {startedAt === null
+                  ? "N/A"
+                  : formatUptime(metricsQuery.dataUpdatedAt / 1000 - startedAt)}
+              </SystemItem>
+              <SystemItem
+                label="Process Memory"
+                hint="Total RAM used by the core process, including program code and runtime overhead."
+                loading={metricsQuery.isPending}
+              >
+                {formatMemory(processMemory)}
+              </SystemItem>
+              <SystemItem
+                label="Datapath Memory"
+                hint="Kernel memory held by the eBPF data plane packet-processing tables."
+                loading={metricsQuery.isPending}
+              >
+                {formatMemory(datapathMemory)}
+              </SystemItem>
+              <SystemItem
+                label="Database Size"
+                hint="Size of the database file on disk"
+                loading={metricsQuery.isPending}
+              >
+                {formatMemory(databaseSize)}
+              </SystemItem>
+              <SystemItem
+                label="Single Sign-On"
+                hint="Whether users can log in with your identity provider over OpenID Connect."
+                loading={ssoQuery.isPending}
+              >
+                {!ssoQuery.data
+                  ? "N/A"
+                  : !ssoQuery.data.enabled
+                    ? "Off"
+                    : ssoQuery.data.display_name
+                      ? `On · ${ssoQuery.data.display_name}`
+                      : "On"}
+              </SystemItem>
+            </Grid>
+          </Card>
         </Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Tooltip
-            title="Total RAM used by the core process, including program code and runtime overhead."
-            arrow
-          >
-            <Box>
-              <KpiCard
-                title="Process Memory"
-                loading={metricsLoading}
-                error={!!metricsQuery.error}
-                value={formatMemory(processMemory)}
-              />
-            </Box>
-          </Tooltip>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Tooltip title="Size of the database file on disk" arrow>
-            <Box>
-              <KpiCard
-                title="Database Size"
-                loading={metricsLoading}
-                error={!!metricsQuery.error}
-                value={formatMemory(databaseSize)}
-              />
-            </Box>
-          </Tooltip>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Tooltip title="Time when the core process was started" arrow>
-            <Box>
-              <KpiCard
-                title="Up Since"
-                loading={metricsLoading}
-                error={!!metricsQuery.error}
-                value={upSince ? formatDateTime(upSince.toISOString()) : "N/A"}
-              />
-            </Box>
-          </Tooltip>
-        </Grid>
-      </Grid>
+      </Section>
     </Box>
   );
 };

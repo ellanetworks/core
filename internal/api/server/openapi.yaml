@@ -1024,6 +1024,16 @@ paths:
             type: string
             maxLength: 254
           description: Substring match on IMSI or description, ASCII case-insensitive.
+        - name: imsi
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 100
+            items:
+              type: string
+          description: Only the subscribers with these IMSIs. Repeat for each IMSI.
       responses:
         "200":
           description: Paginated list of subscribers.
@@ -5019,9 +5029,13 @@ components:
           type: integer
           format: uint64
           description: Last Raft log index this node's datapath enforces.
+        encryptionKey:
+          type: string
+          enum: [file, pkcs11]
+          description: Where this node's encryption key is, encryption.key.type from its configuration file.
         cluster:
           $ref: "#/components/schemas/ClusterStatus"
-      required: [version, revision, initialized, ready, schemaVersion, datapathRevision, cluster]
+      required: [version, revision, initialized, ready, schemaVersion, datapathRevision, encryptionKey, cluster]
 
     StatusResponseEnvelope:
       type: object
