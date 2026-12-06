@@ -314,11 +314,17 @@ func validateText(name, s string, maxLength int, required bool) error {
 	return nil
 }
 
-func (l *Live) Reload(o db.OIDC) {
-	o = clone(o)
-
+func (l *Live) Reload(ctx context.Context, load func(context.Context) (db.OIDC, error)) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	o, err := load(ctx)
+	if err != nil {
+		return err
+	}
+
+	o = clone(o)
 	l.current.Store(&o)
+
+	return nil
 }

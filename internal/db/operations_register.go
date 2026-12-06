@@ -270,6 +270,7 @@ var (
 var (
 	opUpsertNodeCert        = registerChangesetOp("UpsertClusterNodeCert", (*Database).applyUpsertNodeCert, AffectsTopic(TopicClusterNodeCerts))
 	opDeleteNodeCert        = registerChangesetOp("DeleteClusterNodeCert", (*Database).applyDeleteNodeCert, AffectsTopic(TopicClusterNodeCerts))
+	opRecordRemovedNode     = registerChangesetOp("RecordRemovedClusterNode", (*Database).applyRecordRemovedNode, RequireSchema(RemovedNodesSchema), AffectsTopic(TopicClusterNodeCerts))
 	opMintJoinToken         = registerChangesetOp("MintJoinToken", (*Database).applyInsertJoinToken)
 	opConsumeJoinToken      = registerChangesetOp("ConsumeJoinToken", (*Database).applyConsumeJoinToken)
 	opRedeemJoinToken       = registerChangesetOpReturning[redeemJoinTokenPayload, *RedeemJoinTokenResult]("RedeemJoinToken", (*Database).applyRedeemJoinToken, AffectsTopic(TopicClusterNodeCerts))

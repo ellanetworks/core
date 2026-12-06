@@ -366,23 +366,22 @@ func TestClusterConversionOfLegacyStandaloneStore(t *testing.T) {
 			t.Fatalf("read schema: %v", err)
 		}
 
-		if applied == SchemaVersion() {
-			break
-		}
-
 		if applied < liveSchema {
 			t.Fatalf("live schema rolled back to %d (want >= %d): conversion restored the legacy snapshot", applied, liveSchema)
 		}
 
+		servers := database.RaftServers()
+		realigned := len(servers) == 1 && servers[0].Address == addr
+
+		if applied == SchemaVersion() && realigned {
+			break
+		}
+
 		if ctx.Err() != nil {
-			t.Fatalf("schema stuck at %d after conversion, want %d", applied, SchemaVersion())
+			t.Fatalf("after conversion: schema %d (want %d), servers %+v (want the sole server at %s)", applied, SchemaVersion(), servers, addr)
 		}
 
 		time.Sleep(50 * time.Millisecond)
-	}
-
-	if servers := database.RaftServers(); len(servers) != 1 || servers[0].Address != addr {
-		t.Fatalf("sole server must be realigned to %s, got %+v", addr, servers)
 	}
 
 	closed = true

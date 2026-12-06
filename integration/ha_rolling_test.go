@@ -277,6 +277,10 @@ func TestIntegrationHARollingUpgrade(t *testing.T) {
 		}
 	}
 
+	if err := waitForMembersUnlocked(ctx, clients[0], len(clients), 2*time.Minute); err != nil {
+		t.Fatalf("encryption keys not unlocked on every node after the roll: %v", err)
+	}
+
 	if targetSchema < commandCutoverSchema {
 		t.Fatalf("target schema %d is below the command cut-over schema %d", targetSchema, commandCutoverSchema)
 	}
@@ -550,6 +554,44 @@ func waitForClusterHealth(ctx context.Context, c *client.Client, wantVoters int,
 			lastErr = fmt.Errorf("healthyVoters=%v, want %d", h.HealthyVoters, wantVoters)
 		default:
 			return nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+
+	return fmt.Errorf("timeout after %s: %w", timeout, lastErr)
+}
+
+func waitForMembersUnlocked(ctx context.Context, c *client.Client, wantMembers int, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+
+	var lastErr error
+
+	for time.Now().Before(deadline) {
+		members, err := c.ListClusterMembers(ctx)
+
+		switch {
+		case err != nil:
+			lastErr = err
+		case len(members) != wantMembers:
+			lastErr = fmt.Errorf("%d members, want %d", len(members), wantMembers)
+		default:
+			lastErr = nil
+
+			for _, m := range members {
+				if m.Locked || m.LocalTerm == 0 {
+					lastErr = fmt.Errorf("node %s: locked=%t localTerm=%d", m.NodeID, m.Locked, m.LocalTerm)
+					break
+				}
+			}
+
+			if lastErr == nil {
+				return nil
+			}
 		}
 
 		select {

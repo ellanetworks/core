@@ -160,6 +160,9 @@ CREATE TABLE "cluster_members"(nodeID TEXT PRIMARY KEY,apiAddress TEXT NOT NULL,
 -- table cluster_node_certs
 CREATE TABLE "cluster_node_certs"(nodeID TEXT PRIMARY KEY,fingerprint TEXT NOT NULL UNIQUE,certPEM TEXT NOT NULL,addedAt INTEGER NOT NULL);
 
+-- table cluster_removed_nodes
+CREATE TABLE cluster_removed_nodes(nodeID TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,removedAt INTEGER NOT NULL);
+
 -- table daily_usage
 CREATE TABLE "daily_usage"(epochDay INTEGER NOT NULL,imsi TEXT NOT NULL CHECK(length(imsi)BETWEEN 6 AND 15 AND imsi NOT GLOB '*[^0-9]*'),mcc TEXT CHECK(mcc GLOB '[0-9][0-9][0-9]'),mnc TEXT CHECK(mnc GLOB '[0-9][0-9]' OR mnc GLOB '[0-9][0-9][0-9]'),bytesUplink INTEGER NOT NULL DEFAULT 0 CHECK(bytesUplink >= 0),bytesDownlink INTEGER NOT NULL DEFAULT 0 CHECK(bytesDownlink >= 0),PRIMARY KEY(epochDay,imsi),CHECK((mcc IS NULL)=(mnc IS NULL)),CHECK(mcc IS NULL OR substr(imsi,1,length(mcc)+ length(mnc))= mcc || mnc));
 

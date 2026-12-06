@@ -5,6 +5,7 @@ package oidc
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"testing"
 	"time"
@@ -38,11 +39,19 @@ func TestLoginCookie(t *testing.T) {
 		t.Fatalf("sealing twice gave the same value: %v", err)
 	}
 
+	raw, err := base64.RawURLEncoding.DecodeString(sealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw[len(raw)-1] ^= 1
+	tampered := base64.RawURLEncoding.EncodeToString(raw)
+
 	refused := map[string]func() (Login, error){
 		"expired":      func() (Login, error) { return Open(key, "cookie", sealed, now.Add(LoginLifetime)) },
 		"another name": func() (Login, error) { return Open(key, "other", sealed, now) },
 		"another key":  func() (Login, error) { return Open(bytes.Repeat([]byte{8}, 32), "cookie", sealed, now) },
-		"tampered":     func() (Login, error) { return Open(key, "cookie", sealed[:len(sealed)-2]+"AA", now) },
+		"tampered":     func() (Login, error) { return Open(key, "cookie", tampered, now) },
 		"not base64":   func() (Login, error) { return Open(key, "cookie", "!!!", now) },
 		"too short":    func() (Login, error) { return Open(key, "cookie", "AAAA", now) },
 		"empty":        func() (Login, error) { return Open(key, "cookie", "", now) },

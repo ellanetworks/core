@@ -662,3 +662,59 @@ func TestClusterStatusIncluded(t *testing.T) {
 		t.Fatalf("expected version to be non-empty")
 	}
 }
+
+func TestRemoveClusterMember_RecordsTheRemovedNode(t *testing.T) {
+	env, err := setupServerWithRaft(filepath.Join(t.TempDir(), "db.sqlite3"))
+	if err != nil {
+		t.Fatalf("couldn't create test server: %s", err)
+	}
+	defer env.Server.Close()
+
+	client := newTestClient(env.Server)
+
+	token, err := initializeAndRefresh(env.Server.URL, client)
+	if err != nil {
+		t.Fatalf("couldn't initialize: %s", err)
+	}
+
+	ctx := context.Background()
+
+	const removedNodeID = "42"
+
+	if err := env.DB.UpsertClusterMember(ctx, &db.ClusterMember{NodeID: removedNodeID, APIAddress: "http://10.0.0.42:5000", BinaryVersion: "test"}); err != nil {
+		t.Fatalf("upsert cluster member: %s", err)
+	}
+
+	if err := env.DB.UpsertClusterNodeCert(ctx, &db.ClusterNodeCert{NodeID: removedNodeID, Fingerprint: "sha256:42", CertPEM: "PEM-42", AddedAt: 1}); err != nil {
+		t.Fatalf("upsert node cert: %s", err)
+	}
+
+	status, msg, err := removeClusterMemberWithForce(env.Server.URL, client, token, removedNodeID, true)
+	if err != nil {
+		t.Fatalf("request failed: %s", err)
+	}
+
+	if status != http.StatusOK {
+		t.Fatalf("expected 200 on remove, got %d (body: %s)", status, msg)
+	}
+
+	removed, err := env.DB.ListRemovedClusterNodes(ctx)
+	if err != nil {
+		t.Fatalf("list removed nodes: %s", err)
+	}
+
+	if len(removed) != 1 || removed[0].NodeID != removedNodeID || removed[0].Fingerprint != "sha256:42" {
+		t.Fatalf("removed nodes = %+v, want node %s with fingerprint sha256:42", removed, removedNodeID)
+	}
+
+	certs, err := env.DB.ListClusterNodeCerts(ctx)
+	if err != nil {
+		t.Fatalf("list node certs: %s", err)
+	}
+
+	for _, c := range certs {
+		if c.NodeID == removedNodeID {
+			t.Fatalf("the removed node's pin is still present")
+		}
+	}
+}
