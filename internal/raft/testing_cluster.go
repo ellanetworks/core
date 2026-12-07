@@ -170,37 +170,11 @@ func SetupTestClusterWithAppliers(t testing.TB, n int, newApplier func() Applier
 		t.Fatalf("wait for leader: %v", err)
 	}
 
-	if err := tc.barrier(10 * time.Second); err != nil {
+	if err := tc.nodes[0].mgr.raft.Barrier(5 * time.Second).Error(); err != nil {
 		t.Fatalf("barrier: %v", err)
 	}
 
 	return tc
-}
-
-func (tc *TestCluster) barrier(timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-
-	for {
-		leader := tc.WaitForLeader(time.Until(deadline))
-		if leader == nil {
-			return errors.New("no leader")
-		}
-
-		err := leader.raft.Barrier(time.Until(deadline)).Error()
-		if err == nil {
-			return nil
-		}
-
-		if !errors.Is(err, hraft.ErrLeadershipLost) && !errors.Is(err, hraft.ErrNotLeader) {
-			return err
-		}
-
-		if time.Now().After(deadline) {
-			return err
-		}
-
-		time.Sleep(20 * time.Millisecond)
-	}
 }
 
 func (tc *TestCluster) startNode(node *testNode) {
@@ -211,9 +185,9 @@ func (tc *TestCluster) startNode(node *testNode) {
 		RaftID:             node.nodeID,
 		BindAddress:        node.addr,
 		AdvertiseAddress:   node.addr,
-		HeartbeatTimeout:   50 * time.Millisecond,
-		ElectionTimeout:    50 * time.Millisecond,
-		LeaderLeaseTimeout: 50 * time.Millisecond,
+		HeartbeatTimeout:   200 * time.Millisecond,
+		ElectionTimeout:    200 * time.Millisecond,
+		LeaderLeaseTimeout: 100 * time.Millisecond,
 		CommitTimeout:      5 * time.Millisecond,
 		SnapshotInterval:   time.Second,
 		SnapshotThreshold:  100,
