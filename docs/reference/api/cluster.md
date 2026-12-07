@@ -29,7 +29,7 @@ None
             "amfPointer": 1,
             "raftAddress": "10.0.0.1:7000",
             "apiAddress": "https://10.0.0.1:5000",
-            "binaryVersion": "v1.23.0",
+            "binaryVersion": "v1.24.0",
             "suffrage": "voter",
             "isLeader": true,
             "drainState": "active",
