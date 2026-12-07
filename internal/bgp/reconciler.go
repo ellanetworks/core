@@ -28,7 +28,8 @@ type LeaseStore interface {
 // route-information base. *BGPService satisfies it. A test-only
 // implementation lets us exercise Reconcile without bringing up GoBGP.
 type RIB interface {
-	Announce(prefix netip.Prefix, owner string) error
+	AnnounceVia(prefix netip.Prefix, owner string, hop netip.Addr) error
+	NextHops() map[string]netip.Addr
 	Withdraw(prefix netip.Prefix) error
 	Paths() map[string]string
 	IsAdvertising() bool
@@ -38,6 +39,7 @@ type RIB interface {
 // the fields read off *db.IPLease. The db package provides an adapter;
 // see LeaseStoreFromDB below for the expected shape.
 type Lease struct {
+	NextHop      netip.Addr
 	Address      netip.Addr
 	IMSI         string
 	FramedRoutes []netip.Prefix
@@ -153,16 +155,23 @@ func (r *Reconciler) Reconcile(ctx context.Context) (err error) {
 	}
 
 	desired := make(map[string]string, len(leases))
+	hops := make(map[string]netip.Addr)
 
 	for _, l := range leases {
 		if l.Address.IsValid() {
 			desired[hostPrefix(l.Address).String()] = l.IMSI
+			if l.NextHop.IsValid() {
+				hops[hostPrefix(l.Address).String()] = l.NextHop
+			}
 		}
 
 		// Framed routes ride the same anchor lease: advertised from this node so
 		// downlink for a subnet behind the UE reaches the owning session.
 		for _, fr := range l.FramedRoutes {
 			desired[fr.Masked().String()] = l.IMSI
+			if l.NextHop.IsValid() {
+				hops[fr.Masked().String()] = l.NextHop
+			}
 		}
 	}
 
@@ -170,13 +179,20 @@ func (r *Reconciler) Reconcile(ctx context.Context) (err error) {
 
 	toAnnounce, toWithdraw := reconcileDiff(desired, current)
 
+	installed := r.rib.NextHops()
+	for prefix, owner := range desired {
+		if hops[prefix] != installed[prefix] {
+			toAnnounce[prefix] = owner
+		}
+	}
+
 	for prefixStr, imsi := range toAnnounce {
 		prefix, parseErr := netip.ParsePrefix(prefixStr)
 		if parseErr != nil {
 			continue
 		}
 
-		if annErr := r.rib.Announce(prefix, imsi); annErr != nil {
+		if annErr := r.rib.AnnounceVia(prefix, imsi, hops[prefixStr]); annErr != nil {
 			r.log.Warn("announce failed during reconcile",
 				zap.String("prefix", prefixStr), logger.SUPIFromIMSI(imsi), zap.Error(annErr))
 		}

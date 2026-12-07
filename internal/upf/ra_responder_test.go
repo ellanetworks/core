@@ -17,5 +17,5 @@ func TestRegisterIPv6SessionWithoutAResponderIsANoOp(t *testing.T) {
 		Prefix: netip.MustParsePrefix("2001:db8:1::/64"),
 		MTU:    1400,
 	})
-	u.UnregisterIPv6Session(0xBEEF)
+	u.UnregisterIPv6Session(0xBEEF, 0)
 }

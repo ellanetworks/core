@@ -337,7 +337,7 @@ func (s *SMF) establishPFCPSession(ctx context.Context, smContext *SMContext) er
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "failed to establish PFCP session")
 
-		if datapathFull(err) {
+		if datapathFull(err) || errors.Is(err, ErrDatapathCapacity) {
 			return fmt.Errorf("%w: failed to send PFCP session establishment request: %w", ErrDatapathCapacity, err)
 		}
 

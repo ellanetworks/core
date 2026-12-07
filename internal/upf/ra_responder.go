@@ -25,6 +25,7 @@ import (
 // IPv6SessionContext holds the tunnel metadata and prefix information
 // needed to respond to an RS from a UE with an RA.
 type IPv6SessionContext struct {
+	SEID   uint64
 	Prefix netip.Prefix
 	MTU    uint32
 }
@@ -214,11 +215,12 @@ func (r *RAResponder) RegisterSession(ulTEID uint32, sessionCtx *IPv6SessionCont
 }
 
 // UnregisterSession removes a session.
-func (r *RAResponder) UnregisterSession(ulTEID uint32) {
+func (r *RAResponder) UnregisterSession(ulTEID uint32, seid uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if _, ok := r.sessions[ulTEID]; !ok {
+	sess, ok := r.sessions[ulTEID]
+	if !ok || sess.SEID != seid {
 		return
 	}
 

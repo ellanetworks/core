@@ -8,6 +8,7 @@ Initial setup and configuration of Ella Core.
 
 - [Install](install.md)
 - [Deploy a High Availability Cluster](deploy_ha_cluster.md)
+- [Deploy Standalone UPFs](deploy_standalone_upfs.md)
 - [Deploy in the Cloud](deploy_in_the_cloud.md)
 - [Co-host with OCUDU](co_host_with_ocudu.md)
 - [Co-host with Ella IMS and Ella SMSC](co_host_with_ims_and_smsc.md)

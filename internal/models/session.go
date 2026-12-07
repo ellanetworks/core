@@ -397,6 +397,7 @@ type FlowReportRequest struct {
 // IPv6SessionRegistration carries the metadata the SMF provides to the UPF
 // so the RA responder can reply to Router Solicitations from IPv6 UEs.
 type IPv6SessionRegistration struct {
+	SEID       uint64
 	UplinkTEID uint32
 	Prefix     netip.Prefix
 	MTU        uint32

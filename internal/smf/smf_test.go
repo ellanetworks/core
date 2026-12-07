@@ -544,7 +544,7 @@ func (f *fakeUPF) RegisterIPv6Session(_ context.Context, reg *models.IPv6Session
 	return nil
 }
 
-func (f *fakeUPF) UnregisterIPv6Session(_ context.Context, _ uint32) error {
+func (f *fakeUPF) UnregisterIPv6Session(_ context.Context, _ uint64, _ uint32) error {
 	return nil
 }
 

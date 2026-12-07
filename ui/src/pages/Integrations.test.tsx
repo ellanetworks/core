@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   LOCATION_TEST_ID,
@@ -45,6 +45,7 @@ beforeEach(() => {
   api.get("/api/v1/integrations/ims/service-profiles", () => ({ items: [] }));
   api.get("/api/v1/integrations/sms", () => ({ servingNodeNumber: "" }));
   api.get("/api/v1/integrations/sms/smscs", () => ({ items: [] }));
+  api.get("/api/v1/integrations/upfs", () => ({ items: [] }));
   api.get("/api/v1/integrations/roaming/partners", () => ({ items: [] }));
   api.get("/api/v1/integrations/roaming/diameter-peers", () => ({
     items: [],
@@ -78,6 +79,92 @@ const selectedTab = () =>
     .find((tab) => tab.getAttribute("aria-selected") === "true")?.textContent;
 
 describe("Integrations routes", () => {
+  it("shows the named worker's invitation once", async () => {
+    const user = userEvent.setup();
+    api.get("/api/v1/integrations/upfs", () => ({
+      items: [],
+      enrollmentEnabled: true,
+    }));
+    api.post("/api/v1/integrations/upfs", () => ({
+      token: "example-invitation",
+      expiresAt: "2026-12-02T16:00:00Z",
+    }));
+    renderAt("/integrations/upfs");
+    await user.click(await screen.findByRole("button", { name: "Add UPF" }));
+    await user.type(
+      screen.getByRole("textbox", { name: "UPF name" }),
+      "factory-1",
+    );
+    await user.click(screen.getByRole("button", { name: /^Add$/ }));
+    expect(
+      await screen.findByDisplayValue("example-invitation"),
+    ).toBeInTheDocument();
+    expect(
+      api.requests("/api/v1/integrations/upfs").find((r) => r.method === "POST")
+        ?.body,
+    ).toEqual({ name: "factory-1" });
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(
+      screen.queryByDisplayValue("example-invitation"),
+    ).not.toBeInTheDocument();
+  });
+  it("drains and resumes a worker", async () => {
+    const user = userEvent.setup();
+    api.get("/api/v1/integrations/upfs", () => ({
+      admissionEnabled: true,
+      items: [
+        {
+          name: "edge.lab",
+          address: "192.0.2.10:9443",
+          state: "ready",
+          draining: false,
+          shared: true,
+          networkInstances: ["factory"],
+          sessions: 0,
+          capacity: 10,
+        },
+      ],
+    }));
+    api.put("/api/v1/integrations/upfs/edge.lab/admission", () => ({}));
+    renderAt("/integrations/upfs");
+    expect(await screen.findByText("192.0.2.10:9443")).toBeInTheDocument();
+    const table = within(screen.getByRole("table", { name: "UPFs" }));
+    expect(
+      table
+        .getAllByRole("columnheader")
+        .map((cell) => cell.textContent)
+        .slice(-2),
+    ).toEqual(["Status", "Actions"]);
+    expect(table.getAllByRole("cell").at(-2)).toHaveTextContent("Ready");
+    await user.click(
+      await screen.findByRole("button", { name: "Drain UPF edge.lab" }),
+    );
+    await waitFor(() =>
+      expect(
+        api.lastRequest("/api/v1/integrations/upfs/edge.lab/admission")?.body,
+      ).toEqual({ action: "drain" }),
+    );
+  });
+  it("hides admission controls on a core without a UPF pool", async () => {
+    api.get("/api/v1/integrations/upfs", () => ({
+      admissionEnabled: false,
+      items: [
+        {
+          name: "local",
+          state: "ready",
+          draining: false,
+          networkInstances: ["default"],
+          sessions: 0,
+          capacity: 10,
+        },
+      ],
+    }));
+    renderAt("/integrations/upfs");
+    expect(await screen.findByText("local")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Drain UPF local" }),
+    ).not.toBeInTheDocument();
+  });
   it("opens IMS by default", async () => {
     renderAt("/integrations");
 
@@ -101,6 +188,7 @@ describe("Integrations routes", () => {
       "IMS",
       "SMS",
       "Roaming",
+      "UPFs",
     ]);
   });
 
@@ -108,6 +196,7 @@ describe("Integrations routes", () => {
     ["/integrations/ims", "IMS", "IMS Peers"],
     ["/integrations/sms", "SMS", "Serving Node Number"],
     ["/integrations/roaming", "Roaming", "No roaming partners yet."],
+    ["/integrations/upfs", "UPFs", "No UPFs configured."],
   ])("renders %s", async (path, tab, content) => {
     renderAt(path);
 

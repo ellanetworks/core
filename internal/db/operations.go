@@ -435,6 +435,7 @@ var forwardCodes = []struct {
 	err  error
 }{
 	{ellaraft.ForwardCodeTokenConsumed, ErrJoinTokenAlreadyConsumed},
+	{ellaraft.ForwardCodeUPFInvitation, ErrUPFInvitationInvalid},
 	{ellaraft.ForwardCodeTokenExpired, ErrJoinTokenExpired},
 	{ellaraft.ForwardCodeTokenNodeMism, ErrJoinTokenNodeMismatch},
 	{ellaraft.ForwardCodeMigrationPend, ErrMigrationPending},

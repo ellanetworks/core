@@ -350,7 +350,7 @@ func (f *fakeUPFClient) RegisterIPv6Session(ctx context.Context, reg *models.IPv
 	return nil
 }
 
-func (f *fakeUPFClient) UnregisterIPv6Session(ctx context.Context, ulTEID uint32) error {
+func (f *fakeUPFClient) UnregisterIPv6Session(ctx context.Context, seid uint64, ulTEID uint32) error {
 	return nil
 }
 

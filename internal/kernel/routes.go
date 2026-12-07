@@ -538,6 +538,23 @@ func isRunningInKubernetes() bool {
 	return len(ksh) != 0
 }
 
+func EnsureIPForwarding(ctx context.Context, k Kernel) error {
+	enabled, err := k.IsIPForwardingEnabled(ctx)
+	if err != nil {
+		return fmt.Errorf("couldn't check if IP forwarding is enabled: %w", err)
+	}
+
+	if enabled {
+		return nil
+	}
+
+	if err := k.EnableIPForwarding(ctx); err != nil {
+		return fmt.Errorf("couldn't enable IP forwarding: %w", err)
+	}
+
+	return nil
+}
+
 // EnableIPForwarding enables IP forwarding on the host.
 func (rk *RealKernel) EnableIPForwarding(ctx context.Context) error {
 	_, span := tracer.Start(ctx, "kernel/enable_ip_forwarding",

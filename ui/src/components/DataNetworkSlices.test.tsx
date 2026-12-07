@@ -20,7 +20,11 @@ const pairs = [
   },
 ];
 
-const render = (ims = false, emergency = false) =>
+const render = (
+  ims = false,
+  emergency = false,
+  readyUPFs?: { networkInstances: string[] }[],
+) =>
   renderWithProviders(
     <DataNetworkSlices
       accessToken="token"
@@ -34,6 +38,7 @@ const render = (ims = false, emergency = false) =>
       }}
       pairs={pairs}
       networkInstances={["default", "ims"]}
+      readyUPFs={readyUPFs}
       canEdit
       onError={vi.fn()}
     />,
@@ -181,5 +186,40 @@ describe("DataNetworkSlices", () => {
     );
 
     await waitFor(() => expect(api.lastRequest(PUT)).toBeDefined());
+  });
+
+  it("saves a typed network instance when the slice is updated", async () => {
+    const user = userEvent.setup();
+    api.put("/api/v1/slices/:name/data-networks/:dn", () => ({}));
+    render();
+
+    const dialog = await openEdit(user);
+    const field = within(dialog).getByRole("combobox", {
+      name: "Network instance",
+    });
+    await user.clear(field);
+    await user.type(field, "factory ");
+    expect(api.lastRequest(PUT)).toBeUndefined();
+    await user.click(within(dialog).getByRole("button", { name: "Update" }));
+
+    await waitFor(() =>
+      expect(api.lastRequest(PUT)?.body).toMatchObject({
+        network_instance: "factory",
+      }),
+    );
+  });
+
+  it("counts the ready UPFs serving the network instance", () => {
+    render(false, false, [{ networkInstances: ["default"] }]);
+    expect(screen.getByText("1 ready UPF")).toBeInTheDocument();
+  });
+
+  it("pluralizes the ready UPF count", () => {
+    render(false, false, [
+      { networkInstances: ["default"] },
+      { networkInstances: ["default", "ims"] },
+      { networkInstances: ["ims"] },
+    ]);
+    expect(screen.getByText("2 ready UPFs")).toBeInTheDocument();
   });
 });

@@ -66,6 +66,8 @@ var replicatedTables = []string{
 	EncryptionRootWrapsTableName,
 	EncryptionKeyringTableName,
 	EncryptionTermsTableName,
+	"cluster_upfs",
+	"upf_controllers",
 	"schema_version",
 }
 

@@ -750,8 +750,13 @@ func goldenEntries(t *testing.T, database *Database, migrations []goldenEntry) [
 
 func readGoldenLog(t *testing.T) []goldenEntry {
 	t.Helper()
+	return readGoldenLogFile(t, goldenLogPath)
+}
 
-	f, err := os.Open(goldenLogPath)
+func readGoldenLogFile(t *testing.T, path string) []goldenEntry {
+	t.Helper()
+
+	f, err := os.Open(path)
 	if err != nil {
 		t.Fatalf("open golden log: %v (regenerate with: go test ./internal/db/ -run TestGoldenCommandLog -update)", err)
 	}
@@ -805,8 +810,13 @@ func writeGoldenLog(t *testing.T, entries []goldenEntry) {
 
 func replayGoldenLog(t *testing.T, entries []goldenEntry) (string, map[string]int) {
 	t.Helper()
+	return replayGoldenLogAtVersion(t, entries, commandSchema)
+}
 
-	database := newDatabaseAtVersion(t, commandSchema)
+func replayGoldenLogAtVersion(t *testing.T, entries []goldenEntry, version int) (string, map[string]int) {
+	t.Helper()
+
+	database := newDatabaseAtVersion(t, version)
 	ctx := t.Context()
 
 	var out strings.Builder
@@ -1035,6 +1045,23 @@ func compareGoldenState(t *testing.T) {
 
 func TestGoldenCommandLogCoversEveryCommand(t *testing.T) {
 	_, succeeded := replayGoldenLog(t, readGoldenLog(t))
+	state, counts := replayGoldenLogAtVersion(t, readGoldenLogFile(t, "testdata/golden_commands/upf35.jsonl"), sharedUPFSchema-1)
+
+	const path = "testdata/golden_commands/upf35.state.txt"
+	if *updateSchemaGolden {
+		if err := os.WriteFile(path, []byte(state), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	want, err := os.ReadFile(path)
+	if err != nil || string(want) != state {
+		t.Fatalf("shared UPF command replay differs from %s: %v", path, err)
+	}
+
+	for op, n := range counts {
+		succeeded[op] += n
+	}
 
 	logged := map[string]bool{}
 

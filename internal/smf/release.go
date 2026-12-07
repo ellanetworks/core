@@ -90,7 +90,7 @@ func (s *SMF) releaseUserPlaneThenAddresses(ctx context.Context, sc *SMContext) 
 }
 
 func (s *SMF) unregisterIPv6Session(ctx context.Context, smContext *SMContext) {
-	if smContext.Tunnel == nil || smContext.PDUIPV6Prefix == nil {
+	if smContext.Tunnel == nil || smContext.PDUIPV6Prefix == nil || smContext.PFCPContext == nil {
 		return
 	}
 
@@ -99,7 +99,7 @@ func (s *SMF) unregisterIPv6Session(ctx context.Context, smContext *SMContext) {
 		return
 	}
 
-	if err := s.upf.UnregisterIPv6Session(ctx, ulTEID); err != nil {
+	if err := s.upf.UnregisterIPv6Session(ctx, smContext.PFCPContext.SEID, ulTEID); err != nil {
 		logger.SmfLog.Warn("failed to unregister IPv6 session for RA",
 			zap.Error(err),
 			logger.SUPI(smContext.Supi.String()),

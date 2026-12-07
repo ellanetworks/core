@@ -6,6 +6,12 @@ description: RESTful API reference for managing the integrations of Ella Core wi
 
 The Integrations API provides endpoints to manage how Ella Core connects to external systems: SMS settings and SMSCs, IMS settings, allowed IMS peers, IMS application servers and service profiles, roaming (roaming partners, roaming Diameter peers, and the SEPP), and the Diameter status.
 
+## Invite a standalone UPF
+
+`POST /api/v1/integrations/upfs` (Admin) accepts `{"name":"factory-1"}` on a core with a UPF listener. A **201** response contains `result.token` and `result.expiresAt` (UTC). Only this response contains the bearer token. It is valid for 15 minutes and redeemable once by the worker through any core pinned in the invitation. **409** indicates that the name is enrolled, an invitation is still valid, or the listener is not configured. `GET /api/v1/integrations/upfs` returns `result.enrollmentEnabled`, `result.admissionEnabled` and inventory. When `admissionEnabled` is false, this core has no UPF pool and rejects admission changes with **409**. Each item's `address` is the control address this core connects to. Connection state is specific to this core, while `sessions` is the worker-wide count. See [Deploy Standalone UPFs](../../how_to/deploy_standalone_upfs.md).
+
+`PUT /api/v1/integrations/upfs/{name}/admission` accepts `{"action":"drain"}` or `resume`. On an HA cluster, changes to a standalone UPF are stored in the cluster and apply on every core, and `enable-flows` and `disable-flows` are also accepted. On a single core, and for a core's local UPF, `drain` and `resume` apply until the core restarts. `DELETE /api/v1/integrations/upfs/{name}` (Admin) revokes a worker's enrollment or cancels its invitation. A new worker with that name needs a fresh invitation.
+
 ## Get the SMS Settings
 
 This path returns Ella Core's serving node number.

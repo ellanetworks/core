@@ -221,7 +221,7 @@ func TestSolicitedRAForAnUnknownSession(t *testing.T) {
 	r := &RAResponder{sessions: make(map[uint32]*IPv6SessionContext), injectFD: -1}
 
 	raSession(t, r, 0x3001, "2001:db8:1::/64")
-	r.UnregisterSession(0x3001)
+	r.UnregisterSession(0x3001, 0)
 
 	if _, err := r.solicitedRA(0x3001, rsTestSrc); err == nil {
 		t.Fatal("built an RA for a released session")

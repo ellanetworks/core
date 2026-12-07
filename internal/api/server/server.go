@@ -46,6 +46,9 @@ type HandlerConfig struct {
 	Diameter            DiameterNode
 	SEPP                SEPPRuntime
 	DatapathAttachMode  func() string
+	UPFs                func() []UPFStatus
+	UPFAdmission        UPFAdmissionFunc
+	InviteUPF           InviteUPFFunc
 	Context             context.Context
 	OIDC                OIDCSettings
 	Encryption          EncryptionNode
@@ -198,6 +201,10 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 	mux.HandleFunc("GET /api/v1/integrations/sms", Authenticate(jwtSecret, dbInstance, Authorize(PermReadIntegrations, GetSMSSettings(dbInstance))).ServeHTTP)
 	mux.HandleFunc("PUT /api/v1/integrations/sms", Authenticate(jwtSecret, dbInstance, Authorize(PermUpdateIntegrationsSMS, UpdateSMSSettings(dbInstance))).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/integrations/sms/smscs", Authenticate(jwtSecret, dbInstance, Authorize(PermReadIntegrations, ListSMSCs(dbInstance, cfg.Diameter))).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/integrations/upfs", Authenticate(jwtSecret, dbInstance, Authorize(PermReadIntegrations, ListUPFs(cfg.UPFs, dbInstance, cfg.InviteUPF != nil, cfg.UPFAdmission != nil))).ServeHTTP)
+	mux.HandleFunc("POST /api/v1/integrations/upfs", Authenticate(jwtSecret, dbInstance, Authorize(PermInviteUPF, InviteUPF(cfg.InviteUPF))).ServeHTTP)
+	mux.HandleFunc("DELETE /api/v1/integrations/upfs/{name}", Authenticate(jwtSecret, dbInstance, Authorize(PermInviteUPF, RevokeUPF(dbInstance))).ServeHTTP)
+	mux.HandleFunc("PUT /api/v1/integrations/upfs/{name}/admission", Authenticate(jwtSecret, dbInstance, Authorize(PermUpdateIntegrationsUPFs, SetUPFAdmission(cfg.UPFAdmission))).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/integrations/sms/smscs/{name}", Authenticate(jwtSecret, dbInstance, Authorize(PermReadIntegrations, GetSMSC(dbInstance, cfg.Diameter))).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/integrations/sms/smscs", Authenticate(jwtSecret, dbInstance, Authorize(PermUpdateIntegrationsSMS, CreateSMSC(dbInstance))).ServeHTTP)
 	mux.HandleFunc("PUT /api/v1/integrations/sms/smscs/{name}", Authenticate(jwtSecret, dbInstance, Authorize(PermUpdateIntegrationsSMS, UpdateSMSC(dbInstance))).ServeHTTP)

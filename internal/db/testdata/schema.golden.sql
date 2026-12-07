@@ -163,6 +163,9 @@ CREATE TABLE "cluster_node_certs"(nodeID TEXT PRIMARY KEY,fingerprint TEXT NOT N
 -- table cluster_removed_nodes
 CREATE TABLE cluster_removed_nodes(nodeID TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,removedAt INTEGER NOT NULL);
 
+-- table cluster_upfs
+CREATE TABLE cluster_upfs(name TEXT PRIMARY KEY NOT NULL,digest BLOB,expires INTEGER NOT NULL,fingerprint TEXT NOT NULL,draining INTEGER NOT NULL DEFAULT 0,flow_accounting INTEGER NOT NULL DEFAULT 1,revoked INTEGER NOT NULL DEFAULT 0,address TEXT NOT NULL DEFAULT '' CHECK(length(address)<= 255),CHECK((revoked=1 AND digest IS NULL AND fingerprint='')OR(revoked=0 AND digest IS NULL AND length(fingerprint)=64 AND fingerprint NOT GLOB '*[^0-9a-f]*')OR(revoked=0 AND digest IS NOT NULL AND length(digest)=32 AND fingerprint='')));
+
 -- table daily_usage
 CREATE TABLE "daily_usage"(epochDay INTEGER NOT NULL,imsi TEXT NOT NULL CHECK(length(imsi)BETWEEN 6 AND 15 AND imsi NOT GLOB '*[^0-9]*'),mcc TEXT CHECK(mcc GLOB '[0-9][0-9][0-9]'),mnc TEXT CHECK(mnc GLOB '[0-9][0-9]' OR mnc GLOB '[0-9][0-9][0-9]'),bytesUplink INTEGER NOT NULL DEFAULT 0 CHECK(bytesUplink >= 0),bytesDownlink INTEGER NOT NULL DEFAULT 0 CHECK(bytesDownlink >= 0),PRIMARY KEY(epochDay,imsi),CHECK((mcc IS NULL)=(mnc IS NULL)),CHECK(mcc IS NULL OR substr(imsi,1,length(mcc)+ length(mnc))= mcc || mnc));
 
@@ -330,6 +333,9 @@ CREATE TABLE "subscribers"(id TEXT PRIMARY KEY,imsi TEXT NOT NULL UNIQUE CHECK(l
 
 -- table ue_registrations
 CREATE TABLE "ue_registrations"(imsi TEXT NOT NULL CHECK(length(imsi)BETWEEN 6 AND 15 AND imsi NOT GLOB '*[^0-9]*'),type TEXT NOT NULL,nodeID TEXT NOT NULL,purged INTEGER NOT NULL DEFAULT 0,version INTEGER NOT NULL,PRIMARY KEY(imsi,type));
+
+-- table upf_controllers
+CREATE TABLE upf_controllers(nodeID TEXT PRIMARY KEY NOT NULL REFERENCES cluster_members(nodeID)ON DELETE CASCADE,pin TEXT NOT NULL UNIQUE CHECK(length(pin)=64 AND pin NOT GLOB '*[^0-9a-f]*'));
 
 -- table user_identities
 CREATE TABLE user_identities(id TEXT PRIMARY KEY,userID TEXT NOT NULL REFERENCES users(id)ON DELETE CASCADE,issuer TEXT NOT NULL CHECK(issuer != ''),subject TEXT NOT NULL CHECK(length(CAST(subject AS BLOB))BETWEEN 1 AND 255),email TEXT NOT NULL,createdAt INTEGER NOT NULL,lastLoginAt INTEGER NOT NULL,UNIQUE(issuer,subject),UNIQUE(userID,issuer));

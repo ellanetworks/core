@@ -54,7 +54,7 @@ import { useSnackbar } from "@/contexts/SnackbarContext";
 import EditDataNetworkModal from "@/components/EditDataNetworkModal";
 import DataNetworkSlices from "@/components/DataNetworkSlices";
 import { useSliceDataNetworks } from "@/hooks/useSliceDataNetworks";
-import { getInterfaces } from "@/queries/interfaces";
+import { getUPFInventory } from "@/queries/integrations";
 import CreateStaticIpModal from "@/components/CreateStaticIpModal";
 import CreateFramedRouteModal from "@/components/CreateFramedRouteModal";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
@@ -183,9 +183,11 @@ const DataNetworkDetail: React.FC = () => {
     enabled: authReady && !!accessToken && !!name,
   });
 
-  const interfacesQuery = useQuery({
-    queryKey: ["interfaces"],
-    queryFn: () => getInterfaces(accessToken!),
+  const upfsQuery = useQuery({
+    queryKey: ["integrations-upfs"],
+    queryFn: () => getUPFInventory(accessToken!),
+    select: (inventory) => inventory.items,
+    refetchInterval: 5000,
     enabled: authReady && !!accessToken,
   });
   const sliceDataNetworks = useSliceDataNetworks(
@@ -987,9 +989,10 @@ const DataNetworkDetail: React.FC = () => {
           slices={sliceDataNetworks.slices}
           snssais={sliceDataNetworks.snssais}
           pairs={sliceDataNetworks.pairs}
-          networkInstances={(interfacesQuery.data?.network_instances ?? []).map(
-            (ni) => ni.name,
+          networkInstances={(upfsQuery.data ?? []).flatMap(
+            (upf) => upf.networkInstances,
           )}
+          readyUPFs={upfsQuery.data?.filter((upf) => upf.state === "ready")}
           canEdit={canEdit}
           onError={(message) => showSnackbar(message, "error")}
         />

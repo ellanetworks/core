@@ -425,6 +425,13 @@ op EncryptPlaintext schema 32
   values[].row string
   values[].old bytes
   values[].new bytes
+op EnrollUPF schema 35
+  Name string
+  Digest bytes
+  Expires int64
+  Fingerprint string
+  FlowAccounting bool
+  Address string
 op ForgetUpgrades schema 32
   before int64
 op IncrementDailyUsage schema 31
@@ -487,6 +494,13 @@ op InitializeOperatorEncrypted schema 32
   AmfSetID int
   ClusterID string
   sealedOperatorCode bytes
+op InviteUPF schema 35
+  Name string
+  Digest bytes
+  Expires int64
+  Fingerprint string
+  FlowAccounting bool
+  Address string
 op LinkOIDCIdentity schema 31
   issuer string
   clientID string
@@ -533,6 +547,9 @@ op PruneTerms schema 32
   abandoned[].row string
   abandoned[].old bytes
   abandoned[].new bytes
+op PublishUPFController schema 35
+  NodeID string
+  Pin string
 op PurgeUERegistration schema 31
   imsi string
   type string
@@ -673,6 +690,13 @@ op SetRetentionPolicy schema 31
 op SetRoamingPartnerWithdrawing schema 31
   key string
   until int64
+op SetSharedUPF schema 35
+  Name string
+  Action string
+op SetUPFAddress schema 35
+  Name string
+  Fingerprint string
+  Address string
 op SetVisitorDeregistering schema 31
   key string
   until int64

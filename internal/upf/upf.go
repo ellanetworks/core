@@ -94,6 +94,7 @@ type UPF struct {
 	datapathIfindex map[int]bool
 	linkWatchCancel context.CancelFunc
 	linkWatchDone   chan struct{}
+	instanceChanges chan struct{}
 }
 
 // DatapathAttachMode is empty before the UPF is up.
@@ -235,6 +236,7 @@ func Start(ctx context.Context, smfHandler engine.SMFReportHandler, n3Interface 
 	}
 
 	upf := &UPF{
+		instanceChanges:    make(chan struct{}, 1),
 		attachedMode:       attachedMode,
 		n3Link:             n3Link,
 		n6Link:             n6Link,
@@ -490,12 +492,12 @@ func (u *UPF) RegisterIPv6Session(ulTEID uint32, sessionCtx *IPv6SessionContext)
 
 // UnregisterIPv6Session removes an IPv6 session from the RA responder.
 // Called by the SMF adapter on session release.
-func (u *UPF) UnregisterIPv6Session(ulTEID uint32) {
+func (u *UPF) UnregisterIPv6Session(ulTEID uint32, seid uint64) {
 	if u.raResponder == nil {
 		return
 	}
 
-	u.raResponder.UnregisterSession(ulTEID)
+	u.raResponder.UnregisterSession(ulTEID, seid)
 }
 
 func (u *UPF) UpdateAdvertisedN3Addresses(newN3AddrIPv4, newN3AddrIPv6 netip.Addr) {

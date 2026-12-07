@@ -525,7 +525,7 @@ func (s *SMF) UpdateSmContextCauseDuplicatePDUSessionID(ctx context.Context, smC
 // responder if the session has a delegated IPv6 prefix and the gNB's tunnel
 // endpoint is known. Must be called with smContext.Mutex held.
 func (s *SMF) registerIPv6SessionIfNeeded(ctx context.Context, smContext *SMContext) {
-	if smContext.PDUIPV6Prefix == nil || smContext.Tunnel == nil || smContext.Tunnel.AN.TEID == 0 || !smContext.Tunnel.AN.bound() {
+	if smContext.PDUIPV6Prefix == nil || smContext.Tunnel == nil || smContext.PFCPContext == nil || smContext.Tunnel.AN.TEID == 0 || !smContext.Tunnel.AN.bound() {
 		return
 	}
 
@@ -540,6 +540,7 @@ func (s *SMF) registerIPv6SessionIfNeeded(ctx context.Context, smContext *SMCont
 	}
 
 	reg := &models.IPv6SessionRegistration{
+		SEID:       smContext.PFCPContext.SEID,
 		UplinkTEID: smContext.Tunnel.N3TEID,
 		Prefix:     netip.PrefixFrom(prefixAddr, 64),
 		MTU:        mtu,

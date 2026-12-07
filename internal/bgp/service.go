@@ -36,6 +36,7 @@ const MaxLearnedRoutesPerPeer = 1000
 
 // ownedPath tracks an advertised prefix and its owner.
 type ownedPath struct {
+	hop    netip.Addr
 	prefix netip.Prefix
 	owner  string
 }
@@ -490,6 +491,10 @@ func (b *BGPService) Restart(ctx context.Context) error {
 // operator-provisioned framed route; TS 23.501 §5.6.14). It is a no-op if the
 // service is not running or not advertising (NAT enabled).
 func (b *BGPService) Announce(prefix netip.Prefix, owner string) error {
+	return b.AnnounceVia(prefix, owner, netip.Addr{})
+}
+
+func (b *BGPService) AnnounceVia(prefix netip.Prefix, owner string, hop netip.Addr) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -499,11 +504,18 @@ func (b *BGPService) Announce(prefix netip.Prefix, owner string) error {
 
 	prefix = prefix.Masked()
 
+	previous, had := b.paths[prefix.String()]
+
+	b.paths[prefix.String()] = ownedPath{prefix: prefix, owner: owner, hop: hop}
 	if err := b.announcePathPrefix(b.server, prefix); err != nil {
+		if had {
+			b.paths[prefix.String()] = previous
+		} else {
+			delete(b.paths, prefix.String())
+		}
+
 		return err
 	}
-
-	b.paths[prefix.String()] = ownedPath{prefix: prefix, owner: owner}
 
 	return nil
 }
@@ -728,6 +740,10 @@ func (b *BGPService) UpdateN6Addresses(v4, v6 netip.Addr) error {
 // nextHopValidFor reports whether a next-hop address is currently cached for
 // the address family of prefix.
 func (b *BGPService) nextHopValidFor(prefix netip.Prefix) bool {
+	if b.paths[prefix.String()].hop.IsValid() {
+		return true
+	}
+
 	if prefix.Addr().Is6() {
 		return b.n6AddrV6.IsValid()
 	}
@@ -743,6 +759,11 @@ func (b *BGPService) withdrawPathsLosingNextHop(v4Lost, v6Lost bool) {
 
 	for _, op := range b.paths {
 		lost := v4Lost
+
+		if op.hop.IsValid() {
+			continue
+		}
+
 		if op.prefix.Addr().Is6() {
 			lost = v6Lost
 		}
@@ -831,6 +852,21 @@ func (b *BGPService) Paths() map[string]string {
 	return out
 }
 
+func (b *BGPService) NextHops() map[string]netip.Addr {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+
+	out := make(map[string]netip.Addr)
+
+	for prefix, p := range b.paths {
+		if p.hop.IsValid() {
+			out[prefix] = p.hop
+		}
+	}
+
+	return out
+}
+
 // addPeer adds a single peer to the GoBGP server.
 func (b *BGPService) addPeer(ctx context.Context, s *gobgp.BgpServer, peer BGPPeer) error {
 	var transport *api.Transport
@@ -905,16 +941,21 @@ func (b *BGPService) buildPath(prefix netip.Prefix) (*apiutil.Path, error) {
 	}
 
 	origin := bgppacket.NewPathAttributeOrigin(0) // IGP
+	hop := b.paths[prefix.Masked().String()].hop
 
 	if prefix.Addr().Is6() {
-		if !b.n6AddrV6.IsValid() {
+		if !hop.IsValid() {
+			hop = b.n6AddrV6
+		}
+
+		if !hop.Is6() {
 			return nil, fmt.Errorf("no IPv6 next-hop: the N6 interface has no global IPv6 address")
 		}
 
 		mpReach, err := bgppacket.NewPathAttributeMpReachNLRI(
 			family,
 			[]bgppacket.PathNLRI{{NLRI: nlri}},
-			b.n6AddrV6,
+			hop,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create MP_REACH_NLRI attribute: %w", err)
@@ -927,11 +968,15 @@ func (b *BGPService) buildPath(prefix netip.Prefix) (*apiutil.Path, error) {
 		}, nil
 	}
 
-	if !b.n6AddrV4.IsValid() {
+	if !hop.IsValid() {
+		hop = b.n6AddrV4
+	}
+
+	if !hop.Is4() {
 		return nil, fmt.Errorf("no IPv4 next-hop: the N6 interface has no IPv4 address")
 	}
 
-	nextHop, err := bgppacket.NewPathAttributeNextHop(b.n6AddrV4)
+	nextHop, err := bgppacket.NewPathAttributeNextHop(hop)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create next-hop attribute: %w", err)
 	}

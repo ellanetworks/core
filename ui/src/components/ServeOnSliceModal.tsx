@@ -5,7 +5,13 @@ import React from "react";
 import { useController, useForm, type Control } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
-import { FormControlLabel, Switch, Tooltip } from "@mui/material";
+import {
+  Autocomplete,
+  FormControlLabel,
+  Switch,
+  TextField,
+  Tooltip,
+} from "@mui/material";
 import FormDialog from "@/components/form/FormDialog";
 import SelectControl from "@/components/form/SelectControl";
 import {
@@ -93,6 +99,11 @@ const ServeOnSliceModal: React.FC<ServeOnSliceModalProps> = ({
         },
   });
 
+  const { field: networkInstance } = useController({
+    control: form.control,
+    name: "networkInstance",
+  });
+
   const submit = async (values: FormValues) => {
     if (!accessToken) return false;
     if (initial) {
@@ -157,10 +168,25 @@ const ServeOnSliceModal: React.FC<ServeOnSliceModalProps> = ({
         label="Local switch"
         lock={locks.localSwitch}
       />
-      <SelectControl<FormValues, string>
-        name="networkInstance"
-        label="Network instance"
-        options={instances.map((n) => ({ value: n, label: n }))}
+      <Autocomplete
+        freeSolo
+        autoSelect
+        openOnFocus
+        disableClearable
+        options={instances}
+        value={networkInstance.value}
+        onChange={(_, value) => {
+          const name = value.trim();
+          if (name) networkInstance.onChange(name);
+        }}
+        onBlur={networkInstance.onBlur}
+        renderInput={(params) => (
+          <TextField
+            {...params}
+            inputRef={networkInstance.ref}
+            label="Network instance"
+          />
+        )}
       />
     </FormDialog>
   );

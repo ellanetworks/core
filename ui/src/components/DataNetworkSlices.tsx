@@ -27,6 +27,8 @@ import {
   type SliceDataNetwork,
 } from "@/hooks/useSliceDataNetworks";
 
+const readyUPFCount = (n: number) => `${n} ready UPF${n === 1 ? "" : "s"}`;
+
 interface DataNetworkSlicesProps {
   accessToken: string;
   dataNetwork: string;
@@ -36,6 +38,7 @@ interface DataNetworkSlicesProps {
   snssais?: Record<string, { sst: number; sd: string }>;
   pairs: SliceDataNetwork[];
   networkInstances: string[];
+  readyUPFs?: { networkInstances: string[] }[];
   canEdit: boolean;
   onError: (message: string) => void;
 }
@@ -49,6 +52,7 @@ const DataNetworkSlices: React.FC<DataNetworkSlicesProps> = ({
   snssais = {},
   pairs,
   networkInstances,
+  readyUPFs,
   canEdit,
   onError,
 }) => {
@@ -145,7 +149,24 @@ const DataNetworkSlices: React.FC<DataNetworkSlicesProps> = ({
                 </TableCell>
                 <TableCell>{p.nat ? "Enabled" : "Disabled"}</TableCell>
                 <TableCell>{p.local_switch ? "Enabled" : "Disabled"}</TableCell>
-                <TableCell>{p.network_instance || "default"}</TableCell>
+                <TableCell>
+                  {p.network_instance || "default"}
+                  {readyUPFs && (
+                    <Typography
+                      variant="caption"
+                      color="textSecondary"
+                      component="div"
+                    >
+                      {readyUPFCount(
+                        readyUPFs.filter((upf) =>
+                          upf.networkInstances.includes(
+                            p.network_instance || "default",
+                          ),
+                        ).length,
+                      )}
+                    </Typography>
+                  )}
+                </TableCell>
                 {canEdit && (
                   <TableCell align="right">
                     <IconButton

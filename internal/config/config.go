@@ -199,6 +199,8 @@ type ClusterYaml struct {
 }
 
 type ConfigYAML struct {
+	Mode       string         `yaml:"mode"`
+	UPFLink    *UPFLink       `yaml:"upf-link"`
 	Logging    LoggingYaml    `yaml:"logging"`
 	DB         DBYaml         `yaml:"db"`
 	Interfaces InterfacesYaml `yaml:"interfaces"`
@@ -310,6 +312,8 @@ type Cluster struct {
 }
 
 type Config struct {
+	Mode       string
+	UPFLink    *UPFLink
 	Logging    Logging
 	DB         DB
 	Interfaces Interfaces
@@ -340,6 +344,13 @@ func Validate(filePath string) (Config, error) {
 	if err := yaml.UnmarshalStrict(configYaml, &c); err != nil {
 		return Config{}, fmt.Errorf("cannot unmarshal config file: %w", err)
 	}
+
+	config.Mode, err = validateMode(c.Mode, c.UPFLink)
+	if err != nil {
+		return Config{}, err
+	}
+
+	config.UPFLink = c.UPFLink
 
 	if c.Logging == (LoggingYaml{}) {
 		return Config{}, errors.New("logging is empty")
@@ -381,11 +392,11 @@ func Validate(filePath string) (Config, error) {
 		return Config{}, errors.New("logging.audit.path is empty")
 	}
 
-	if c.DB == (DBYaml{}) {
+	if config.Mode != UserPlane && c.DB == (DBYaml{}) {
 		return Config{}, errors.New("db is empty")
 	}
 
-	if c.DB.Path == "" {
+	if config.Mode != UserPlane && c.DB.Path == "" {
 		return Config{}, errors.New("db.path is empty")
 	}
 
@@ -393,76 +404,87 @@ func Validate(filePath string) (Config, error) {
 		return Config{}, errors.New("interfaces is empty")
 	}
 
-	if c.Interfaces.N2 == (N2InterfaceYaml{}) {
-		return Config{}, errors.New("interfaces.n2 is empty")
-	}
+	var (
+		n2InterfaceName, n2Address, n3InterfaceName, n3Address, apiInterfaceName, apiAddress string
+		networkInstances                                                                     []NetworkInstance
+	)
 
-	n2InterfaceName, n2Address, err := getInterfaceNameAndAddress(c.Interfaces.N2.Name, c.Interfaces.N2.Address, IPv4)
-	if err != nil {
-		return Config{}, fmt.Errorf("interfaces.n2: %w", err)
-	}
-
-	if c.Interfaces.N3 == (N3InterfaceYaml{}) {
-		return Config{}, errors.New("interfaces.n3 is empty")
-	}
-
-	n3InterfaceName, n3Address, err := getInterfaceNameAndAddress(c.Interfaces.N3.Name, c.Interfaces.N3.Address, AnyFamily)
-	if err != nil {
-		return Config{}, fmt.Errorf("interfaces.n3: %w", err)
-	}
-
-	if c.Interfaces.N6 == (N6InterfaceYaml{}) {
-		return Config{}, errors.New("interfaces.n6 is empty")
-	}
-
-	if c.Interfaces.N6.Name == "" {
-		return Config{}, errors.New("interfaces.n6.name is empty")
-	}
-
-	if err := validateUserPlaneVRF(n3InterfaceName, c.Interfaces.N6.Name); err != nil {
-		return Config{}, err
-	}
-
-	networkInstances, err := validateNetworkInstances(c.Interfaces.NetworkInstances, n3InterfaceName, c.Interfaces.N6.Name)
-	if err != nil {
-		return Config{}, err
-	}
-
-	if c.Interfaces.API == (APIInterfaceYaml{}) {
-		return Config{}, errors.New("interfaces.api is empty")
-	}
-
-	apiInterfaceName, apiAddress, err := getInterfaceNameAndAddress(c.Interfaces.API.Name, c.Interfaces.API.Address, AnyFamily)
-	if err != nil {
-		return Config{}, fmt.Errorf("interfaces.api: %w", err)
-	}
-
-	if c.Interfaces.API.Port == 0 {
-		return Config{}, errors.New("interfaces.api.port is empty")
-	}
-
-	if c.Interfaces.API.TLS.Cert != "" {
-		if _, err := os.Stat(c.Interfaces.API.TLS.Cert); os.IsNotExist(err) {
-			return Config{}, fmt.Errorf("cert file %s does not exist", c.Interfaces.API.TLS.Cert)
+	if config.Mode != UserPlane {
+		if c.Interfaces.N2 == (N2InterfaceYaml{}) {
+			return Config{}, errors.New("interfaces.n2 is empty")
 		}
 
-		config.Interfaces.API.TLS.Cert = c.Interfaces.API.TLS.Cert
+		n2InterfaceName, n2Address, err = getInterfaceNameAndAddress(c.Interfaces.N2.Name, c.Interfaces.N2.Address, IPv4)
+		if err != nil {
+			return Config{}, fmt.Errorf("interfaces.n2: %w", err)
+		}
 	}
 
-	if c.Interfaces.API.TLS.Key != "" {
-		if _, err := os.Stat(c.Interfaces.API.TLS.Key); os.IsNotExist(err) {
-			return Config{}, fmt.Errorf("key file %s does not exist", c.Interfaces.API.TLS.Key)
+	if config.Mode != ControlPlane {
+		if c.Interfaces.N3 == (N3InterfaceYaml{}) {
+			return Config{}, errors.New("interfaces.n3 is empty")
 		}
 
-		if err := encryption.CheckPrivate(c.Interfaces.API.TLS.Key); err != nil {
-			return Config{}, fmt.Errorf("interfaces.api.tls.key: %w", err)
+		n3InterfaceName, n3Address, err = getInterfaceNameAndAddress(c.Interfaces.N3.Name, c.Interfaces.N3.Address, AnyFamily)
+		if err != nil {
+			return Config{}, fmt.Errorf("interfaces.n3: %w", err)
 		}
 
-		config.Interfaces.API.TLS.Key = c.Interfaces.API.TLS.Key
+		if c.Interfaces.N6 == (N6InterfaceYaml{}) {
+			return Config{}, errors.New("interfaces.n6 is empty")
+		}
+
+		if c.Interfaces.N6.Name == "" {
+			return Config{}, errors.New("interfaces.n6.name is empty")
+		}
+
+		if err := validateUserPlaneVRF(n3InterfaceName, c.Interfaces.N6.Name); err != nil {
+			return Config{}, err
+		}
+
+		networkInstances, err = validateNetworkInstances(c.Interfaces.NetworkInstances, n3InterfaceName, c.Interfaces.N6.Name)
+		if err != nil {
+			return Config{}, err
+		}
 	}
 
-	if (c.Interfaces.API.TLS.Cert != "") != (c.Interfaces.API.TLS.Key != "") {
-		return Config{}, errors.New("both interfaces.api.tls.cert and interfaces.api.tls.key must be provided together")
+	if config.Mode != UserPlane {
+		if c.Interfaces.API == (APIInterfaceYaml{}) {
+			return Config{}, errors.New("interfaces.api is empty")
+		}
+
+		apiInterfaceName, apiAddress, err = getInterfaceNameAndAddress(c.Interfaces.API.Name, c.Interfaces.API.Address, AnyFamily)
+		if err != nil {
+			return Config{}, fmt.Errorf("interfaces.api: %w", err)
+		}
+
+		if c.Interfaces.API.Port == 0 {
+			return Config{}, errors.New("interfaces.api.port is empty")
+		}
+
+		if c.Interfaces.API.TLS.Cert != "" {
+			if _, err := os.Stat(c.Interfaces.API.TLS.Cert); os.IsNotExist(err) {
+				return Config{}, fmt.Errorf("cert file %s does not exist", c.Interfaces.API.TLS.Cert)
+			}
+
+			config.Interfaces.API.TLS.Cert = c.Interfaces.API.TLS.Cert
+		}
+
+		if c.Interfaces.API.TLS.Key != "" {
+			if _, err := os.Stat(c.Interfaces.API.TLS.Key); os.IsNotExist(err) {
+				return Config{}, fmt.Errorf("key file %s does not exist", c.Interfaces.API.TLS.Key)
+			}
+
+			if err := encryption.CheckPrivate(c.Interfaces.API.TLS.Key); err != nil {
+				return Config{}, fmt.Errorf("interfaces.api.tls.key: %w", err)
+			}
+
+			config.Interfaces.API.TLS.Key = c.Interfaces.API.TLS.Key
+		}
+
+		if (c.Interfaces.API.TLS.Cert != "") != (c.Interfaces.API.TLS.Key != "") {
+			return Config{}, errors.New("both interfaces.api.tls.cert and interfaces.api.tls.key must be provided together")
+		}
 	}
 
 	attachMode, err := resolveAttachMode(c.XDP, c.Datapath)
@@ -484,28 +506,30 @@ func Validate(filePath string) (Config, error) {
 	// XDP cannot attach to a VLAN netdev at all (no ndo_bpf). This runs
 	// before the chain knows whether native or TCX wins, so both legs have
 	// to resolve the same way.
-	if attachMode != DatapathXDPGeneric {
-		config.Interfaces.N3.VlanConfig, err = GetVLANConfigForInterfaceFunc(n3InterfaceName)
-		if err != nil {
-			return Config{}, fmt.Errorf("cannot get vlan config for interface %s: %w", n3InterfaceName, err)
-		}
-
-		config.Interfaces.N6.VlanConfig, err = GetVLANConfigForInterfaceFunc(c.Interfaces.N6.Name)
-		if err != nil {
-			return Config{}, fmt.Errorf("cannot get vlan config for interface %s: %w", c.Interfaces.N6.Name, err)
-		}
-
-		for i := range networkInstances {
-			networkInstances[i].N6.VlanConfig, err = GetVLANConfigForInterfaceFunc(networkInstances[i].N6.Name)
+	if config.Mode != ControlPlane {
+		if attachMode != DatapathXDPGeneric {
+			config.Interfaces.N3.VlanConfig, err = GetVLANConfigForInterfaceFunc(n3InterfaceName)
 			if err != nil {
-				return Config{}, fmt.Errorf("cannot get vlan config for interface %s: %w", networkInstances[i].N6.Name, err)
+				return Config{}, fmt.Errorf("cannot get vlan config for interface %s: %w", n3InterfaceName, err)
 			}
-		}
-	} else if err := validateGenericNetworkInstanceVLANs(n3InterfaceName, c.Interfaces.N6.Name, networkInstances); err != nil {
-		return Config{}, err
-	}
 
-	config.Interfaces.NetworkInstances = networkInstances
+			config.Interfaces.N6.VlanConfig, err = GetVLANConfigForInterfaceFunc(c.Interfaces.N6.Name)
+			if err != nil {
+				return Config{}, fmt.Errorf("cannot get vlan config for interface %s: %w", c.Interfaces.N6.Name, err)
+			}
+
+			for i := range networkInstances {
+				networkInstances[i].N6.VlanConfig, err = GetVLANConfigForInterfaceFunc(networkInstances[i].N6.Name)
+				if err != nil {
+					return Config{}, fmt.Errorf("cannot get vlan config for interface %s: %w", networkInstances[i].N6.Name, err)
+				}
+			}
+		} else if err := validateGenericNetworkInstanceVLANs(n3InterfaceName, c.Interfaces.N6.Name, networkInstances); err != nil {
+			return Config{}, err
+		}
+
+		config.Interfaces.NetworkInstances = networkInstances
+	}
 
 	if c.Telemetry.Enabled && c.Telemetry.OTLPEndpoint == "" {
 		return Config{}, errors.New("telemetry.otlp-endpoint is empty when telemetry.enabled is true")
@@ -521,6 +545,16 @@ func Validate(filePath string) (Config, error) {
 	config.Interfaces.N3.Address = n3Address
 	config.Interfaces.N3.AddressExplicit = c.Interfaces.N3.Address != ""
 	config.Interfaces.N6.Name = c.Interfaces.N6.Name
+	config.Telemetry.OTLPEndpoint = c.Telemetry.OTLPEndpoint
+
+	config.Telemetry.Enabled = c.Telemetry.Enabled
+	if config.Mode == UserPlane {
+		if !reflect.DeepEqual(c.Cluster, ClusterYaml{}) {
+			return Config{}, errors.New("user-plane workers cannot be cluster members; configure upf-link.cores instead")
+		}
+
+		return config, nil
+	}
 
 	if c.Interfaces.N2.Name != "" {
 		config.Interfaces.N2.Name = n2InterfaceName
@@ -579,8 +613,6 @@ func Validate(filePath string) (Config, error) {
 	}
 
 	config.Interfaces.N32 = n32
-	config.Telemetry.OTLPEndpoint = c.Telemetry.OTLPEndpoint
-	config.Telemetry.Enabled = c.Telemetry.Enabled
 
 	cluster, err := validateCluster(c.Cluster)
 	if err != nil {

@@ -111,6 +111,9 @@ type UpgradeConfig struct {
 	RegisterExtraRoutes func(*http.ServeMux)
 	ClusterListener     *listener.Listener
 	DatapathAttachMode  func() string
+	UPFs                func() []server.UPFStatus
+	UPFAdmission        server.UPFAdmissionFunc
+	InviteUPF           server.InviteUPFFunc
 }
 
 // StartDiscovery creates and starts the HTTP server with only the routes
@@ -251,10 +254,17 @@ func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
 		SEPP:               opts.SEPP,
 		BcryptCost:         bcrypt.DefaultCost,
 		DatapathAttachMode: opts.DatapathAttachMode,
+		UPFs:               opts.UPFs,
+		UPFAdmission:       opts.UPFAdmission,
+		InviteUPF:          opts.InviteUPF,
 		Context:            ctx,
 		Ready:              &s.ready,
 		Encryption:         s.encryption,
 		ReconcileRoutes: func(rcCtx context.Context) error {
+			if s.cfg.Mode == config.ControlPlane {
+				return nil
+			}
+
 			return routeReconciler(rcCtx, opts.DB, kernelInt)
 		},
 		RegisterExtraRoutes: opts.RegisterExtraRoutes,
@@ -272,6 +282,10 @@ func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
 			if err := reconcile(ctx, opts.DB, kernelInt); err != nil {
 				logger.APILog.Error("couldn't reconcile routes", zap.Error(err))
 			}
+		}
+
+		if s.cfg.Mode == config.ControlPlane {
+			return
 		}
 
 		runReconcile()
@@ -467,16 +481,8 @@ func ReconcileKernelRouting(ctx context.Context, dbInstance *db.Database, kernel
 		return fmt.Errorf("couldn't list routes: %v", err)
 	}
 
-	ipForwardingEnabled, err := kernelInt.IsIPForwardingEnabled(ctx)
-	if err != nil {
-		return fmt.Errorf("couldn't check if IP forwarding is enabled: %v", err)
-	}
-
-	if !ipForwardingEnabled {
-		err := kernelInt.EnableIPForwarding(ctx)
-		if err != nil {
-			return fmt.Errorf("couldn't enable IP forwarding: %v", err)
-		}
+	if err := kernel.EnsureIPForwarding(ctx, kernelInt); err != nil {
+		return err
 	}
 
 	type routeKey struct {

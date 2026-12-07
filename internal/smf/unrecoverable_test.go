@@ -62,6 +62,27 @@ func TestUnrecoverableModifyReleasesThe5GSession(t *testing.T) {
 	}
 }
 
+func TestLostUserPlaneReleasesThe5GSession(t *testing.T) {
+	pcf, store, upf, amfCb := defaultFakes()
+	s := newTestSMF(pcf, store, upf, amfCb)
+
+	smCtx, _ := setupSessionWithTunnel(t, s)
+	seid := smCtx.PFCPContext.SEID
+
+	s.UserPlaneSessionLost(context.Background(), seid+1)
+	s.UserPlaneSessionLost(context.Background(), seid)
+	s.UserPlaneSessionLost(context.Background(), seid)
+
+	waitFor(t, "the network-requested release", func() bool { return amfCb.releases() == 1 })
+	waitFor(t, "the UPF session deletion", func() bool { return upf.deleted(seid) })
+
+	time.Sleep(20 * time.Millisecond)
+
+	if got := amfCb.releases(); got != 1 {
+		t.Fatalf("release commands = %d, want 1", got)
+	}
+}
+
 func TestRecoverableModifyFailureKeepsTheSession(t *testing.T) {
 	pcf, store, upf, amfCb := defaultFakes()
 	s := newTestSMF(pcf, store, upf, amfCb)

@@ -49,7 +49,7 @@ var PermissionsByRole = map[RoleID][]string{
 		PermReadUser, PermReadMyUser, PermUpdateMyUserPassword,
 		PermListMyAPITokens, PermCreateMyAPIToken, PermDeleteMyAPIToken,
 		PermReadOperator, PermUpdateOperatorTracking, PermUpdateOperatorNASSecurity, PermUpdateOperatorHomeNetwork, PermReadHomeNetworkPrivateKey, PermUpdateOperatorSPN,
-		PermReadIntegrations, PermUpdateIntegrationsSMS, PermUpdateIntegrationsIMS, PermUpdateIntegrationsRoaming,
+		PermReadIntegrations, PermUpdateIntegrationsSMS, PermUpdateIntegrationsIMS, PermUpdateIntegrationsRoaming, PermUpdateIntegrationsUPFs,
 		PermListDataNetworks, PermCreateDataNetwork, PermUpdateDataNetwork, PermReadDataNetwork, PermDeleteDataNetwork,
 		PermListDataNetworkStaticIPs, PermCreateDataNetworkStaticIP, PermUpdateDataNetworkStaticIP, PermDeleteDataNetworkStaticIP,
 		PermListDataNetworkFramedRoutes, PermCreateDataNetworkFramedRoute, PermUpdateDataNetworkFramedRoute, PermDeleteDataNetworkFramedRoute,
@@ -124,6 +124,8 @@ const (
 
 	PermReadIntegrations          = "integrations:read"
 	PermUpdateIntegrationsSMS     = "integrations:update_sms"
+	PermUpdateIntegrationsUPFs    = "integrations:update_upfs"
+	PermInviteUPF                 = "integrations:invite_upf"
 	PermUpdateIntegrationsIMS     = "integrations:update_ims"
 	PermUpdateIntegrationsRoaming = "integrations:update_roaming"
 

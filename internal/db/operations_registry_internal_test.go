@@ -158,6 +158,11 @@ var pinnedChangesetOps = map[string]int{
 	"DeleteSEPPIdentity":                1,
 	"UpdateRadioEventSettings":          1,
 	"VerifyState":                       1,
+	"InviteUPF":                         35,
+	"EnrollUPF":                         35,
+	"PublishUPFController":              35,
+	"SetSharedUPF":                      35,
+	"SetUPFAddress":                     35,
 }
 
 var pinnedIntentOps = map[string]int{

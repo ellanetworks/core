@@ -6,7 +6,49 @@ package bgp
 import (
 	"net/netip"
 	"testing"
+
+	"go.uber.org/zap"
 )
+
+func TestRemoteNextHopReplacesRouteWithoutLocalN6(t *testing.T) {
+	b := New(netip.Addr{}, netip.Addr{}, zap.NewNop())
+	b.SetListenPort(-1)
+
+	if err := b.Start(t.Context(), BGPSettings{Enabled: true, LocalAS: 65000, RouterID: "192.0.2.1"}, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Stop() }()
+
+	for _, tc := range []struct{ p, h1, h2 string }{{"10.46.0.8/32", "192.0.2.8", "192.0.2.9"}, {"2001:db8:12::/64", "2001:db8::8", "2001:db8::9"}} {
+		p := netip.MustParsePrefix(tc.p)
+		for _, hop := range []string{tc.h1, tc.h2} {
+			if err := b.AnnounceVia(p, "imsi", netip.MustParseAddr(hop)); err != nil {
+				t.Fatal(err)
+			}
+
+			found := false
+
+			routes, err := b.GetRoutes()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, route := range routes {
+				if route.Prefix == tc.p && route.NextHop == hop {
+					found = true
+				}
+			}
+
+			if !found {
+				t.Fatalf("RIB does not contain %s via %s: %+v", p, hop, routes)
+			}
+		}
+
+		if err := b.Withdraw(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func TestBuildPathRejectsIPv6PrefixWithoutIPv6NextHop(t *testing.T) {
 	b := &BGPService{n6AddrV4: netip.MustParseAddr("10.0.0.1")}

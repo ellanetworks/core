@@ -58,6 +58,7 @@ var migrations = []migration{
 	{32, "add encryption at rest: encryption_root_wraps, encryption_keyring and encryption_terms, cluster_members.encryptionKey (the cluster key each member unlocked with), bgp_peers.cipherID; let subscribers.permanentKey and opc hold ciphertext", migrateV32},
 	{33, "add emergency calls: data_networks.emergency, on at most one data network; reserve ARP 1 for emergency sessions, moving policies with ARP 1 to 2", migrateV33},
 	{34, "add cluster_removed_nodes: the nodes removed from the cluster, so peers can tell a removed node it was removed", migrateV34},
+	{sharedUPFSchema, "add cluster-wide UPF enrollment and controller public keys", migrateV35},
 }
 
 // baselineVersion is the highest migration that runs locally during

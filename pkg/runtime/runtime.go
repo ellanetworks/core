@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -66,9 +67,12 @@ import (
 	"github.com/ellanetworks/core/internal/upf"
 	"github.com/ellanetworks/core/internal/upf/bpfdump"
 	"github.com/ellanetworks/core/internal/upf/ebpf"
+	"github.com/ellanetworks/core/internal/upf/engine"
+	"github.com/ellanetworks/core/internal/upflink"
 	"github.com/ellanetworks/core/s1ap"
 	amfsctp "github.com/ellanetworks/core/sctp"
 	"github.com/ellanetworks/core/version"
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/sdk/trace"
 	"go.uber.org/zap"
@@ -100,6 +104,7 @@ func clearStaleDynamicLeases(ctx context.Context, dbInstance *db.Database) error
 }
 
 type RuntimeConfig struct {
+	UPFTokenFile        string
 	ConfigPath          string
 	RegisterExtraRoutes func(mux *http.ServeMux)
 	EmbedFS             fs.FS
@@ -152,6 +157,26 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		})
 		if err != nil {
 			return fmt.Errorf("couldn't initialize tracer: %w", err)
+		}
+	}
+
+	if cfg.Mode == config.UserPlane {
+		if tp != nil {
+			defer func() { _ = tp.Shutdown(context.Background()) }()
+		}
+
+		return runUPFWorker(ctx, cfg, rc.UPFTokenFile)
+	}
+
+	if rc.UPFTokenFile != "" {
+		return errors.New("-upf-token-file is only valid in user-plane mode")
+	}
+
+	var upfCore *upflink.CoreIdentity
+	if cfg.UPFLink != nil {
+		upfCore, err = upflink.LoadCore(filepath.Dir(cfg.DB.Path))
+		if err != nil {
+			return fmt.Errorf("upf-link identity: %w", err)
 		}
 	}
 
@@ -420,7 +445,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	}
 
 	n6AddrV4, n6AddrV6 := lookupN6Addresses(cfg.Interfaces.N6.Name)
-	if !n6AddrV4.IsValid() {
+	if cfg.Mode != config.ControlPlane && !n6AddrV4.IsValid() {
 		logger.EllaLog.Warn("N6 interface has no IPv4 address; starting without it. User-plane and BGP will be degraded until an address is present",
 			zap.String("interface", cfg.Interfaces.N6.Name))
 	}
@@ -432,12 +457,17 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	routeFilter := bgp.BuildRouteFilter(uePools, n3Addr, cfg.Interfaces.N6.Name)
 	importStore := &bgpImportPrefixAdapter{db: dbInstance}
 
-	bgpService := bgp.New(n6AddrV4, n6AddrV6, logger.EllaLog,
-		bgp.WithKernel(realKernel),
-		bgp.WithImportPrefixStore(importStore),
-		bgp.WithRouteFilter(routeFilter),
-		bgp.WithN6Interface(cfg.Interfaces.N6.Name),
-	)
+	var bgpOpts []bgp.Option
+	if cfg.Mode != config.ControlPlane {
+		bgpOpts = []bgp.Option{
+			bgp.WithKernel(realKernel),
+			bgp.WithImportPrefixStore(importStore),
+			bgp.WithRouteFilter(routeFilter),
+			bgp.WithN6Interface(cfg.Interfaces.N6.Name),
+		}
+	}
+
+	bgpService := bgp.New(n6AddrV4, n6AddrV6, logger.EllaLog, bgpOpts...)
 
 	bgpSettings, err := dbInstance.GetBGPSettings(ctx)
 	if err != nil {
@@ -476,8 +506,8 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	bgpWakeup, stopBgpWakeup := dbInstance.Changefeed().Wakeup(db.TopicIPLeases, db.TopicFramedRoutes, db.TopicDataNetworks)
 	defer stopBgpWakeup()
 
-	bgpReconciler := bgp.NewReconciler(bgpService, &bgpLeaseStoreAdapter{db: dbInstance}, dbInstance.RaftID(), bgpWakeup)
-	bgpReconciler.Start()
+	bgpStore := &bgpLeaseStoreAdapter{db: dbInstance}
+	bgpReconciler := bgp.NewReconciler(bgpService, bgpStore, dbInstance.RaftID(), bgpWakeup)
 
 	// The N6 address watcher keeps the BGP next-hops aligned with the
 	// interface.
@@ -488,6 +518,10 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 
 	go func() {
 		defer close(n6WatchDone)
+
+		if cfg.Mode == config.ControlPlane {
+			return
+		}
 
 		watchN6Addresses(n6WatchCtx, cfg.Interfaces.N6.Name, bgpService, func(v4 netip.Addr) {
 			adoptRouterIDWhenMissing(n6WatchCtx, dbInstance, v4)
@@ -517,57 +551,179 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		}
 	}
 
-	cp := newControlPlane(ctx, dbInstance, raftID, smf.WithMaxSessions(ebpf.NewMapSizing(cfg.Datapath.MaxSessions).MaxSessions))
+	var smfOpts []smf.Option
+	if cfg.UPFLink == nil {
+		smfOpts = append(smfOpts, smf.WithMaxSessions(ebpf.NewMapSizing(cfg.Datapath.MaxSessions).MaxSessions))
+	}
+
+	cp := newControlPlane(ctx, dbInstance, raftID, smfOpts...)
 	pcfInstance, smfInstance, subscriptions := cp.pcf, cp.smf, cp.subscriptions
 
 	if cfg.Telemetry.Enabled {
 		cp.enableRANTrace()
 	}
 
-	upfInstance, err := upf.Start(ctx, smfInstance, cfg.Interfaces.N3, n3IPv4, n3IPv6, advertisedN3IPv4, advertisedN3IPv6, cfg.Interfaces.N6, cfg.Datapath, cfg.Interfaces.NetworkInstances, anyNAT, isFlowAccountingEnabled)
-	if err != nil {
-		return fmt.Errorf("couldn't start UPF: %w", err)
-	}
+	var (
+		upfInstance   *upf.UPF
+		upfReconciler *upf.SettingsReconciler
+		pool          *upfPool
+	)
+	if cfg.UPFLink != nil {
+		pool = newUPFPool(dbInstance, smfInstance)
+		pool.pin, pool.core, pool.epoch, pool.allowed = upfCore.Pin, upfCore, uuid.NewString(), cfg.UPFLink.Allowed
 
-	upfReconciler := upf.NewSettingsReconciler(upfInstance, dbInstance, dbInstance.Changefeed(), n3IPv4, n3IPv6)
-	upfReconciler.Start()
+		if dbInstance.ClusterEnabled() {
+			wg.Go(func() {
+				t := time.NewTicker(10 * time.Second)
+				defer t.Stop()
 
-	defer upfReconciler.Stop()
+				for {
+					if err := dbInstance.PublishUPFController(ctx, dbInstance.RaftID(), upfCore.Pin); err != nil && ctx.Err() == nil {
+						logger.SmfLog.Warn("UPF controller key registration pending", zap.Error(err))
+					}
 
-	eng := upfInstance.Engine()
-
-	smfUPF := &smfUPFAdapter{engine: eng, upf: upfInstance}
-	smfInstance.SetUPF(smfUPF)
-
-	// Initialize SDF filters from database
-	if eng != nil && dbInstance != nil {
-		eng.SetBPFObjects(ctx, eng.BpfObjects, dbInstance)
-	}
-
-	supportbundle.BpfDumper = func(ctx context.Context, tw *tar.Writer) (supportbundle.SectionStatus, error) {
-		if eng == nil || eng.BpfObjects == nil {
-			return supportbundle.SectionStatus{Status: "omitted", Reason: "BPF objects unavailable"}, nil
+					select {
+					case <-ctx.Done():
+						return
+					case <-t.C:
+					}
+				}
+			})
 		}
 
-		opts := bpfdump.DumpOptions{
-			Exclude:          []string{"nat_ct", "flow_stats", "nocp_map"},
-			MaxEntriesPerMap: 10000,
+		pool.grace = cfg.UPFLink.DisconnectedLimit
+		for _, name := range cfg.UPFLink.Allowed {
+			pool.members[name] = &poolMember{status: upflink.Status{Name: name}}
 		}
 
-		metas, err := bpfdump.DumpAll(ctx, eng.BpfObjects, opts, tw)
+		bgpStore.pool = pool
+	} else {
+		logger.SmfLog.Info("Using the local UPF only; configure upf-link to accept remote UPFs")
+	}
+
+	var (
+		listUPFs     func() []server.UPFStatus
+		upfAdmission server.UPFAdmissionFunc
+		inviteUPF    server.InviteUPFFunc
+	)
+
+	countedRadios := func() map[uint16]string { return nil }
+
+	if cfg.Mode != config.ControlPlane {
+		var localReporter engine.SMFReportHandler = smfInstance
+		if pool != nil {
+			localReporter = localReports{SMFReportHandler: smfInstance, pool: pool}
+		}
+
+		upfInstance, err = upf.Start(ctx, localReporter, cfg.Interfaces.N3, n3IPv4, n3IPv6, advertisedN3IPv4, advertisedN3IPv6, cfg.Interfaces.N6, cfg.Datapath, cfg.Interfaces.NetworkInstances, anyNAT, isFlowAccountingEnabled)
 		if err != nil {
-			logger.EllaLog.Error("supportbundle: bpf dump failed", zap.Error(err))
-			return bpfdump.CollectionStatus(metas), err
+			return fmt.Errorf("couldn't start UPF: %w", err)
 		}
 
-		logger.EllaLog.Info("supportbundle: bpf dump completed")
+		upfReconciler = upf.NewSettingsReconciler(upfInstance, dbInstance, dbInstance.Changefeed(), n3IPv4, n3IPv6)
+		upfReconciler.Start()
 
-		return bpfdump.CollectionStatus(metas), nil
+		defer upfReconciler.Stop()
+
+		eng := upfInstance.Engine()
+
+		smfUPF := &smfUPFAdapter{engine: eng, upf: upfInstance}
+		smfInstance.SetUPF(smfUPF)
+
+		status := func() upflink.Status { return workerStatus(cfg, upfInstance, localUPFName, localUPFName) }
+		listUPFs = func() []server.UPFStatus {
+			s := poolMember{status: status(), ready: true, sessions: uint32(smfInstance.SessionCount()), lastSeen: time.Now()}
+			return []server.UPFStatus{s.view()}
+		}
+
+		if pool != nil {
+			local := &poolMember{status: status(), ready: true, link: localLink{smfUPF}}
+			pool.members[localUPFName] = local
+			watchCtx, cancel := context.WithCancel(ctx)
+			stopped := make(chan struct{})
+
+			defer func() { cancel(); <-stopped }()
+
+			go func() {
+				defer close(stopped)
+
+				t := time.NewTicker(2 * time.Second)
+				defer t.Stop()
+
+				for {
+					select {
+					case <-watchCtx.Done():
+						return
+					case <-upfInstance.NetworkInstanceChanges():
+					case <-t.C:
+					}
+
+					s := status()
+
+					pool.mu.Lock()
+					pool.updateStatus(local, &s)
+					pool.mu.Unlock()
+				}
+			}()
+		}
+
+		// Initialize SDF filters from database
+		if eng != nil && dbInstance != nil {
+			eng.SetBPFObjects(ctx, eng.BpfObjects, dbInstance)
+		}
+
+		supportbundle.BpfDumper = func(ctx context.Context, tw *tar.Writer) (supportbundle.SectionStatus, error) {
+			if eng == nil || eng.BpfObjects == nil {
+				return supportbundle.SectionStatus{Status: "omitted", Reason: "BPF objects unavailable"}, nil
+			}
+
+			opts := bpfdump.DumpOptions{
+				Exclude:          []string{"nat_ct", "flow_stats", "nocp_map"},
+				MaxEntriesPerMap: 10000,
+			}
+
+			metas, err := bpfdump.DumpAll(ctx, eng.BpfObjects, opts, tw)
+			if err != nil {
+				logger.EllaLog.Error("supportbundle: bpf dump failed", zap.Error(err))
+				return bpfdump.CollectionStatus(metas), err
+			}
+
+			logger.EllaLog.Info("supportbundle: bpf dump completed")
+
+			return bpfdump.CollectionStatus(metas), nil
+		}
+
+		upf.RegisterMetrics(eng.TrafficClasses(), eng.Radios())
+		countedRadios = eng.Radios().All
+	}
+
+	if pool != nil {
+		listUPFs = pool.list
+		upfAdmission = pool.admission
+		inviteUPF = pool.inviter(upfCore.Pin, cfg.UPFLink.Allowed)
+		smfInstance.SetUPF(pool)
+
+		var lc net.ListenConfig
+
+		ln, err := lc.Listen(ctx, "tcp", cfg.UPFLink.Listen)
+		if err != nil {
+			return fmt.Errorf("upf-link listener: %w", err)
+		}
+
+		linkCtx, stopLink := context.WithCancel(ctx)
+		defer stopLink()
+
+		wg.Go(func() {
+			if err := upflink.ServeEnrollment(linkCtx, ln, upfCore.EnrollmentTLS(), pool); err != nil && linkCtx.Err() == nil {
+				logger.EllaLog.Error("UPF enrollment listener stopped", zap.Error(err))
+			}
+		})
+		wg.Go(func() { pool.watchWorkers(linkCtx, upflink.NewSupervisor(linkCtx, pool.connect), 30*time.Second) })
 	}
 
 	smf.RegisterMetrics(smfInstance)
-	upf.RegisterMetrics(eng.TrafficClasses(), eng.Radios())
-	prometheus.MustRegister(radioInfoCollector(knownRadios(cp.amf, cp.mme, eng.Radios().All)))
+	bgpReconciler.Start()
+	prometheus.MustRegister(radioInfoCollector(knownRadios(cp.amf, cp.mme, countedRadios)))
 	metrics.RegisterRadioSeries(knownRadioIDs(cp.amf, cp.mme))
 
 	ausfStore, amfInstance, mmeInstance := cp.ausfStore, cp.amf, cp.mme
@@ -737,6 +893,9 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		RegisterExtraRoutes: rc.RegisterExtraRoutes,
 		ClusterListener:     clusterLn,
 		DatapathAttachMode:  upfInstance.DatapathAttachMode,
+		UPFs:                listUPFs,
+		UPFAdmission:        upfAdmission,
+		InviteUPF:           inviteUPF,
 	}); err != nil {
 		return fmt.Errorf("couldn't upgrade API: %w", err)
 	}
@@ -858,9 +1017,16 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		// 4c. Stop the UPF settings reconciler before closing the UPF, so no
 		// ReloadNAT/ReloadFlowAccounting runs against closed BPF objects/links.
 		logger.EllaLog.Info("Shutting down UPF settings reconciler")
-		upfReconciler.Stop()
+
+		if upfReconciler != nil {
+			upfReconciler.Stop()
+		}
 
 		step("Stopping the datapath", func(context.Context) {
+			if upfInstance == nil {
+				return
+			}
+
 			if err := upfInstance.StopDatapath(); err != nil {
 				logger.EllaLog.Warn("Datapath did not stop cleanly", zap.Error(err))
 			}
@@ -872,7 +1038,9 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 
 		// 5. Stop UPF — this flushes remaining flow reports to SMF.
 		step("Shutting down UPF", func(stepCtx context.Context) {
-			upfInstance.Close(stepCtx)
+			if upfInstance != nil {
+				upfInstance.Close(stepCtx)
+			}
 		})
 
 		// 6. Drain the buffered writer so queued events (including the
@@ -1381,7 +1549,8 @@ func (a *bgpImportPrefixAdapter) ListImportPrefixes(ctx context.Context, peerID 
 // interface the reconciler consumes. Keeps the bgp package decoupled
 // from the full db surface.
 type bgpLeaseStoreAdapter struct {
-	db *db.Database
+	db   *db.Database
+	pool *upfPool
 }
 
 func (a *bgpLeaseStoreAdapter) ListActiveLeasesByNode(ctx context.Context, nodeID string) ([]bgp.Lease, error) {
@@ -1413,7 +1582,23 @@ func (a *bgpLeaseStoreAdapter) ListActiveLeasesByNode(ctx context.Context, nodeI
 		withheld = withheldByDataNetwork(dbLeases, withheldOnEverySlice(forwarding))
 	}
 
-	return bgpLeases(routableLeases(dbLeases, withheld), framedRows), nil
+	leases := bgpLeases(routableLeases(dbLeases, withheld), framedRows)
+
+	if a.pool != nil {
+		hops := a.pool.nextHops()
+
+		routed := leases[:0]
+		for _, l := range leases {
+			l.NextHop = hops[l.Address]
+			if l.NextHop.IsValid() {
+				routed = append(routed, l)
+			}
+		}
+
+		leases = routed
+	}
+
+	return leases, nil
 }
 
 func withheldByDataNetwork(leases []db.IPLease, byDataNetwork map[string]db.LeaseWithholding) map[string]db.LeaseWithholding {

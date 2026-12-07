@@ -330,6 +330,7 @@ func (a *smfUPFAdapter) RegisterIPv6Session(_ context.Context, reg *models.IPv6S
 	}
 
 	a.upf.RegisterIPv6Session(reg.UplinkTEID, &upf.IPv6SessionContext{
+		SEID:   reg.SEID,
 		Prefix: reg.Prefix,
 		MTU:    reg.MTU,
 	})
@@ -337,12 +338,12 @@ func (a *smfUPFAdapter) RegisterIPv6Session(_ context.Context, reg *models.IPv6S
 	return nil
 }
 
-func (a *smfUPFAdapter) UnregisterIPv6Session(_ context.Context, ulTEID uint32) error {
+func (a *smfUPFAdapter) UnregisterIPv6Session(_ context.Context, seid uint64, ulTEID uint32) error {
 	if a.upf == nil {
 		return nil
 	}
 
-	a.upf.UnregisterIPv6Session(ulTEID)
+	a.upf.UnregisterIPv6Session(ulTEID, seid)
 
 	return nil
 }
