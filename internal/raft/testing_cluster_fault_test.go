@@ -48,6 +48,37 @@ func waitForLeaderExcept(tc *TestCluster, excluded int, timeout time.Duration) i
 	return -1
 }
 
+func proposeOnLeaderExcept(t *testing.T, tc *TestCluster, excluded int, n int) uint64 {
+	t.Helper()
+
+	deadline := time.Now().Add(mustProposeTimeout)
+
+	var last uint64
+
+	for i := 0; i < n; {
+		idx := waitForLeaderExcept(tc, excluded, time.Until(deadline))
+		if idx < 0 {
+			t.Fatalf("propose %d: no leader outside node %d", i, excluded)
+		}
+
+		res, err := tc.Nodes[idx].Propose(&Command{Type: 1, Payload: []byte{byte(i)}}, 5*time.Second)
+		if err != nil {
+			if !transientProposeError(err) || time.Now().After(deadline) {
+				t.Fatalf("propose %d: %v", i, err)
+			}
+
+			time.Sleep(20 * time.Millisecond)
+
+			continue
+		}
+
+		last = res.Index
+		i++
+	}
+
+	return last
+}
+
 func TestCluster_ConstructsHAWiring(t *testing.T) {
 	tc := SetupTestCluster(t, 3, newTestApplier(t))
 
@@ -142,7 +173,7 @@ func TestCluster_IsolatedLeaderStepsDown(t *testing.T) {
 		t.Fatal("isolated former leader accepted a write")
 	}
 
-	target := proposeAndIndex(t, tc.Nodes[newIdx], 3)
+	target := proposeOnLeaderExcept(t, tc, oldIdx, 3)
 
 	tc.Heal()
 
