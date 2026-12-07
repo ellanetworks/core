@@ -32,7 +32,7 @@ func statusHandler(t *testing.T, mode func() string) http.Handler {
 	ready := &atomic.Bool{}
 	ready.Store(true)
 
-	return server.GetStatus(dbInstance, ready, mode)
+	return server.GetStatus(dbInstance, ready, mode, config.KeyTypeFile)
 }
 
 func statusBody(t *testing.T, handler http.Handler) map[string]any {
@@ -75,6 +75,23 @@ func TestStatusOmitsDatapathAttachModeBeforeAttach(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if _, ok := statusBody(t, statusHandler(t, mode))["datapathAttachMode"]; ok {
 				t.Error("datapathAttachMode is present before the datapath attached")
+			}
+		})
+	}
+}
+
+func TestStatusReportsEncryptionKey(t *testing.T) {
+	for _, keyType := range []string{config.KeyTypeFile, config.KeyTypePKCS11} {
+		t.Run(keyType, func(t *testing.T) {
+			dbInstance, err := db.NewDatabaseWithoutRaft(context.Background(), filepath.Join(t.TempDir(), "db.sqlite3"))
+			if err != nil {
+				t.Fatalf("NewDatabaseWithoutRaft: %v", err)
+			}
+
+			t.Cleanup(func() { _ = dbInstance.Close() })
+
+			if got := statusBody(t, server.GetStatus(dbInstance, &atomic.Bool{}, nil, keyType))["encryptionKey"]; got != keyType {
+				t.Errorf("encryptionKey = %v, want %q", got, keyType)
 			}
 		})
 	}

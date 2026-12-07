@@ -1366,6 +1366,33 @@ func TestListSubscribers_SearchFilter(t *testing.T) {
 		}
 	})
 
+	t.Run("imsi selects the listed subscribers", func(t *testing.T) {
+		res := list(t, "imsi=001010100009999&imsi=001010100007487&imsi=001010100000001")
+		if res.TotalCount != 2 || len(res.Items) != 2 || res.Items[0].Imsi != "001010100007487" || res.Items[1].Imsi != "001010100009999" {
+			t.Fatalf("expected the two existing listed subscribers, got total=%d items=%+v", res.TotalCount, res.Items)
+		}
+
+		res = list(t, "imsi=001010100009999&search=0748")
+		if len(res.Items) != 0 || res.TotalCount != 0 {
+			t.Fatalf("expected imsi and search to combine, got total=%d items=%+v", res.TotalCount, res.Items)
+		}
+	})
+
+	t.Run("invalid or too many imsi values are rejected", func(t *testing.T) {
+		tooMany := strings.Repeat("imsi=001010100007487&", server.MaxIMSIFilter+1)
+
+		for _, query := range []string{"imsi=abc", tooMany} {
+			code, resp, err := listSubscribersWithQuery(url, client, token, query)
+			if err != nil {
+				t.Fatalf("list: %s", err)
+			}
+
+			if code != http.StatusBadRequest || resp.Error == "" {
+				t.Fatalf("query %.40q: expected 400 with an error, got %d (%q)", query, code, resp.Error)
+			}
+		}
+	})
+
 	t.Run("over-long search is rejected", func(t *testing.T) {
 		code, resp, err := listSubscribersWithQuery(url, client, token, "search="+strings.Repeat("1", server.MaxSearchLength+1))
 		if err != nil {

@@ -81,7 +81,7 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 		ready.Store(true)
 	}
 
-	mux.HandleFunc("GET /api/v1/status", GetStatus(dbInstance, ready, cfg.DatapathAttachMode).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/status", GetStatus(dbInstance, ready, cfg.DatapathAttachMode, cfg.Config.Encryption.Key.Type).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/livez", Livez().ServeHTTP)
 	mux.HandleFunc("GET /api/v1/readyz", Readyz(cfg.Context, dbInstance, false, cfg.Encryption).ServeHTTP)
 
@@ -402,7 +402,7 @@ func NewDiscoveryHandler(cfg DiscoveryHandlerConfig) http.Handler {
 	ready := &atomic.Bool{}
 
 	// The datapath is not attached during discovery, so the mode is absent.
-	mux.HandleFunc("GET /api/v1/status", GetStatus(dbInstance, ready, nil).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/status", GetStatus(dbInstance, ready, nil, appCfg.Encryption.Key.Type).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/livez", Livez().ServeHTTP)
 	mux.HandleFunc("GET /api/v1/readyz", Readyz(cfg.Context, dbInstance, true, cfg.Encryption).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/metrics", GetMetrics().ServeHTTP)

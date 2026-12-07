@@ -14,9 +14,9 @@ const STATUS = "/api/v1/status";
 const seedDashboard = () => {
   api.get("/api/v1/subscribers", () => ({ items: [], total_count: 0 }));
   api.get("/api/v1/ran/radios", () => ({ items: [], total_count: 0 }));
-  api.get("/api/v1/ran/events", () => ({ items: [], total_count: 0 }));
   api.get("/api/v1/flow-reports/stats", () => ({ protocols: [] }));
   api.get("/api/v1/subscriber-usage", () => []);
+  api.get("/api/v1/auth/oidc", () => ({ enabled: false }));
   api.get("/api/v1/metrics", () =>
     rawBody("", { "Content-Type": "text/plain" }),
   );
@@ -130,8 +130,17 @@ describe("Dashboard high availability card", () => {
   });
 });
 
-describe("Dashboard system cards", () => {
-  it("shows Up Since and no longer shows Routines", async () => {
+const systemValue = async (label: string) => {
+  const term = await screen.findByText(label, { selector: "dt" });
+  const value = term.nextElementSibling as HTMLElement;
+  await waitFor(() =>
+    expect(value.querySelector(".MuiSkeleton-root")).toBeNull(),
+  );
+  return value.textContent;
+};
+
+describe("Dashboard system section", () => {
+  it("lists the system items in order, without Routines", async () => {
     seedDashboard();
     api.get(STATUS, () => standalone);
     api.get(HEALTH, () => ({
@@ -148,25 +157,69 @@ describe("Dashboard system cards", () => {
 
     renderWithProviders(<Dashboard />, { auth: {} });
 
-    await screen.findByText("Up Since");
-
+    const system = await screen.findByRole("region", { name: "System" });
+    await waitFor(() =>
+      expect(
+        Array.from(system.querySelectorAll("dt")).map((t) => t.textContent),
+      ).toEqual([
+        "Encryption Key",
+        "Uptime",
+        "Process Memory",
+        "Datapath Memory",
+        "Database Size",
+        "Single Sign-On",
+      ]),
+    );
+    expect(await systemValue("Uptime")).not.toBe("N/A");
     expect(screen.queryByText("Routines")).toBeNull();
     expect(screen.queryByText("42")).toBeNull();
-    expect(within(card("Up Since")).queryByText("N/A")).toBeNull();
+  });
+
+  it.each([
+    ["pkcs11", "HSM"],
+    ["file", "File"],
+    [null, "N/A"],
+  ] as const)("shows the %s encryption key as %s", async (key, label) => {
+    seedDashboard();
+    api.get(STATUS, () => ({ ...standalone, encryptionKey: key }));
+    api.get(HEALTH, () => ({ state: "healthy", totalVoters: 1 }));
+
+    renderWithProviders(<Dashboard />, { auth: {} });
+
+    expect(await systemValue("Encryption Key")).toBe(label);
+  });
+});
+
+describe("Dashboard links", () => {
+  it("links the radio and subscriber cards", async () => {
+    seedDashboard();
+    api.get(STATUS, () => standalone);
+    api.get(HEALTH, () => ({ state: "healthy", totalVoters: 1 }));
+
+    renderWithProviders(<Dashboard />, { auth: {} });
+
+    expect((await screen.findByText("Radios")).closest("a")).toHaveAttribute(
+      "href",
+      "/radios",
+    );
+    expect(screen.getByText("Subscribers").closest("a")).toHaveAttribute(
+      "href",
+      "/subscribers",
+    );
   });
 });
 
 describe("Dashboard top data users", () => {
-  it("links a roamer to its roamer page", async () => {
+  it("shows each user's number, status and radio, and links roamers to their page", async () => {
     seedDashboard();
     api.get(STATUS, () => standalone);
     api.get(HEALTH, () => ({ state: "healthy", totalVoters: 1 }));
     api.get("/api/v1/subscriber-usage", () => [
       {
         imsi: "001010000000001",
-        uplink_bytes: 1,
-        downlink_bytes: 1,
-        total_bytes: 2,
+        uplink_bytes: 1000,
+        downlink_bytes: 2000,
+        total_bytes: 3000,
       },
       {
         imsi: "208930000000001",
@@ -174,16 +227,84 @@ describe("Dashboard top data users", () => {
         downlink_bytes: 1,
         total_bytes: 2,
         home_plmn: { mcc: "208", mnc: "93" },
+        roaming_partner: "Partner A",
+      },
+      {
+        imsi: "001010000000002",
+        uplink_bytes: 0,
+        downlink_bytes: 0,
+        total_bytes: 0,
       },
     ]);
+    api.get("/api/v1/subscribers", ({ params }) =>
+      params.getAll("imsi").length
+        ? {
+            items: [
+              {
+                imsi: "001010000000001",
+                profile_name: "default",
+                msisdn: "+15551230001",
+                status: {
+                  registered: true,
+                  connection_state: "connected",
+                  systems: ["5G"],
+                  last_seen_radio: "gnb-1",
+                  last_seen_radio_ref: "gNB:001-01:000001@24",
+                },
+              },
+            ],
+            page: 1,
+            per_page: 1,
+            total_count: 1,
+          }
+        : { items: [], total_count: 0 },
+    );
+
+    renderWithProviders(<Dashboard />, { auth: {} });
+
+    const table = await screen.findByRole("table", { name: "top-data-users" });
+    await within(table).findByText("+15551230001");
+    expect(within(table).getByText("Connected")).toBeTruthy();
+    expect(within(table).getByRole("link", { name: "gnb-1" })).toHaveAttribute(
+      "href",
+      "/radios/gNB%3A001-01%3A000001%4024",
+    );
+    expect(within(table).getByText("Roamer · Partner A")).toBeTruthy();
+    expect(
+      within(table).getByRole("link", { name: "208930000000001" }),
+    ).toHaveAttribute("href", "/subscribers/roamers/208930000000001");
+    expect(within(table).queryByText("001010000000002")).toBeNull();
+  });
+});
+
+describe("Dashboard IP allocation and flow protocols", () => {
+  it("shows the allocated addresses and the number of flows", async () => {
+    seedDashboard();
+    api.get(STATUS, () => standalone);
+    api.get(HEALTH, () => ({ state: "healthy", totalVoters: 1 }));
+    api.get("/api/v1/metrics", () =>
+      rawBody("app_ip_addresses 1022\napp_ip_addresses_allocated 7\n", {
+        "Content-Type": "text/plain",
+      }),
+    );
+    api.get("/api/v1/flow-reports/stats", () => ({
+      protocols: [
+        { protocol: 17, count: 30 },
+        { protocol: 6, count: 50 },
+        { protocol: 1, count: 10 },
+        { protocol: 58, count: 5 },
+        { protocol: 132, count: 3 },
+        { protocol: 47, count: 2 },
+      ],
+    }));
 
     renderWithProviders(<Dashboard />, { auth: {} });
 
     expect(
-      await screen.findByRole("link", { name: "208930000000001" }),
-    ).toHaveAttribute("href", "/subscribers/roamers/208930000000001");
-    expect(
-      screen.getByRole("link", { name: "001010000000001" }),
-    ).toHaveAttribute("href", "/subscribers/001010000000001");
+      await screen.findByRole("meter", { name: "IP addresses allocated" }),
+    ).toHaveAttribute("value", "7");
+    expect(screen.getByText("of 1,022 addresses")).toBeTruthy();
+
+    expect(await screen.findByText("100 flows")).toBeTruthy();
   });
 });

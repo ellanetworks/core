@@ -86,11 +86,12 @@ type StatusResponse struct {
 	// One of the config.Datapath* values, absent until the UPF is up.
 	DatapathAttachMode string `json:"datapathAttachMode,omitempty"`
 	DatapathRevision   uint64 `json:"datapathRevision"`
+	EncryptionKey      string `json:"encryptionKey"`
 }
 
 // datapathMode is a function because the handler is built before the UPF
 // exists; nil means never available.
-func GetStatus(dbInstance *db.Database, ready *atomic.Bool, datapathMode func() string) http.Handler {
+func GetStatus(dbInstance *db.Database, ready *atomic.Bool, datapathMode func() string, encryptionKey string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 
@@ -110,6 +111,7 @@ func GetStatus(dbInstance *db.Database, ready *atomic.Bool, datapathMode func() 
 			Initialized:   initialized,
 			Ready:         ready.Load() && dbInstance.HasLeader() && dbInstance.IsOperatorInitialized(ctx),
 			SchemaVersion: db.SchemaVersion(),
+			EncryptionKey: encryptionKey,
 		}
 
 		datapathRevision := dbInstance.DatapathRevision()
