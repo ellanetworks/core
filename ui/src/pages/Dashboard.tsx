@@ -20,6 +20,7 @@ import {
   TableRow,
   Tooltip,
 } from "@mui/material";
+import { visuallyHidden } from "@mui/utils";
 import Grid from "@mui/material/Grid";
 import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
 import { PieChart } from "@mui/x-charts/PieChart";
@@ -387,11 +388,6 @@ function Meter({
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
   return (
     <Box
-      role="meter"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={max}
-      aria-valuenow={value}
       sx={[
         {
           height: 8,
@@ -403,6 +399,15 @@ function Meter({
       ]}
     >
       <Box
+        component="meter"
+        aria-label={label}
+        min={0}
+        max={max}
+        value={value}
+        sx={visuallyHidden}
+      />
+      <Box
+        aria-hidden
         sx={{
           height: "100%",
           width: `${pct}%`,

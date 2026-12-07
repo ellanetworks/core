@@ -302,7 +302,7 @@ describe("Dashboard IP allocation and flow protocols", () => {
 
     expect(
       await screen.findByRole("meter", { name: "IP addresses allocated" }),
-    ).toHaveAttribute("aria-valuenow", "7");
+    ).toHaveAttribute("value", "7");
     expect(screen.getByText("of 1,022 addresses")).toBeTruthy();
 
     expect(await screen.findByText("100 flows")).toBeTruthy();
