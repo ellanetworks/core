@@ -8,10 +8,11 @@ import (
 	"fmt"
 	"net/netip"
 
+	"github.com/ellanetworks/core/internal/tester/gnb"
 	"github.com/ellanetworks/core/internal/tester/scenarios"
 	"github.com/ellanetworks/core/internal/tester/testutil/validate"
+	"github.com/ellanetworks/core/internal/tester/ue"
 	"github.com/ellanetworks/core/nas/fgs"
-	"github.com/spf13/pflag"
 )
 
 const (
@@ -25,9 +26,10 @@ const (
 func init() {
 	scenarios.Register(scenarios.Scenario{
 		Name:      "gnb/emergency_session",
-		BindFlags: func(fs *pflag.FlagSet) any { return struct{}{} },
-		Run: func(ctx context.Context, env scenarios.Env, params any) error {
-			return runEmergencySession(ctx, env)
+		BindFlags: scenarios.BindEmergencySessionFlags,
+		Run: func(ctx context.Context, env scenarios.Env, raw any) error {
+			p, _ := raw.(*scenarios.EmergencySessionParams)
+			return runEmergencySession(ctx, env, p)
 		},
 		Fixture: fixtureEmergencySession,
 	})
@@ -41,7 +43,7 @@ func fixtureEmergencySession(env scenarios.Env) scenarios.FixtureSpec {
 	}
 }
 
-func runEmergencySession(_ context.Context, env scenarios.Env) error {
+func runEmergencySession(_ context.Context, env scenarios.Env, p *scenarios.EmergencySessionParams) error {
 	gNodeB, err := startGNB(env)
 	if err != nil {
 		return err
@@ -65,6 +67,12 @@ func runEmergencySession(_ context.Context, env scenarios.Env) error {
 
 	if nfs := registration.Accept.NetworkFeatureSupport; nfs == nil || nfs.EMC != 1 {
 		return fmt.Errorf("network feature support %+v, want EMC 1 (emergency services in NR)", nfs)
+	}
+
+	if p.FromIdle {
+		if err := emergencyServiceRequestFromIdle(gNodeB, newUE, scenarios.DefaultRANUENGAPID); err != nil {
+			return err
+		}
 	}
 
 	session, err := gNodeB.EstablishEmergencyPDUSession(newUE, scenarios.DefaultRANUENGAPID, emergencyPDUSession, registrationTimeout)
@@ -104,6 +112,18 @@ func runEmergencySession(_ context.Context, env scenarios.Env) error {
 
 	if err := gNodeB.Deregister(newUE, scenarios.DefaultRANUENGAPID, releaseTimeout); err != nil {
 		return fmt.Errorf("deregistration failed: %v", err)
+	}
+
+	return nil
+}
+
+func emergencyServiceRequestFromIdle(g *gnb.GnodeB, u *ue.UE, ranUEID int64) error {
+	if err := g.ReleaseContext(u, ranUEID, []uint8{scenarios.DefaultPDUSessionID}, gnb.CauseUserInactivity, releaseTimeout); err != nil {
+		return fmt.Errorf("release to CM-IDLE: %w", err)
+	}
+
+	if err := g.ServiceRequestForEmergencyServices(u, ranUEID, registrationTimeout); err != nil {
+		return fmt.Errorf("service request for emergency services: %w", err)
 	}
 
 	return nil

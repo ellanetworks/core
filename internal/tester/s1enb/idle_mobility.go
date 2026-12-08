@@ -125,7 +125,7 @@ func (e *ENB) TrackingAreaUpdateFrom5GS(ue *UE, opts IdleTrackingAreaUpdateOpts,
 		return nil, err
 	}
 
-	if err := e.SendInitialUEMessage(enbUEID, wire); err != nil {
+	if err := e.SendInitialUEMessage(enbUEID, ue.trackingAreaUpdateAttempt().rrcEstablishmentCause(), wire); err != nil {
 		return nil, fmt.Errorf("s1enb: send the Tracking Area Update Request: %w", err)
 	}
 

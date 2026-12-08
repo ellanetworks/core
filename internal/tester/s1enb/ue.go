@@ -78,6 +78,7 @@ type UE struct {
 	resyncs                   int
 	resyncPending             bool
 	selectedPLMN              *s1ap.PLMNIdentity
+	emergencyBearer           uint8
 }
 
 func (e *ENB) NewUE(imsi string, k, opc [16]byte) *UE {
@@ -207,6 +208,8 @@ func (ue *UE) buildProtectedGUTIAttachRequest(guti *eps.EPSMobileIdentity) ([]by
 }
 
 func (ue *UE) attachRequest() (*eps.AttachRequest, error) {
+	ue.emergencyBearer = 0
+
 	pc := &eps.PDNConnectivityRequest{PTI: 1, RequestType: ue.requestType, PDNType: ue.pdnType}
 
 	if ue.deferESMInfo {

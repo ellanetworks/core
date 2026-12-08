@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/spf13/pflag"
 )
 
 const (
@@ -20,7 +22,26 @@ const (
 	PSAPTrunk    = "ella-ims"
 )
 
+type PSAPAccess struct {
+	API      string
+	Email    string
+	Password string
+	Trunk    string
+}
+
+func DefaultPSAPAccess() PSAPAccess {
+	return PSAPAccess{API: PSAPAPI, Email: PSAPEmail, Password: PSAPPassword, Trunk: PSAPTrunk}
+}
+
+func (a *PSAPAccess) BindFlags(fs *pflag.FlagSet) {
+	fs.StringVar(&a.API, "psap-api", a.API, "base URL of the PSAP API")
+	fs.StringVar(&a.Email, "psap-email", a.Email, "email of the PSAP user that answers the call")
+	fs.StringVar(&a.Password, "psap-password", a.Password, "password of the PSAP user that answers the call")
+	fs.StringVar(&a.Trunk, "psap-trunk", a.Trunk, "name of the PSAP SIP trunk the call is expected on")
+}
+
 type PSAP struct {
+	API   string
 	Token string
 }
 
@@ -33,13 +54,13 @@ type PSAPCall struct {
 	AnsweredBy string `json:"answered_by"`
 }
 
-func PSAPLogin(ctx context.Context) (*PSAP, error) {
+func PSAPLogin(ctx context.Context, access PSAPAccess) (*PSAP, error) {
 	var out struct {
 		Token string `json:"token"`
 	}
 
-	p := &PSAP{}
-	if err := p.Do(ctx, http.MethodPost, "/api/v1/auth/login", map[string]string{"email": PSAPEmail, "password": PSAPPassword}, &out); err != nil {
+	p := &PSAP{API: access.API}
+	if err := p.Do(ctx, http.MethodPost, "/api/v1/auth/login", map[string]string{"email": access.Email, "password": access.Password}, &out); err != nil {
 		return nil, fmt.Errorf("log in to the PSAP: %w", err)
 	}
 
@@ -60,7 +81,7 @@ func (p *PSAP) Do(ctx context.Context, method, path string, body, out any) error
 		r = *bytes.NewReader(b)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, PSAPAPI+path, &r)
+	req, err := http.NewRequestWithContext(ctx, method, p.API+path, &r)
 	if err != nil {
 		return err
 	}

@@ -227,6 +227,10 @@ type imsAttachment struct {
 }
 
 func attachAndTunnelIMSUE(env scenarios.Env, e *s1enb.ENB, sub scenarios.SubscriberSpec, k, opc [16]byte, tunIface, apn, v4Pool, v6Pool string) (*imsAttachment, error) {
+	return attachAndTunnelIMSUEFrom(env, e, sub, k, opc, tunIface, apn, v4Pool, v6Pool, false)
+}
+
+func attachAndTunnelIMSUEFrom(env scenarios.Env, e *s1enb.ENB, sub scenarios.SubscriberSpec, k, opc [16]byte, tunIface, apn, v4Pool, v6Pool string, fromIdle bool) (*imsAttachment, error) {
 	ipv6 := !env.HasIPv4()
 
 	ue := e.NewUE(sub.IMSI, k, opc)
@@ -251,6 +255,12 @@ func attachAndTunnelIMSUE(env scenarios.Env, e *s1enb.ENB, sub scenarios.Subscri
 		if apn == imsEmergencyAPN {
 			if !attached.EMCBS {
 				return nil, fmt.Errorf("attach accept without EMC BS")
+			}
+
+			if fromIdle {
+				if attached, err = emergencyServiceRequestFromIdle(e, ue, attached); err != nil {
+					return nil, err
+				}
 			}
 
 			open = func() (*s1enb.PDNResult, error) {

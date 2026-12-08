@@ -10,7 +10,6 @@ import (
 
 	"github.com/ellanetworks/core/internal/tester/scenarios"
 	"github.com/ellanetworks/core/nas/fgs"
-	"github.com/spf13/pflag"
 )
 
 const (
@@ -25,9 +24,10 @@ var imsEmergencyCaller = scenarios.IMSSubscriber("001018400000030", "+1555840003
 func init() {
 	scenarios.Register(scenarios.Scenario{
 		Name:      "ims/5g_emergency_call",
-		BindFlags: func(fs *pflag.FlagSet) any { return struct{}{} },
-		Run: func(ctx context.Context, env scenarios.Env, _ any) error {
-			return runIMSEmergencyCall(ctx, env)
+		BindFlags: scenarios.BindEmergencyCallFlags,
+		Run: func(ctx context.Context, env scenarios.Env, raw any) error {
+			p, _ := raw.(*scenarios.EmergencyCallParams)
+			return runIMSEmergencyCall(ctx, env, p)
 		},
 		Fixture: func(env scenarios.Env) scenarios.FixtureSpec {
 			f := scenarios.IMSFixture(env, imsEmergencyCaller)
@@ -38,7 +38,7 @@ func init() {
 	})
 }
 
-func runIMSEmergencyCall(ctx context.Context, env scenarios.Env) error {
+func runIMSEmergencyCall(ctx context.Context, env scenarios.Env, p *scenarios.EmergencyCallParams) error {
 	g, err := startGNB(env)
 	if err != nil {
 		return err
@@ -64,6 +64,12 @@ func runIMSEmergencyCall(ctx context.Context, env scenarios.Env) error {
 
 	if nfs := registration.Accept.NetworkFeatureSupport; nfs == nil || nfs.EMC != 1 {
 		return fmt.Errorf("network feature support %+v, want EMC 1", nfs)
+	}
+
+	if p.FromIdle {
+		if err := emergencyServiceRequestFromIdle(g, u, ranUEID); err != nil {
+			return err
+		}
 	}
 
 	session, err := g.EstablishEmergencyPDUSession(u, ranUEID, imsPDUSessionID, registrationTimeout)
@@ -117,7 +123,7 @@ func runIMSEmergencyCall(ctx context.Context, env scenarios.Env) error {
 
 	ep := scenarios.IMSEndpoint{Subscriber: s, PCSCF: pcscf, Local: local}
 
-	if err := scenarios.RequireEmergencyCallToPSAP(ctx, ep, scenarios.IMSTransports[0], voice); err != nil {
+	if err := scenarios.RequireEmergencyCallToPSAP(ctx, p.PSAP, ep, scenarios.IMSTransports[0], voice); err != nil {
 		return err
 	}
 

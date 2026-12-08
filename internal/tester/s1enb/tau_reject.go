@@ -61,7 +61,7 @@ func (e *ENB) TrackingAreaUpdateRejected(ue *UE, guti eps.EPSMobileIdentity, tim
 
 	enbUEID := e.AllocateENBUEIDFor(ue)
 
-	if err := e.SendInitialUEMessageWithSTMSI(enbUEID, guti.GUTI.MMECode, binary.BigEndian.Uint32(guti.GUTI.TMSI[:]), tau); err != nil {
+	if err := e.SendInitialUEMessageWithSTMSI(enbUEID, guti.GUTI.MMECode, binary.BigEndian.Uint32(guti.GUTI.TMSI[:]), ue.trackingAreaUpdateAttempt().rrcEstablishmentCause(), tau); err != nil {
 		return nil, err
 	}
 

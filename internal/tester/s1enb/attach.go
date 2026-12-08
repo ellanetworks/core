@@ -75,7 +75,7 @@ func (e *ENB) ReattachWithGUTI(ue *UE, guti *eps.EPSMobileIdentity, staleENBUEID
 
 	enbUEID := e.AllocateENBUEIDFor(ue)
 
-	if err := e.SendInitialUEMessage(enbUEID, attachReq); err != nil {
+	if err := e.SendInitialUEMessage(enbUEID, ue.attachAttempt().rrcEstablishmentCause(), attachReq); err != nil {
 		return nil, err
 	}
 
@@ -234,7 +234,7 @@ func (e *ENB) attachUntilSecured(ue *UE, timeout time.Duration) (enbUEID int64, 
 		return 0, false, err
 	}
 
-	if err := e.SendInitialUEMessage(enbUEID, attachReq); err != nil {
+	if err := e.SendInitialUEMessage(enbUEID, ue.attachAttempt().rrcEstablishmentCause(), attachReq); err != nil {
 		return 0, false, err
 	}
 

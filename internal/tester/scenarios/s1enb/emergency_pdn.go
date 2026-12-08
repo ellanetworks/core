@@ -7,8 +7,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/ellanetworks/core/internal/tester/s1enb"
 	"github.com/ellanetworks/core/internal/tester/scenarios"
-	"github.com/spf13/pflag"
 )
 
 const (
@@ -21,7 +21,7 @@ const (
 func init() {
 	scenarios.Register(scenarios.Scenario{
 		Name:      "s1enb/emergency_pdn",
-		BindFlags: func(fs *pflag.FlagSet) any { return struct{}{} },
+		BindFlags: scenarios.BindEmergencySessionFlags,
 		Run:       runS1ENBEmergencyPDN,
 		Fixture:   fixtureS1ENBEmergencyPDN,
 	})
@@ -35,7 +35,9 @@ func fixtureS1ENBEmergencyPDN(env scenarios.Env) scenarios.FixtureSpec {
 	}
 }
 
-func runS1ENBEmergencyPDN(_ context.Context, env scenarios.Env, _ any) error {
+func runS1ENBEmergencyPDN(_ context.Context, env scenarios.Env, raw any) error {
+	p, _ := raw.(*scenarios.EmergencySessionParams)
+
 	k, opc, err := defaultKeyAndOPc()
 	if err != nil {
 		return err
@@ -61,6 +63,12 @@ func runS1ENBEmergencyPDN(_ context.Context, env scenarios.Env, _ any) error {
 		return fmt.Errorf("attach accept without EMC BS")
 	}
 
+	if p.FromIdle {
+		if res, err = emergencyServiceRequestFromIdle(e, ue, res); err != nil {
+			return err
+		}
+	}
+
 	pdn, err := e.OpenEmergencyPDN(ue, res.MMEUES1APID, res.ENBUES1APID, env.PDUSessionType(), attachTimeout)
 	if err != nil {
 		return fmt.Errorf("open the emergency PDN connection: %w", err)
@@ -79,4 +87,29 @@ func runS1ENBEmergencyPDN(_ context.Context, env scenarios.Env, _ any) error {
 	}
 
 	return nil
+}
+
+func emergencyServiceRequestFromIdle(e *s1enb.ENB, ue *s1enb.UE, attached *s1enb.AttachResult) (*s1enb.AttachResult, error) {
+	if attached.GUTI == nil {
+		return nil, fmt.Errorf("attach completed without a GUTI")
+	}
+
+	if err := e.ReleaseContext(attached.MMEUES1APID, attached.ENBUES1APID, s1enb.CauseUserInactivity, releaseTimeout); err != nil {
+		return nil, fmt.Errorf("release to ECM-IDLE: %w", err)
+	}
+
+	sr, err := e.ServiceRequest(ue, attached.GUTI, attachTimeout, &s1enb.ServiceRequestOpts{EmergencyBearerServices: true})
+	if err != nil {
+		return nil, fmt.Errorf("service request for emergency bearer services: %w", err)
+	}
+
+	v := *attached
+	v.MMEUES1APID, v.ENBUES1APID = sr.MMEUES1APID, sr.ENBUES1APID
+	v.UpfAddress, v.ULTEID, v.DLTEID = sr.UpfAddress, sr.ULTEID, sr.DLTEID
+
+	if sr.GUTI != nil {
+		v.GUTI = sr.GUTI
+	}
+
+	return &v, nil
 }

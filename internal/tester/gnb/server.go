@@ -1261,6 +1261,10 @@ func (g *GnodeB) SendUplinkNAS(nasPDU []byte, amfUENGAPID int64, ranUENGAPID int
 	return nil
 }
 
+func (g *GnodeB) RAT() air.RAT {
+	return air.RATNR
+}
+
 func (g *GnodeB) SendInitialUEMessage(nasPDU []byte, ranUENGAPID int64, guti5G []byte, cause ngap.RRCEstablishmentCause) error {
 	selMcc, selMnc := g.explicitPLMN(ranUENGAPID)
 

@@ -365,6 +365,14 @@ func (g *GnodeB) ServiceRequest(u *ue.UE, ranUENGAPID int64, pduSessionID uint8,
 }
 
 func (g *GnodeB) ServiceRequestSignalling(u *ue.UE, ranUENGAPID int64, timeout time.Duration) error {
+	return g.serviceRequestWithoutUserPlane(u, ranUENGAPID, fgs.ServiceTypeSignalling, timeout)
+}
+
+func (g *GnodeB) ServiceRequestForEmergencyServices(u *ue.UE, ranUENGAPID int64, timeout time.Duration) error {
+	return g.serviceRequestWithoutUserPlane(u, ranUENGAPID, fgs.ServiceTypeEmergencyServices, timeout)
+}
+
+func (g *GnodeB) serviceRequestWithoutUserPlane(u *ue.UE, ranUENGAPID int64, serviceType fgs.ServiceType, timeout time.Duration) error {
 	var status [16]bool
 
 	for _, id := range u.ActivePDUSessionIDs() {
@@ -373,8 +381,8 @@ func (g *GnodeB) ServiceRequestSignalling(u *ue.UE, ranUENGAPID int64, timeout t
 		}
 	}
 
-	if err := u.SendServiceRequest(ranUENGAPID, status, uint8(fgs.ServiceTypeSignalling)); err != nil {
-		return fmt.Errorf("send signalling Service Request: %w", err)
+	if err := u.SendServiceRequest(ranUENGAPID, status, uint8(serviceType)); err != nil {
+		return fmt.Errorf("send %s Service Request: %w", serviceType, err)
 	}
 
 	if _, err := u.WaitForNASGMMMessage(uint8(fgs.MsgServiceAccept), timeout); err != nil {

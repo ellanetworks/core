@@ -9,7 +9,6 @@ import (
 	"fmt"
 
 	"github.com/ellanetworks/core/internal/tester/scenarios"
-	"github.com/spf13/pflag"
 )
 
 const (
@@ -23,9 +22,10 @@ var imsEmergencyCaller = scenarios.IMSSubscriber("001017400000040", "+1555740004
 func init() {
 	scenarios.Register(scenarios.Scenario{
 		Name:      "ims/4g_emergency_call",
-		BindFlags: func(fs *pflag.FlagSet) any { return struct{}{} },
-		Run: func(ctx context.Context, env scenarios.Env, _ any) error {
-			return runIMSEmergencyCall(ctx, env)
+		BindFlags: scenarios.BindEmergencyCallFlags,
+		Run: func(ctx context.Context, env scenarios.Env, raw any) error {
+			p, _ := raw.(*scenarios.EmergencyCallParams)
+			return runIMSEmergencyCall(ctx, env, p)
 		},
 		Fixture: func(env scenarios.Env) scenarios.FixtureSpec {
 			f := scenarios.IMSFixture(env, imsEmergencyCaller)
@@ -36,7 +36,7 @@ func init() {
 	})
 }
 
-func runIMSEmergencyCall(ctx context.Context, env scenarios.Env) error {
+func runIMSEmergencyCall(ctx context.Context, env scenarios.Env, p *scenarios.EmergencyCallParams) error {
 	k, opc, err := defaultKeyAndOPc()
 	if err != nil {
 		return err
@@ -51,7 +51,7 @@ func runIMSEmergencyCall(ctx context.Context, env scenarios.Env) error {
 
 	tunIface := imsTunIface + "sos"
 
-	att, err := attachAndTunnelIMSUE(env, e, imsEmergencyCaller, k, opc, tunIface, imsEmergencyAPN, imsEmergencyPool, imsEmergencyV6Pool)
+	att, err := attachAndTunnelIMSUEFrom(env, e, imsEmergencyCaller, k, opc, tunIface, imsEmergencyAPN, imsEmergencyPool, imsEmergencyV6Pool, p.FromIdle)
 	if err != nil {
 		return err
 	}
@@ -92,7 +92,7 @@ func runIMSEmergencyCall(ctx context.Context, env scenarios.Env) error {
 
 	ep := scenarios.IMSEndpoint{Subscriber: imsEmergencyCaller, PCSCF: pcscf, Local: att.local}
 
-	if err := scenarios.RequireEmergencyCallToPSAP(ctx, ep, scenarios.IMSTransports[0], answered); err != nil {
+	if err := scenarios.RequireEmergencyCallToPSAP(ctx, p.PSAP, ep, scenarios.IMSTransports[0], answered); err != nil {
 		return errors.Join(err, bearers.wait())
 	}
 

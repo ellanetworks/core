@@ -60,7 +60,7 @@ func setUpEmergencyCalls(ctx context.Context, t *testing.T) {
 func initPSAP(ctx context.Context, t *testing.T) *scenarios.PSAP {
 	t.Helper()
 
-	psap := &scenarios.PSAP{}
+	psap := &scenarios.PSAP{API: scenarios.PSAPAPI}
 
 	deadline := time.Now().Add(time.Minute)
 
@@ -77,7 +77,7 @@ func initPSAP(ctx context.Context, t *testing.T) *scenarios.PSAP {
 		time.Sleep(time.Second)
 	}
 
-	logged, err := scenarios.PSAPLogin(ctx)
+	logged, err := scenarios.PSAPLogin(ctx, scenarios.DefaultPSAPAccess())
 	if err != nil {
 		t.Fatal(err)
 	}
