@@ -166,7 +166,7 @@ var Definitions = map[Name]Definition{
 	Scale:            {Profile: ProfileMinimal, Timeout: "20m", NeedsTester: true},
 	RANTrace:         {Profile: ProfileMinimal, Timeout: "15m", NeedsTester: true},
 	HAEncryption:     {Profile: ProfileMinimal, Timeout: "45m", Setup: encryptionImageBuild},
-	EncryptUpgrade:   {Profile: ProfileMinimal, Timeout: "45m", NeedsTester: true, Setup: "integration/compose/ha-rolling/build-images.sh"},
+	EncryptUpgrade:   {Profile: ProfileMinimal, Timeout: "45m", NeedsTester: true, Setup: "PRE_ENCRYPTION=1 integration/compose/ha-rolling/build-images.sh"},
 }
 
 var Exempt = map[string]string{

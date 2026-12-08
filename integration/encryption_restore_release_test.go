@@ -19,13 +19,13 @@ func TestIntegrationEncryptionRestorePreEncryptionBackup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 
-	if err := ensureRollingImages(ctx, t); err != nil {
-		t.Fatalf("rolling-upgrade images unavailable: %v", err)
+	if err := ensurePreEncryptionImages(ctx, t); err != nil {
+		t.Fatalf("pre-encryption images unavailable: %v", err)
 	}
 
 	dc := newStandaloneUpgradeDocker(t, ctx)
 
-	node, _ := startStandaloneOnImage(t, ctx, dc, rollingBaselineImage)
+	node, _ := startStandaloneOnImage(t, ctx, dc, preEncryptionImage)
 	token := node.GetToken()
 
 	secrets := newEncryptionSecrets(t, "001019756370001")

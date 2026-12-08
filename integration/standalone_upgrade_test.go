@@ -111,6 +111,16 @@ func TestIntegrationStandaloneDisasterRecoveryFromRelease(t *testing.T) {
 		t.Fatalf("back up the release node: %v", err)
 	}
 
+	releaseContainer, err := dc.ResolveComposeContainer(ctx, "ha-rolling", standaloneUpgradeService)
+	if err != nil {
+		t.Fatalf("resolve release container: %v", err)
+	}
+
+	var encryptionKey []byte
+	if nodeFileExists(ctx, releaseContainer, encryptionKeyPath) {
+		encryptionKey = mustReadNodeFile(t, ctx, releaseContainer, encryptionKeyPath)
+	}
+
 	dc.ComposeDownWithFile(ctx, haRollingComposeDir, ComposeFile())
 
 	t.Setenv("ELLA_CORE_1_IMAGE", rollingTargetImage)
@@ -127,6 +137,10 @@ func TestIntegrationStandaloneDisasterRecoveryFromRelease(t *testing.T) {
 	container, err := dc.ResolveComposeContainer(ctx, "ha-rolling", standaloneUpgradeService)
 	if err != nil {
 		t.Fatalf("resolve recovered container: %v", err)
+	}
+
+	if encryptionKey != nil {
+		writeNodeFile(t, ctx, dc, container, encryptionKeyPath, encryptionKey)
 	}
 
 	if err := dc.CopyFileToContainer(ctx, container, backupPath, "/data/restore.bundle"); err != nil {
