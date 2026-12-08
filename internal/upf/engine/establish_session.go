@@ -373,7 +373,6 @@ const (
 	farForward
 	farBuffer
 	farNotifyCP
-	farDuplicate
 )
 
 // encodeApplyAction packs ApplyAction bools into the uint8 bit layout
@@ -394,10 +393,6 @@ func encodeApplyAction(a models.ApplyAction) uint8 {
 
 	if a.Nocp {
 		v |= farNotifyCP
-	}
-
-	if a.Dupl {
-		v |= farDuplicate
 	}
 
 	return v
