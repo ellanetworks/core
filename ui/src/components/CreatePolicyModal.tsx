@@ -51,7 +51,7 @@ const CreatePolicyModal: React.FC<CreatePolicyModalProps> = ({
       ambrDownValue: 100,
       ambrDownUnit: "Mbps",
       fiveQi: 9,
-      arp: 2,
+      arp: 9,
       preemptionCapability: "not_preempt",
       preemptionVulnerability: "not_preemptable",
       dataNetworkName: "",
