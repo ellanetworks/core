@@ -97,7 +97,7 @@ func TestInitialUEMessageCarriesSelectedPLMNInTAI(t *testing.T) {
 
 	id := e.AllocateENBUEIDFor(ue)
 
-	b, err := e.buildInitialUEMessage(id, []byte{0x07, 0x41})
+	b, err := e.buildInitialUEMessage(id, s1ap.RRCCauseMOSignalling, []byte{0x07, 0x41})
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}

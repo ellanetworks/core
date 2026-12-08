@@ -118,7 +118,7 @@ func (e *ENB) CombinedTrackingAreaUpdate(ue *UE, guti *eps.EPSMobileIdentity, st
 		return nil, err
 	}
 
-	if err := e.SendInitialUEMessageWithSTMSI(enbUEID, guti.GUTI.MMECode, binary.BigEndian.Uint32(guti.GUTI.TMSI[:]), tau); err != nil {
+	if err := e.SendInitialUEMessageWithSTMSI(enbUEID, guti.GUTI.MMECode, binary.BigEndian.Uint32(guti.GUTI.TMSI[:]), ue.trackingAreaUpdateAttempt().rrcEstablishmentCause(), tau); err != nil {
 		return nil, err
 	}
 

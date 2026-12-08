@@ -154,6 +154,10 @@ func (e *ENB) openPDN(ue *UE, mmeUEID, enbUEID int64, connectivity *eps.PDNConne
 		return nil, fmt.Errorf("send Activate Default EPS Bearer Context Accept: %w", err)
 	}
 
+	if connectivity.RequestType == eps.RequestTypeEmergency {
+		ue.emergencyBearer = uint8(act.EPSBearerIdentity)
+	}
+
 	res := &PDNResult{
 		ERABID:     erab.ERABID,
 		ERABQCI:    byte(erab.QoS.QCI),

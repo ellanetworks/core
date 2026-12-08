@@ -25,7 +25,6 @@ import (
 	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/nas/eps"
 	"github.com/ellanetworks/core/nas/fgs"
-	"github.com/ellanetworks/core/ngap"
 	"go.uber.org/zap"
 )
 
@@ -915,7 +914,7 @@ func (ue *UE) sendRegistrationRequest(ranUENGAPID int64, regType uint8, uplinkDa
 		}
 	}
 
-	err = ue.Gnb.SendInitialUEMessage(nasPDU, ranUENGAPID, gutiIE, ngap.RRCCauseMOSignalling)
+	err = ue.Gnb.SendInitialUEMessage(nasPDU, ranUENGAPID, gutiIE, ue.rrcEstablishmentCause(registrationAccessCategory(fgs.RegistrationType(regType))))
 	if err != nil {
 		return fmt.Errorf("could not send UplinkNASTransport: %v", err)
 	}
@@ -951,15 +950,6 @@ func (ue *UE) SendServiceRequest(ranUENGAPID int64, pduSessionStatus [16]bool, s
 		return fmt.Errorf("error encoding %s IMSI UE  NAS Security Mode Complete message: %v", ue.UeSecurity.Supi, err)
 	}
 
-	establishmentCause := ngap.RRCCauseMOData
-
-	switch fgs.ServiceType(serviceType) {
-	case fgs.ServiceTypeMobileTerminatedServices:
-		establishmentCause = ngap.RRCCauseMTAccess
-	case fgs.ServiceTypeSignalling, fgs.ServiceTypeElevatedSignalling:
-		establishmentCause = ngap.RRCCauseMOSignalling
-	}
-
 	var gutiIE []byte
 	if ue.UeSecurity.Guti != nil {
 		if gutiIE, err = ue.UeSecurity.Guti.MarshalBinary(); err != nil {
@@ -967,7 +957,7 @@ func (ue *UE) SendServiceRequest(ranUENGAPID int64, pduSessionStatus [16]bool, s
 		}
 	}
 
-	err = ue.Gnb.SendInitialUEMessage(encodedPdu, ranUENGAPID, gutiIE, establishmentCause)
+	err = ue.Gnb.SendInitialUEMessage(encodedPdu, ranUENGAPID, gutiIE, ue.rrcEstablishmentCause(serviceRequestAccessCategory(fgs.ServiceType(serviceType))))
 	if err != nil {
 		return fmt.Errorf("could not send UplinkNASTransport: %v", err)
 	}
@@ -1029,7 +1019,7 @@ func (ue *UE) SendIdleDeregistrationRequest(ranUENGAPID int64) error {
 		}
 	}
 
-	if err := ue.Gnb.SendInitialUEMessage(encodedPdu, ranUENGAPID, gutiIE, ngap.RRCCauseMOSignalling); err != nil {
+	if err := ue.Gnb.SendInitialUEMessage(encodedPdu, ranUENGAPID, gutiIE, ue.rrcEstablishmentCause(accessCategoryMOSignalling)); err != nil {
 		return fmt.Errorf("could not send InitialUEMessage: %v", err)
 	}
 

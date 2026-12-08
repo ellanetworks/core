@@ -258,8 +258,8 @@ func (a *authLoop) succeededSince(since time.Time) map[string]int {
 func bringUpBaselineCluster(t *testing.T, ctx context.Context) (*DockerClient, []*client.Client) {
 	t.Helper()
 
-	if err := ensureRollingImages(ctx, t); err != nil {
-		t.Fatalf("rolling-upgrade images unavailable: %v", err)
+	if err := ensurePreEncryptionImages(ctx, t); err != nil {
+		t.Fatalf("pre-encryption images unavailable: %v", err)
 	}
 
 	dc, err := NewDockerClient()
@@ -270,7 +270,7 @@ func bringUpBaselineCluster(t *testing.T, ctx context.Context) (*DockerClient, [
 	t.Cleanup(func() { _ = dc.Close() })
 
 	for n := 1; n <= 3; n++ {
-		t.Setenv(fmt.Sprintf("ELLA_CORE_%d_IMAGE", n), rollingBaselineImage)
+		t.Setenv(fmt.Sprintf("ELLA_CORE_%d_IMAGE", n), preEncryptionImage)
 	}
 
 	t.Cleanup(func() {

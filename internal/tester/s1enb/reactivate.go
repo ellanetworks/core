@@ -160,6 +160,10 @@ func (e *ENB) ModifyBearer(ue *UE, enbUEID int64, timeout time.Duration) (*eps.M
 }
 
 func (ue *UE) buildDeactivateEPSBearerContextAccept(ebi, pti uint8) ([]byte, error) {
+	if ebi == ue.emergencyBearer {
+		ue.emergencyBearer = 0
+	}
+
 	plain, err := (&eps.DeactivateEPSBearerContextAccept{
 		EPSBearerIdentity: eps.EPSBearerIdentity(ebi),
 		PTI:               nas.ProcedureTransactionIdentity(pti),

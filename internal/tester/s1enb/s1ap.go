@@ -160,8 +160,8 @@ func (e *ENB) WaitForS1SetupFailure(timeout time.Duration) (*s1ap.S1SetupFailure
 
 // SendInitialUEMessage sends an INITIAL UE MESSAGE carrying the UE's first uplink
 // NAS PDU (e.g. an Attach Request), as the eNB does on RRC connection setup.
-func (e *ENB) SendInitialUEMessage(enbUEID int64, nas []byte) error {
-	b, err := e.buildInitialUEMessage(enbUEID, nas)
+func (e *ENB) SendInitialUEMessage(enbUEID int64, cause s1ap.RRCEstablishmentCause, nas []byte) error {
+	b, err := e.buildInitialUEMessage(enbUEID, cause, nas)
 	if err != nil {
 		return err
 	}
@@ -169,13 +169,13 @@ func (e *ENB) SendInitialUEMessage(enbUEID int64, nas []byte) error {
 	return e.SendMessage(b, true)
 }
 
-func (e *ENB) buildInitialUEMessage(enbUEID int64, nas []byte) ([]byte, error) {
+func (e *ENB) buildInitialUEMessage(enbUEID int64, cause s1ap.RRCEstablishmentCause, nas []byte) ([]byte, error) {
 	msg := &s1ap.InitialUEMessage{
 		ENBUES1APID:           s1ap.ENBUES1APID(enbUEID),
 		NASPDU:                s1ap.NASPDU(nas),
 		TAI:                   e.taiFor(enbUEID),
 		EUTRANCGI:             s1ap.Ptr(e.eutranCGI()),
-		RRCEstablishmentCause: s1ap.Ptr(s1ap.RRCCauseMOSignalling),
+		RRCEstablishmentCause: s1ap.Ptr(cause),
 	}
 
 	b, err := msg.Marshal()
@@ -189,18 +189,7 @@ func (e *ENB) buildInitialUEMessage(enbUEID int64, nas []byte) ([]byte, error) {
 // SendInitialUEMessageWithSTMSI sends an INITIAL UE MESSAGE identified by the
 // UE's S-TMSI, as a UE returning from ECM-IDLE does for a SERVICE REQUEST or a
 // TRACKING AREA UPDATE (TS 24.301). nas is the (security-protected) NAS PDU.
-func (e *ENB) SendInitialUEMessageWithSTMSI(enbUEID int64, mmec uint8, mtmsi uint32, nas []byte) error {
-	return e.sendInitialUEMessageWithSTMSI(enbUEID, mmec, mtmsi, s1ap.RRCCauseMOSignalling, nas)
-}
-
-// SendPagingResponse sends the INITIAL UE MESSAGE a UE answers a page with. The
-// RRC establishment cause is mt-Access, the cause the UE's RRC connection
-// carries when the page is what woke it (TS 36.331 §5.3.3.2).
-func (e *ENB) SendPagingResponse(enbUEID int64, mmec uint8, mtmsi uint32, nas []byte) error {
-	return e.sendInitialUEMessageWithSTMSI(enbUEID, mmec, mtmsi, s1ap.RRCCauseMTAccess, nas)
-}
-
-func (e *ENB) sendInitialUEMessageWithSTMSI(enbUEID int64, mmec uint8, mtmsi uint32, cause s1ap.RRCEstablishmentCause, nas []byte) error {
+func (e *ENB) SendInitialUEMessageWithSTMSI(enbUEID int64, mmec uint8, mtmsi uint32, cause s1ap.RRCEstablishmentCause, nas []byte) error {
 	msg := &s1ap.InitialUEMessage{
 		ENBUES1APID:           s1ap.ENBUES1APID(enbUEID),
 		NASPDU:                s1ap.NASPDU(nas),

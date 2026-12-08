@@ -25,6 +25,7 @@ const (
 
 	rollingBaselineImage = "ella-core:rolling-baseline"
 	rollingTargetImage   = "ella-core:latest"
+	preEncryptionImage   = "ella-core:pre-encryption"
 
 	commandCutoverSchema = 31
 )
@@ -769,12 +770,21 @@ func capturePreSwapLogs(t *testing.T, ctx context.Context, dc *DockerClient, ser
 func ensureRollingImages(ctx context.Context, t *testing.T) error {
 	t.Helper()
 
-	for _, img := range []string{rollingBaselineImage, rollingTargetImage} {
+	return ensureImages(ctx, "integration/compose/ha-rolling/build-images.sh", rollingBaselineImage, rollingTargetImage)
+}
+
+func ensurePreEncryptionImages(ctx context.Context, t *testing.T) error {
+	t.Helper()
+
+	return ensureImages(ctx, "PRE_ENCRYPTION=1 integration/compose/ha-rolling/build-images.sh", preEncryptionImage, rollingTargetImage)
+}
+
+func ensureImages(ctx context.Context, setup string, images ...string) error {
+	for _, img := range images {
 		cmd := exec.CommandContext(ctx, "docker", "image", "inspect", img)
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("image %q not found in local docker daemon. "+
-				"Run integration/compose/ha-rolling/build-images.sh after building ella-core:latest",
-				img)
+				"Run %s after building ella-core:latest", img, setup)
 		}
 	}
 

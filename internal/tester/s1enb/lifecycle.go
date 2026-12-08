@@ -109,7 +109,8 @@ type ServiceRequestResult struct {
 type ServiceRequestOpts struct {
 	// DLTEID pins the downlink TEID reported at the next re-establishment
 	// of the bearer. Zero allocates a fresh one.
-	DLTEID uint32
+	DLTEID                  uint32
+	EmergencyBearerServices bool
 }
 
 // ServiceRequest performs a mobile-originated EPS service request for a UE in
@@ -136,12 +137,9 @@ func (e *ENB) serviceRequest(ue *UE, guti *eps.EPSMobileIdentity, answeringPage 
 		return nil, err
 	}
 
-	send := e.SendInitialUEMessageWithSTMSI
-	if answeringPage {
-		send = e.SendPagingResponse
-	}
+	cause := serviceRequestAttempt(answeringPage, opts).rrcEstablishmentCause()
 
-	if err := send(enbUEID, guti.GUTI.MMECode, binary.BigEndian.Uint32(guti.GUTI.TMSI[:]), sr); err != nil {
+	if err := e.SendInitialUEMessageWithSTMSI(enbUEID, guti.GUTI.MMECode, binary.BigEndian.Uint32(guti.GUTI.TMSI[:]), cause, sr); err != nil {
 		return nil, err
 	}
 
@@ -208,7 +206,7 @@ func (e *ENB) PeriodicTrackingAreaUpdate(ue *UE, guti *eps.EPSMobileIdentity, ti
 		return err
 	}
 
-	if err := e.SendInitialUEMessageWithSTMSI(enbUEID, guti.GUTI.MMECode, binary.BigEndian.Uint32(guti.GUTI.TMSI[:]), tau); err != nil {
+	if err := e.SendInitialUEMessageWithSTMSI(enbUEID, guti.GUTI.MMECode, binary.BigEndian.Uint32(guti.GUTI.TMSI[:]), ue.trackingAreaUpdateAttempt().rrcEstablishmentCause(), tau); err != nil {
 		return err
 	}
 
@@ -247,7 +245,7 @@ func (e *ENB) TrackingAreaUpdateWithBearerStatus(ue *UE, guti *eps.EPSMobileIden
 		return nil, err
 	}
 
-	if err := e.SendInitialUEMessageWithSTMSI(enbUEID, guti.GUTI.MMECode, binary.BigEndian.Uint32(guti.GUTI.TMSI[:]), tau); err != nil {
+	if err := e.SendInitialUEMessageWithSTMSI(enbUEID, guti.GUTI.MMECode, binary.BigEndian.Uint32(guti.GUTI.TMSI[:]), ue.trackingAreaUpdateAttempt().rrcEstablishmentCause(), tau); err != nil {
 		return nil, err
 	}
 

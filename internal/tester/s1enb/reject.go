@@ -22,7 +22,7 @@ func (e *ENB) AttachExpectReject(ue *UE, timeout time.Duration) (uint8, error) {
 		return 0, err
 	}
 
-	if err := e.SendInitialUEMessage(enbUEID, attachReq); err != nil {
+	if err := e.SendInitialUEMessage(enbUEID, ue.attachAttempt().rrcEstablishmentCause(), attachReq); err != nil {
 		return 0, err
 	}
 
@@ -50,7 +50,7 @@ func (e *ENB) AttachExpectAuthReject(ue *UE, timeout time.Duration) error {
 		return err
 	}
 
-	if err := e.SendInitialUEMessage(enbUEID, attachReq); err != nil {
+	if err := e.SendInitialUEMessage(enbUEID, ue.attachAttempt().rrcEstablishmentCause(), attachReq); err != nil {
 		return err
 	}
 

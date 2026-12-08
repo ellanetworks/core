@@ -14,11 +14,40 @@ import (
 	"github.com/ellanetworks/core/nas/sms"
 	"github.com/ellanetworks/ims/sip"
 	"github.com/ellanetworks/ims/testue"
+	"github.com/spf13/pflag"
 )
 
 const EmergencyServiceURN = "urn:service:sos"
 
-func RequireEmergencyCallToPSAP(ctx context.Context, ep IMSEndpoint, transport sip.Transport, answered func(context.Context) error) error {
+type EmergencySessionParams struct {
+	FromIdle bool
+}
+
+func BindEmergencySessionFlags(fs *pflag.FlagSet) any {
+	p := &EmergencySessionParams{}
+	bindFromIdleFlag(fs, &p.FromIdle)
+
+	return p
+}
+
+type EmergencyCallParams struct {
+	FromIdle bool
+	PSAP     PSAPAccess
+}
+
+func BindEmergencyCallFlags(fs *pflag.FlagSet) any {
+	p := &EmergencyCallParams{PSAP: DefaultPSAPAccess()}
+	bindFromIdleFlag(fs, &p.FromIdle)
+	p.PSAP.BindFlags(fs)
+
+	return p
+}
+
+func bindFromIdleFlag(fs *pflag.FlagSet, fromIdle *bool) {
+	fs.BoolVar(fromIdle, "from-idle", false, "attach or register normally, return to idle, then start the emergency session from idle")
+}
+
+func RequireEmergencyCallToPSAP(ctx context.Context, access PSAPAccess, ep IMSEndpoint, transport sip.Transport, answered func(context.Context) error) error {
 	u, err := newIMSUEConfigured(ep.Subscriber, ep.PCSCF, ep.Local, transport, 0, func(cfg *testue.Config) {
 		cfg.Emergency = true
 	})
@@ -32,7 +61,7 @@ func RequireEmergencyCallToPSAP(ctx context.Context, ep IMSEndpoint, transport s
 		return fmt.Errorf("IMS emergency registration of %s: %w", ep.Subscriber.IMSI, err)
 	}
 
-	psap, err := PSAPLogin(ctx)
+	psap, err := PSAPLogin(ctx, access)
 	if err != nil {
 		return err
 	}
@@ -52,8 +81,8 @@ func RequireEmergencyCallToPSAP(ctx context.Context, ep IMSEndpoint, transport s
 		return err
 	}
 
-	if at.Trunk != PSAPTrunk || at.Service != EmergencyServiceURN || at.Number != ep.Subscriber.MSISDN || at.State != "ringing" {
-		return fmt.Errorf("PSAP call %+v, want a ringing %s call from %s on the %s trunk", at, EmergencyServiceURN, ep.Subscriber.MSISDN, PSAPTrunk)
+	if at.Trunk != access.Trunk || at.Service != EmergencyServiceURN || at.Number != ep.Subscriber.MSISDN || at.State != "ringing" {
+		return fmt.Errorf("PSAP call %+v, want a ringing %s call from %s on the %s trunk", at, EmergencyServiceURN, ep.Subscriber.MSISDN, access.Trunk)
 	}
 
 	if err := psap.Answer(ctx, at.ID); err != nil {
@@ -93,7 +122,7 @@ func EmergencyDataNetwork(env Env, name, ipv4Pool, ipv6Pool string) DataNetworkS
 
 const EmergencyTextNumber = "911"
 
-func RequireEmergencyTextToPSAP(ctx context.Context, ep IMSEndpoint, transport sip.Transport, serviceCentre string) error {
+func RequireEmergencyTextToPSAP(ctx context.Context, access PSAPAccess, ep IMSEndpoint, transport sip.Transport, serviceCentre string) error {
 	ctx, cancel := context.WithTimeout(ctx, imsTestUETimeout)
 	defer cancel()
 
@@ -110,7 +139,7 @@ func RequireEmergencyTextToPSAP(ctx context.Context, ep IMSEndpoint, transport s
 
 	time.Sleep(imsSMSRegistrationDelay)
 
-	psap, err := PSAPLogin(ctx)
+	psap, err := PSAPLogin(ctx, access)
 	if err != nil {
 		return err
 	}

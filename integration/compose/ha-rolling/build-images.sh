@@ -3,6 +3,7 @@ set -eu
 
 ROLLING_REPO="${ROLLING_REPO:-https://github.com/ellanetworks/core.git}"
 ROLLING_IMAGE_REPO="${ROLLING_IMAGE_REPO:-ghcr.io/ellanetworks/ella-core}"
+PRE_ENCRYPTION_VERSION="v1.23.0"
 
 list_release_tags() {
     git ls-remote --tags --refs "${ROLLING_REPO}" 'v*' \
@@ -53,6 +54,12 @@ docker pull -q "${ROLLING_BASELINE_IMAGE}"
 
 echo "==> Tagging as ella-core:rolling-baseline"
 docker tag "${ROLLING_BASELINE_IMAGE}" ella-core:rolling-baseline
+
+if [ "${PRE_ENCRYPTION:-}" = "1" ]; then
+    echo "==> Pulling pre-encryption ${ROLLING_IMAGE_REPO}:${PRE_ENCRYPTION_VERSION}"
+    docker pull -q "${ROLLING_IMAGE_REPO}:${PRE_ENCRYPTION_VERSION}"
+    docker tag "${ROLLING_IMAGE_REPO}:${PRE_ENCRYPTION_VERSION}" ella-core:pre-encryption
+fi
 
 if [ "${LEGACY_CHAIN:-}" = "1" ]; then
     for tag in v1.19.0 v1.20.0 v1.21.0; do
