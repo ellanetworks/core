@@ -282,7 +282,6 @@ type N3N6EntrypointTcRadioDropKey struct {
 
 type N3N6EntrypointTcRouteStat struct {
 	_                       structs.HostLayout
-	FibLookupIp4Cache       uint64
 	FibLookupIp4Success     uint64
 	FibLookupIp4NoNeigh     uint64
 	FibLookupIp4Blackhole   uint64
@@ -294,7 +293,6 @@ type N3N6EntrypointTcRouteStat struct {
 	FibLookupIp4FwdDisabled uint64
 	FibLookupIp4UnsuppLwt   uint64
 	Ip4IfindexMismatch      uint64
-	FibLookupIp6Cache       uint64
 	FibLookupIp6Success     uint64
 	FibLookupIp6NoNeigh     uint64
 	FibLookupIp6Blackhole   uint64
