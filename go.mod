@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/cilium/ebpf v0.22.0
 	github.com/coreos/go-oidc/v3 v3.21.0
+	github.com/ellanetworks/core/decoder v0.0.0-00010101000000-000000000000
 	github.com/ellanetworks/core/diameter v0.0.0-20261201221430-1cfd5f6737e5
 	github.com/ellanetworks/core/lppa v0.0.0-00010101000000-000000000000
 	github.com/ellanetworks/core/nas v0.0.0-20261125133852-58ad1bec9fd9
@@ -120,6 +121,8 @@ require (
 	google.golang.org/grpc v1.83.2 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+replace github.com/ellanetworks/core/decoder => ./decoder
 
 replace github.com/ellanetworks/core/diameter => ./diameter
 

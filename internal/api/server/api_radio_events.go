@@ -12,10 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ellanetworks/core/decoder/ngap"
+	"github.com/ellanetworks/core/decoder/s1ap"
 	"github.com/ellanetworks/core/internal/db"
 	"github.com/ellanetworks/core/internal/dbwriter"
-	"github.com/ellanetworks/core/internal/decoder/ngap"
-	"github.com/ellanetworks/core/internal/decoder/s1ap"
+	_ "github.com/ellanetworks/core/internal/decoder/lpp"
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/models"
 )
