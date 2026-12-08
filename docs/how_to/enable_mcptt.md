@@ -31,7 +31,7 @@ Click on the new profile, click **Add Policy**, and set:
 
 - **Data Network**: `mcx`.
 - **5QI / QCI**: `69 — Mission critical signalling`.
-- **Allocation and Retention Priority (ARP)**: a level between 1 and 8, e.g. `3`.
+- **Allocation and Retention Priority (ARP)**: a level between 2 and 8, e.g. `3`.
 - **Pre-emption capability**: `May pre-empt`.
 - **Pre-emption vulnerability**: `Not pre-emptable`.
 

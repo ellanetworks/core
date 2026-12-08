@@ -36,7 +36,7 @@ This path returns the list of policies.
                 "session_ambr_uplink": "200 Mbps",
                 "session_ambr_downlink": "100 Mbps",
                 "var5qi": 9,
-                "arp": 2,
+                "arp": 9,
                 "preemption_capability": "not_preempt",
                 "preemption_vulnerability": "not_preemptable",
                 "data_network_name": "internet",
