@@ -69,7 +69,7 @@ struct {
 	__type(key, __u64);
 	__type(value, struct sdf_classifier);
 	__uint(max_entries, MAX_PDU_SESSIONS);
-	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__uint(map_flags, BPF_F_NO_PREALLOC | BPF_F_RDONLY_PROG);
 } sdf_classifiers SEC(".maps");
 
 struct classifier_query {

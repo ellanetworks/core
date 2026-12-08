@@ -40,9 +40,9 @@ import (
 // profiling_map, read back by ReadProfilingStats. Profiling costs ~600-900 ns
 // per sample.
 
-//go:generate go run github.com/cilium/ebpf/cmd/bpf2go -cflags "$BPF_CFLAGS" -target bpf N3N6Entrypoint bpf/n3n6_bpf.c -- -I. -O2 -Wall -Werror -g
-//go:generate go run github.com/cilium/ebpf/cmd/bpf2go -cflags "$BPF_CFLAGS" -target bpf N3N6EntrypointTc bpf/n3n6_bpf.c -- -DCTX_TC -I. -O2 -Wall -Werror -g
-//go:generate go run github.com/cilium/ebpf/cmd/bpf2go -cflags "$BPF_CFLAGS" -target bpf -type urr_first_packet_args UrrFirstPacket bpf/urr_first_packet_bpf.c -- -I. -O2 -Wall -Werror -g
+//go:generate go run github.com/cilium/ebpf/cmd/bpf2go -cflags "$BPF_CFLAGS" -target bpf N3N6Entrypoint bpf/n3n6_bpf.c -- -I. -O2 -fno-jump-tables -Wall -Wextra -Wno-unused-parameter -Wshadow -Wvla -Wimplicit-fallthrough -Werror -g
+//go:generate go run github.com/cilium/ebpf/cmd/bpf2go -cflags "$BPF_CFLAGS" -target bpf N3N6EntrypointTc bpf/n3n6_bpf.c -- -DCTX_TC -I. -O2 -fno-jump-tables -Wall -Wextra -Wno-unused-parameter -Wshadow -Wvla -Wimplicit-fallthrough -Werror -g
+//go:generate go run github.com/cilium/ebpf/cmd/bpf2go -cflags "$BPF_CFLAGS" -target bpf -type urr_first_packet_args UrrFirstPacket bpf/urr_first_packet_bpf.c -- -I. -O2 -fno-jump-tables -Wall -Wextra -Wno-unused-parameter -Wshadow -Wvla -Wimplicit-fallthrough -Werror -g
 
 // Masquerade source-port range, held below the kernel's default ephemeral
 // floor so an allocation cannot name a port a host socket is using.

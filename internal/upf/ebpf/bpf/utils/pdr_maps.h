@@ -14,7 +14,7 @@ struct {
 	__type(key, __u32);
 	__type(value, struct pdr_info);
 	__uint(max_entries, PDR_MAP_DOWNLINK_IPV4_SIZE);
-	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__uint(map_flags, BPF_F_NO_PREALLOC | BPF_F_RDONLY_PROG);
 } pdrs_downlink_ip4 SEC(".maps");
 
 struct {
@@ -22,7 +22,7 @@ struct {
 	__type(key, struct in6_addr);
 	__type(value, struct pdr_info);
 	__uint(max_entries, PDR_MAP_DOWNLINK_IPV6_SIZE);
-	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__uint(map_flags, BPF_F_NO_PREALLOC | BPF_F_RDONLY_PROG);
 } pdrs_downlink_ip6 SEC(".maps");
 
 /* Framed-route LPM keys: prefixlen (in bits) followed by the address, per the
@@ -47,7 +47,7 @@ struct {
 	__type(key, struct framed_ip4_key);
 	__type(value, __u32); /* owning UE IPv4, key into pdrs_downlink_ip4 */
 	__uint(max_entries, FRAMED_MAP_IPV4_SIZE);
-	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__uint(map_flags, BPF_F_NO_PREALLOC | BPF_F_RDONLY_PROG);
 } framed_downlink_ip4 SEC(".maps");
 
 struct {
@@ -56,5 +56,5 @@ struct {
 	__type(value,
 	       struct in6_addr); /* owning UE IPv6, key into pdrs_downlink_ip6 */
 	__uint(max_entries, FRAMED_MAP_IPV6_SIZE);
-	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__uint(map_flags, BPF_F_NO_PREALLOC | BPF_F_RDONLY_PROG);
 } framed_downlink_ip6 SEC(".maps");
