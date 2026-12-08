@@ -15,7 +15,7 @@ jobs:
       matrix:
         # golangci-lint does not descend into nested modules, so each is linted
         # in its own job.
-        module: [".", "diameter", "lppa", "nas", "ngap", "per", "s1ap", "sctp"]
+        module: [".", "decoder", "diameter", "lppa", "nas", "ngap", "per", "s1ap", "sctp"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
