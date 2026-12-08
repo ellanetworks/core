@@ -12,11 +12,19 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
+        attach: [xdp, tcx]
+        include:
+          - attach: xdp
+            packages: ./internal/upf/...
+          - attach: tcx
+            packages: ./internal/upf/ebpf/...
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: "go.mod"
 
@@ -38,12 +46,8 @@ jobs:
           WRAPPER
           chmod +x "$RUNNER_TEMP/netns-exec.sh"
 
-      - name: Run UPF eBPF datapath and engine tests (XDP fixtures)
-        run: go test -v -timeout 20m -exec "sudo --preserve-env=EBPF_REQUIRE_PRIVILEGED $RUNNER_TEMP/netns-exec.sh" ./internal/upf/ebpf/... ./internal/upf/... ./internal/upf/engine/...
+      - name: Run UPF eBPF datapath and engine tests (${{ matrix.attach }} fixtures)
+        run: go test -v -timeout 20m -exec "sudo --preserve-env=EBPF_REQUIRE_PRIVILEGED,ELLA_TEST_ATTACH_MODE $RUNNER_TEMP/netns-exec.sh" ${{ matrix.packages }}
         env:
           EBPF_REQUIRE_PRIVILEGED: "1"
-
-      - name: Run UPF eBPF datapath tests (TCX fixtures)
-        run: go test -v -timeout 20m -exec "sudo --preserve-env=EBPF_REQUIRE_PRIVILEGED $RUNNER_TEMP/netns-exec.sh env ELLA_TEST_ATTACH_MODE=tcx" ./internal/upf/ebpf/...
-        env:
-          EBPF_REQUIRE_PRIVILEGED: "1"
+          ELLA_TEST_ATTACH_MODE: ${{ matrix.attach }}
