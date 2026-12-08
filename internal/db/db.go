@@ -142,7 +142,7 @@ const (
 	InitialPolicySessionAmbrUplink   = "200 Mbps"
 	InitialPolicySessionAmbrDownlink = "200 Mbps"
 	InitialPolicyVar5qi              = 9 // Default 5QI for non-GBR
-	InitialPolicyArp                 = 1 // Default ARP of 1
+	InitialPolicyArp                 = LowestPolicyARP
 )
 
 func warnIfWorldReadable(path string) {
