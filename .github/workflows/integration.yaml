@@ -14,11 +14,11 @@ jobs:
     outputs:
       legs: ${{ steps.list.outputs.legs }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: "go.mod"
 
@@ -42,18 +42,18 @@ jobs:
         include: ${{ fromJSON(needs.discover.outputs.legs) }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Download Ella Core image
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ellacore-image-${{ matrix.arch }}
 
       - name: Download Ella Core Tester image
         if: ${{ matrix.needs_tester }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ellacore-tester-image-${{ matrix.arch }}
 
@@ -76,7 +76,7 @@ jobs:
         if: ${{ matrix.needs_ims }}
         run: docker pull "$ELLA_PSAP_IMAGE"
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: "go.mod"
 
@@ -103,7 +103,7 @@ jobs:
 
       - name: Upload cluster logs
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: integration-logs-${{ matrix.suite }}-${{ matrix.arch }}-${{ matrix.ip_version }}-${{ matrix.attach_mode }}
           path: ${{ runner.temp }}/integration-logs
