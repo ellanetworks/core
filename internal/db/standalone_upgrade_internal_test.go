@@ -360,6 +360,10 @@ func TestClusterConversionOfLegacyStandaloneStore(t *testing.T) {
 		}
 	}()
 
+	if err := database.raftManager.WaitForLeaderBarrier(ctx); err != nil {
+		t.Fatalf("wait for the sole-server checkpoint: %v", err)
+	}
+
 	for {
 		applied, err := database.CurrentSchemaVersion(ctx)
 		if err != nil {
