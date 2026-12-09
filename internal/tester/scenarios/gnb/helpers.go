@@ -49,10 +49,14 @@ func handoverProbe(ctx context.Context, env scenarios.Env, iface string) error {
 }
 
 func startGNB(env scenarios.Env) (*gnb.GnodeB, error) {
+	return startGNBWithID(env, scenarios.DefaultGNBID)
+}
+
+func startGNBWithID(env scenarios.Env, id string) (*gnb.GnodeB, error) {
 	g := env.FirstGNB()
 
 	gNodeB, err := gnb.Start(&gnb.StartOpts{
-		GnbID:           scenarios.DefaultGNBID,
+		GnbID:           id,
 		MCC:             scenarios.DefaultMCC,
 		MNC:             scenarios.DefaultMNC,
 		SST:             scenarios.DefaultSST,

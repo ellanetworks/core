@@ -813,17 +813,18 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	// Session reconciler: watches the session_reconcile changefeed topic
 	// and reconciles every local session, 5G and EPS, against the current DB
 	// policy. Triggered by profile, subscriber, and policy writes.
-	sessionFeed := dbInstance.Changefeed().Track(db.TopicSessionReconcile)
-
-	go func() {
-		<-ctx.Done()
-		sessionFeed.Stop()
-	}()
-
+	changefeed := dbInstance.Changefeed()
+	sessionFeed := changefeed.Track(db.TopicSessionReconcile)
 	sessionReconciler := reconciler.New(sessionFeed, smfInstance.Reconcile, mmeInstance.ReconcileUEAMBR, amfInstance.ReconcileUEAMBR)
 	sessionReconciler.Start()
 
-	dbInstance.Changefeed().Arm()
+	changefeed.Arm()
+
+	go func() {
+		<-ctx.Done()
+		changefeed.Disarm()
+		sessionFeed.Stop()
+	}()
 
 	// --- Phase B: upgrade the API server to serve all routes once the
 	// replicated initial settings are visible on this node. ---

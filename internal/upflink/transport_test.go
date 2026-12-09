@@ -5,7 +5,10 @@ package upflink
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -13,13 +16,16 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ellanetworks/core/internal/config"
 	"github.com/ellanetworks/core/internal/models"
 	pb "github.com/ellanetworks/core/internal/upflink/upflinkpb"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -418,6 +424,110 @@ func TestAssociationCarriesReportsBothWays(t *testing.T) {
 	if err := link.Downlink(ctx, want); !errors.Is(err, ErrDisconnected) {
 		t.Fatalf("report on a closed association: %v", err)
 	}
+}
+
+type associationTestStream struct {
+	pb.UserPlane_AssociateServer
+	ctx       context.Context
+	requests  chan *pb.AssociateRequest
+	responses chan *pb.AssociateResponse
+}
+
+func (s *associationTestStream) Context() context.Context { return s.ctx }
+
+func (s *associationTestStream) Recv() (*pb.AssociateRequest, error) {
+	if request, ok := <-s.requests; ok {
+		return request, nil
+	}
+
+	return nil, io.EOF
+}
+
+func (s *associationTestStream) Send(response *pb.AssociateResponse) error {
+	s.responses <- response
+	return nil
+}
+
+type attachingDatapath struct {
+	Datapath
+	attached     chan ControllerLink
+	finishAttach <-chan struct{}
+}
+
+func (d attachingDatapath) Attach(c Controller, grace time.Duration, link ControllerLink) (Status, error) {
+	d.attached <- link
+
+	<-d.finishAttach
+
+	return d.Datapath.Attach(c, grace, link)
+}
+
+func TestAssociationSendsAcceptanceBeforeEarlyReports(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cert := &x509.Certificate{RawSubjectPublicKeyInfo: []byte("test controller")}
+		ctx := peer.NewContext(t.Context(), &peer.Peer{
+			AuthInfo: credentials.TLSInfo{State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}},
+		})
+
+		stream := &associationTestStream{
+			ctx:       ctx,
+			requests:  make(chan *pb.AssociateRequest, 1),
+			responses: make(chan *pb.AssociateResponse, 2),
+		}
+		defer close(stream.requests)
+
+		attached := make(chan ControllerLink)
+
+		finishAttach := make(chan struct{}, 1)
+		defer close(finishAttach)
+
+		dp := attachingDatapath{Datapath: &fakeDatapath{detached: make(chan struct{})}, attached: attached, finishAttach: finishAttach}
+		server := &userPlaneServer{dp: dp}
+
+		stream.requests <- &pb.AssociateRequest{Body: &pb.AssociateRequest_Hello{Hello: &pb.Hello{ControllerEpoch: "epoch", DisconnectedLimit: durationpb.New(time.Minute)}}}
+
+		go func() { _ = server.Associate(stream) }()
+
+		link := <-attached
+		want := &models.DownlinkDataReport{SEID: 9, PDRID: 2, QFI: 1}
+		reported := make(chan error, 1)
+
+		go func() { reported <- link.Downlink(ctx, want) }()
+
+		synctest.Wait()
+
+		select {
+		case response := <-stream.responses:
+			t.Fatalf("sent a response before attachment finished: %v", response)
+		default:
+		}
+
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+
+		if err := link.Downlink(canceled, want); !errors.Is(err, context.Canceled) || errors.Is(err, ErrOutcomeUnknown) {
+			t.Fatalf("canceled report before acceptance: %v", err)
+		}
+
+		finishAttach <- struct{}{}
+
+		if first := <-stream.responses; first.GetAccepted().GetName() != "edge" {
+			t.Fatalf("first response was not the acceptance: %v", first)
+		}
+
+		report := (<-stream.responses).GetReport()
+
+		got, err := downlinkFromPB(report.GetDownlink())
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("early report = %+v, %v; want %+v", got, err, want)
+		}
+
+		stream.requests <- &pb.AssociateRequest{Body: &pb.AssociateRequest_Ack{Ack: &pb.ReportAck{Id: report.GetId()}}}
+
+		if err := <-reported; err != nil {
+			t.Fatalf("early report was not acknowledged: %v", err)
+		}
+	})
 }
 
 func TestAssociationRequiresAValidHello(t *testing.T) {

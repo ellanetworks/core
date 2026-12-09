@@ -179,10 +179,8 @@ func (t *Tracker) Done(index uint64) {
 func (t *Tracker) Stop() {
 	t.feed.mu.Lock()
 	delete(t.feed.trackers, t)
-	t.feed.armed = false
+	delete(t.feed.subs, t.sub)
 	t.feed.mu.Unlock()
-
-	t.feed.unsubscribe(t.sub)
 }
 
 func (c *Changefeed) targetLocked(t *Tracker) uint64 {
@@ -200,6 +198,13 @@ func (c *Changefeed) Arm() {
 	defer c.mu.Unlock()
 
 	c.armed = true
+}
+
+func (c *Changefeed) Disarm() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.armed = false
 }
 
 func (c *Changefeed) Realized(applied uint64) uint64 {

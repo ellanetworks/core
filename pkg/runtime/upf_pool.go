@@ -855,7 +855,7 @@ func (p *upfPool) admission(ctx context.Context, name, action string) error {
 	p.mu.Lock()
 
 	m := p.members[name]
-	if p.store != nil && p.store.ClusterEnabled() && (m == nil || m.status.Shared) {
+	if name != localUPFName && p.store != nil && p.store.ClusterEnabled() {
 		switch action {
 		case "drain", "resume", "enable-flows", "disable-flows":
 			p.mu.Unlock()

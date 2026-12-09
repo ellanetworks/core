@@ -103,6 +103,7 @@ const (
 	LegacyConversion Name = "legacy-conversion"
 	HA3GPP4G         Name = "ha-3gpp-4g"
 	HA3GPP5G         Name = "ha-3gpp-5g"
+	SplitUPF         Name = "split-upf"
 	APIMatrix        Name = "api-matrix"
 	APIMatrixHA      Name = "api-matrix-ha"
 	SMS              Name = "sms"
@@ -155,6 +156,7 @@ var Definitions = map[Name]Definition{
 	LegacyConversion: {Profile: ProfileMinimal, Timeout: "30m", Setup: "LEGACY_CHAIN=1 integration/compose/ha-rolling/build-images.sh"},
 	HA3GPP4G:         {Profile: ProfileMinimal, Timeout: "15m", NeedsTester: true},
 	HA3GPP5G:         {Profile: ProfileMinimal, Timeout: "15m", NeedsTester: true},
+	SplitUPF:         {Profile: ProfileMinimal, Timeout: "20m", NeedsTester: true, Setup: gobgpPeerBuild},
 	APIMatrix:        {Profile: ProfileMinimal, Timeout: "10m", NeedsTester: true},
 	APIMatrixHA:      {Profile: ProfileMinimal, Timeout: "15m"},
 	SMS:              {Profile: ProfileFamilies, Timeout: "20m", NeedsTester: true, NeedsSMSC: true},

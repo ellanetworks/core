@@ -6,15 +6,94 @@ package runtime
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/ellanetworks/core/internal/api/server"
+	"github.com/ellanetworks/core/internal/cluster/listener"
+	"github.com/ellanetworks/core/internal/cluster/listener/testutil"
+	"github.com/ellanetworks/core/internal/db"
 	"github.com/ellanetworks/core/internal/models"
+	ellaraft "github.com/ellanetworks/core/internal/raft"
 	"github.com/ellanetworks/core/internal/upflink"
 )
+
+func TestHAAdmissionPersistsBeforeWorkerConnects(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	const nodeID, address = "11111111-1111-1111-1111-111111111111", "127.0.0.1:0"
+
+	pki := testutil.GenTestPKI(t, []string{nodeID})
+
+	ln := listener.New(listener.Config{
+		BindAddress: address, AdvertiseAddress: address, NodeID: nodeID,
+		Pin: pki.PinFunc(), Leaf: pki.LeafFunc(nodeID),
+	})
+	if err := ln.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Stop()
+
+	cfg := ellaraft.FastTestConfig()
+	cfg.Enabled, cfg.Bootstrap = true, true
+	cfg.RaftID, cfg.BindAddress, cfg.AdvertiseAddress = nodeID, address, address
+	cfg.SchemaVersion = db.SchemaVersion()
+
+	store, err := db.NewDatabase(ctx, filepath.Join(t.TempDir(), "core.db"), cfg, db.WithRaftOptions(ellaraft.WithClusterListener(ln)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+
+	if err := store.StartDiscovery(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	waitUntil(t, ctx, "the shared schema to migrate", func() bool {
+		version, err := store.CurrentSchemaVersion(ctx)
+		return err == nil && version == db.SchemaVersion()
+	})
+
+	const worker = "edge"
+
+	digest := upflink.TokenDigest("invitation")
+	pin := strings.Repeat("a", 64)
+
+	if err := store.CreateUPFInvitation(ctx, worker, digest, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	pool := newUPFPool(store, nil)
+	pool.allowed = []string{worker}
+	pool.members[worker] = &poolMember{status: upflink.Status{Name: worker}}
+
+	var invalid server.InvalidUPFAdmission
+	if err := pool.admission(ctx, worker, "drain"); !errors.As(err, &invalid) {
+		t.Errorf("drain before enrollment = %v, want an invalid admission error", err)
+	}
+
+	if err := store.RedeemUPFInvitation(ctx, worker, pin, "192.0.2.10:9443", digest); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, action := range []string{"drain", "resume"} {
+		if err := pool.admission(ctx, worker, action); err != nil {
+			t.Fatal(err)
+		}
+
+		want := action == "drain"
+
+		draining, _, err := store.SharedUPFSettings(ctx, worker, pin)
+		if err != nil || draining != want {
+			t.Fatalf("persisted draining after %s = %t, %v; want %t", action, draining, err, want)
+		}
+	}
+}
 
 type lossReports struct {
 	poolReports

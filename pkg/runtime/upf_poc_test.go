@@ -51,6 +51,9 @@ func testStandaloneUPFControlLink(t *testing.T, workerName string) {
 		t.Fatal(err)
 	}
 
+	feed := store.Changefeed()
+	feed.Arm()
+
 	reports := new(linkTestReports)
 	core := startLinkCore(t, store, t.TempDir(), reports, time.Minute, []string{workerName}, "core-boot")
 	pool := core.pool
@@ -134,6 +137,7 @@ func testStandaloneUPFControlLink(t *testing.T, workerName string) {
 	}
 
 	waitUntil(t, ctx, "the worker to become ready", func() bool { return workerRow() == "ready" })
+	waitUntil(t, ctx, "the initial datapath revision", func() bool { return feed.Realized(1) == 1 })
 
 	for _, row := range pool.list() {
 		if row.Name == workerName && row.Address != worker.address {
@@ -187,6 +191,10 @@ func testStandaloneUPFControlLink(t *testing.T, workerName string) {
 	worker.stopServing()
 	waitUntil(t, ctx, "the disconnect", func() bool { return workerRow() == "disconnected" })
 
+	if got := feed.Realized(1); got != 1 {
+		t.Fatalf("datapath revision after worker disconnect = %d, want 1", got)
+	}
+
 	if _, err := pool.QueryUsage(ctx, seid, models.UsageTriggerQuery); !errors.Is(err, upflink.ErrDisconnected) || se.GetSession(internal()) == nil {
 		t.Fatalf("session not retained during disconnect: %v", err)
 	}
@@ -197,6 +205,7 @@ func testStandaloneUPFControlLink(t *testing.T, workerName string) {
 
 	worker.restart()
 	waitUntil(t, ctx, "the reconnection", func() bool { return workerRow() == "ready" })
+	waitUntil(t, ctx, "the datapath revision to advance after reconnection", func() bool { return feed.Realized(2) == 2 })
 	waitUntil(t, ctx, "the restored network instance", func() bool {
 		_, err := pool.EstablishSession(ctx, &models.EstablishRequest{SEID: 19, NetworkInstance: "factory"})
 		return err == nil

@@ -289,10 +289,12 @@ func (s *userPlaneServer) Associate(stream pb.UserPlane_AssociateServer) error {
 
 	st, err := s.dp.Attach(c, hello.GetDisconnectedLimit().AsDuration(), link)
 	if err != nil {
+		link.Close()
 		return toStatus(err)
 	}
 
 	defer s.dp.Detach(c, link)
+	defer link.Close()
 
 	accepted, err := statusToPB(&st)
 	if err != nil {
@@ -303,22 +305,25 @@ func (s *userPlaneServer) Associate(stream pb.UserPlane_AssociateServer) error {
 		return err
 	}
 
+	close(link.accepted)
+
 	return link.run()
 }
 
 type streamLink struct {
-	stream  pb.UserPlane_AssociateServer
-	ctx     context.Context
-	cancel  context.CancelFunc
-	sendMu  sync.Mutex
-	mu      sync.Mutex
-	pending map[uint64]chan *pb.ReportAck
-	next    atomic.Uint64
+	stream   pb.UserPlane_AssociateServer
+	ctx      context.Context
+	cancel   context.CancelFunc
+	accepted chan struct{}
+	sendMu   sync.Mutex
+	mu       sync.Mutex
+	pending  map[uint64]chan *pb.ReportAck
+	next     atomic.Uint64
 }
 
 func newStreamLink(stream pb.UserPlane_AssociateServer) *streamLink {
 	ctx, cancel := context.WithCancel(stream.Context())
-	return &streamLink{stream: stream, ctx: ctx, cancel: cancel, pending: map[uint64]chan *pb.ReportAck{}}
+	return &streamLink{stream: stream, ctx: ctx, cancel: cancel, accepted: make(chan struct{}), pending: map[uint64]chan *pb.ReportAck{}}
 }
 
 func (l *streamLink) Close() { l.cancel() }
@@ -360,7 +365,6 @@ func (l *streamLink) run() error {
 
 	select {
 	case err := <-failed:
-		l.cancel()
 		return err
 	case <-l.ctx.Done():
 		return status.Error(codes.Aborted, "association closed by the UPF")
@@ -370,6 +374,18 @@ func (l *streamLink) run() error {
 func (l *streamLink) report(ctx context.Context, r *pb.Report) error {
 	ctx, cancel := context.WithTimeout(ctx, reportTimeout)
 	defer cancel()
+
+	select {
+	case <-l.accepted:
+	case <-l.ctx.Done():
+		return ErrDisconnected
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	r.Id = l.next.Add(1)
 	ch := make(chan *pb.ReportAck, 1)
