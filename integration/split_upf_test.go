@@ -68,22 +68,13 @@ func TestIntegrationSplitUPFTrafficAndRouting(t *testing.T) {
 	waitForBGPSession(e.ctx, t, cl, "10.100.0.4", time.Minute)
 
 	imsi := e.subscriber(cl, 1)
-
-	const framed = "192.168.60.0/24"
-	if err := cl.CreateDataNetworkFramedRoute(e.ctx, scenarios.DefaultDNN, &client.CreateFramedRouteOptions{IMSI: imsi, IPv4: []string{framed}}); err != nil {
-		t.Fatal(err)
-	}
-
 	ue := e.hold(cl, imsi, "10.100.0.11", workerAN3, 1, "--expect-release")
 	prefix := ue.ip + "/32"
-	e.awaitWorkerRoutes(peer, true, prefix, framed)
+	e.awaitWorkerRoutes(peer, true, prefix)
 
 	router := e.container("router")
 	e.exec(router, "ip", "route", "replace", prefix, "via", workerAN6, "dev", "n6")
 	e.ping(ue, scenarios.DefaultPingDestination, true)
-	e.exec(router, "ip", "route", "replace", framed, "via", workerAN6, "dev", "n6")
-	e.exec(e.container("tester"), "ip", "addr", "add", "192.168.60.1/24", "dev", ue.tunnel)
-	e.exec(router, "ping", "-c", "3", "-W", "1", "192.168.60.1")
 
 	e.exec(router, "ip", "route", "replace", "blackhole", prefix)
 	e.ping(ue, scenarios.DefaultPingDestination, false)
@@ -93,7 +84,7 @@ func TestIntegrationSplitUPFTrafficAndRouting(t *testing.T) {
 	}
 
 	e.ping(ue, scenarios.DefaultPingDestination, true)
-	e.awaitWorkerRoutes(peer, false, prefix, framed)
+	e.awaitWorkerRoutes(peer, false, prefix)
 
 	setDefaultPolicyRules(e.ctx, t, cl, &client.PolicyRules{Uplink: []client.PolicyRule{{
 		Description: "Block ICMP to the N6 router", RemotePrefix: ptr(scenarios.DefaultPingDestination + "/32"), Protocol: 1, Action: "deny",
@@ -106,14 +97,32 @@ func TestIntegrationSplitUPFTrafficAndRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	e.awaitWorkerRoutes(peer, true, prefix, framed)
+	e.awaitWorkerRoutes(peer, true, prefix)
+	e.exec(router, "ip", "route", "replace", prefix, "via", workerAN6, "dev", "n6")
+	e.ping(ue, scenarios.DefaultPingDestination, true)
+
+	framedIMSI := e.subscriber(cl, 2)
+
+	const framed = "192.168.60.0/24"
+	if err := cl.CreateDataNetworkFramedRoute(e.ctx, scenarios.DefaultDNN, &client.CreateFramedRouteOptions{IMSI: framedIMSI, IPv4: []string{framed}}); err != nil {
+		t.Fatal(err)
+	}
+
+	framedUE := e.hold(cl, framedIMSI, "10.100.0.11", workerAN3, 2, "--expect-release")
+	framedPrefix := framedUE.ip + "/32"
+	e.awaitWorkerRoutes(peer, true, prefix, framedPrefix, framed)
+	e.exec(router, "ip", "route", "replace", framedPrefix, "via", workerAN6, "dev", "n6")
+	e.exec(router, "ip", "route", "replace", framed, "via", workerAN6, "dev", "n6")
+	e.exec(e.container("tester"), "ip", "addr", "add", "192.168.60.1/24", "dev", framedUE.tunnel)
+	e.exec(router, "ping", "-c", "3", "-W", "1", "192.168.60.1")
 
 	if err := e.dc.ComposeStopWithFile(e.ctx, splitComposeDir, splitComposeFile, "worker-a"); err != nil {
 		t.Fatal(err)
 	}
 
-	e.awaitWorkerRoutes(peer, false, prefix, framed)
+	e.awaitWorkerRoutes(peer, false, prefix, framedPrefix, framed)
 	ue.stop()
+	framedUE.stop()
 }
 
 func (e *splitEnv) awaitWorkerRoutes(peer string, advertised bool, prefixes ...string) {
@@ -183,6 +192,14 @@ func TestIntegrationSplitUPFHA(t *testing.T) {
 	})
 
 	if err := splitUPFRequest(e.ctx, b, http.MethodDelete, "/worker-b", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	e.await(30*time.Second, "the founding core's enrollment key to be published", func() error {
+		return splitUPFRequest(e.ctx, a, http.MethodPost, "", map[string]string{"name": "worker-a"}, nil)
+	})
+
+	if err := splitUPFRequest(e.ctx, a, http.MethodDelete, "/worker-a", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
