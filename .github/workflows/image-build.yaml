@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: canonical/craft-actions/rockcraft/pack@5d072661cd0e3a60ad1b79d6ba93db88344e2b5b # main
+      - uses: canonical/craft-actions/rockcraft/pack@e7516b4ca506445c62f75062dc688cc54640e6b4 # main
         id: rockcraft
         with:
           channel: stable
