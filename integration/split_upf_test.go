@@ -68,7 +68,7 @@ func TestIntegrationSplitUPFTrafficAndRouting(t *testing.T) {
 	waitForBGPSession(e.ctx, t, cl, "10.100.0.4", time.Minute)
 
 	imsi := e.subscriber(cl, 1)
-	ue := e.hold(cl, imsi, "10.100.0.11", workerAN3, 1, "--expect-release")
+	ue := e.hold(cl, imsi, "10.100.0.11", workerAN3, 1)
 	prefix := ue.ip + "/32"
 	e.awaitWorkerRoutes(peer, true, prefix)
 
@@ -100,6 +100,8 @@ func TestIntegrationSplitUPFTrafficAndRouting(t *testing.T) {
 	e.awaitWorkerRoutes(peer, true, prefix)
 	e.exec(router, "ip", "route", "replace", prefix, "via", workerAN6, "dev", "n6")
 	e.ping(ue, scenarios.DefaultPingDestination, true)
+	ue.stop()
+	e.awaitWorkerRoutes(peer, false, prefix)
 
 	framedIMSI := e.subscriber(cl, 2)
 
@@ -110,8 +112,9 @@ func TestIntegrationSplitUPFTrafficAndRouting(t *testing.T) {
 
 	framedUE := e.hold(cl, framedIMSI, "10.100.0.11", workerAN3, 2, "--expect-release")
 	framedPrefix := framedUE.ip + "/32"
-	e.awaitWorkerRoutes(peer, true, prefix, framedPrefix, framed)
+	e.awaitWorkerRoutes(peer, true, framedPrefix, framed)
 	e.exec(router, "ip", "route", "replace", framedPrefix, "via", workerAN6, "dev", "n6")
+	e.ping(framedUE, scenarios.DefaultPingDestination, true)
 	e.exec(router, "ip", "route", "replace", framed, "via", workerAN6, "dev", "n6")
 	e.exec(e.container("tester"), "ip", "addr", "add", "192.168.60.1/24", "dev", framedUE.tunnel)
 	e.exec(router, "ping", "-c", "3", "-W", "1", "192.168.60.1")
@@ -120,8 +123,7 @@ func TestIntegrationSplitUPFTrafficAndRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	e.awaitWorkerRoutes(peer, false, prefix, framedPrefix, framed)
-	ue.stop()
+	e.awaitWorkerRoutes(peer, false, framedPrefix, framed)
 	framedUE.stop()
 }
 
