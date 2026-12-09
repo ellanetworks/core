@@ -23,7 +23,7 @@ This lists contains radios and UEs that were explicitely validated against Ella 
 
 | Software | Vendor | RAT | Radio hardware |
 |---|---|---|---|
-| [b<>com RAN](https://b-com.com/) 2.3 | b<>com | 5G SA | Ettus Research USRP B205mini |
+| [b<>com RAN](https://b-com.com/) | b<>com | 5G SA | Ettus Research USRP B205mini |
 | [OCUDU](https://ocudu.org/) (previously srsRAN Project) | OCUDU | 5G SA | Ettus Research USRP B205mini |
 | [OpenAirInterface 5G RAN](https://openairinterface.org/) | OpenAirInterface | 5G SA | — |
 | [srsRAN 4G](https://www.srsran.com/4g) (srsENB) | Software Radio Systems | 4G | — |
