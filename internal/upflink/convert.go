@@ -354,7 +354,7 @@ func farsToPB(fars []models.FAR) []*pb.FAR {
 
 	for _, f := range fars {
 		a := f.ApplyAction
-		far := &pb.FAR{FarId: f.FARID, ApplyAction: &pb.ApplyAction{Drop: a.Drop, Forward: a.Forw, Buffer: a.Buff, NotifyCp: a.Nocp, Duplicate: a.Dupl}}
+		far := &pb.FAR{FarId: f.FARID, ApplyAction: &pb.ApplyAction{Drop: a.Drop, Forward: a.Forw, Buffer: a.Buff, NotifyCp: a.Nocp}}
 
 		if fp := f.ForwardingParameters; fp != nil {
 			far.ForwardingParameters = &pb.ForwardingParameters{DestinationInterface: interfaceToPB(fp.DestinationInterface), TransportLevelMarking: uint32(fp.TransportLevelMarking)}
@@ -379,7 +379,7 @@ func (d *decoder) fars(in []*pb.FAR) []models.FAR {
 
 	for _, f := range in {
 		a := f.GetApplyAction()
-		far := models.FAR{FARID: f.GetFarId(), ApplyAction: models.ApplyAction{Drop: a.GetDrop(), Forw: a.GetForward(), Buff: a.GetBuffer(), Nocp: a.GetNotifyCp(), Dupl: a.GetDuplicate()}}
+		far := models.FAR{FARID: f.GetFarId(), ApplyAction: models.ApplyAction{Drop: a.GetDrop(), Forw: a.GetForward(), Buff: a.GetBuffer(), Nocp: a.GetNotifyCp()}}
 
 		if fp := f.GetForwardingParameters(); fp != nil {
 			far.ForwardingParameters = &models.ForwardingParameters{DestinationInterface: d.iface(fp.GetDestinationInterface(), "far.destination_interface"), TransportLevelMarking: d.u16(fp.GetTransportLevelMarking(), "far.transport_level_marking")}

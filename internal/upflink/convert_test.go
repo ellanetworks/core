@@ -66,7 +66,7 @@ func fullFARs() []models.FAR {
 				},
 			},
 		},
-		{FARID: 3, ApplyAction: models.ApplyAction{Drop: true, Buff: true, Dupl: true}},
+		{FARID: 3, ApplyAction: models.ApplyAction{Drop: true, Buff: true}},
 	}
 }
 

@@ -81,6 +81,7 @@ struct network_instance_key {
 
 struct {
 	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(map_flags, BPF_F_RDONLY_PROG);
 	__type(key, __u32);
 	__type(value, struct network_instance);
 	__uint(max_entries, MAX_NETWORK_INSTANCES);
@@ -88,6 +89,7 @@ struct {
 
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(map_flags, BPF_F_RDONLY_PROG);
 	__type(key, struct network_instance_key);
 	__type(value, __u32);
 	__uint(max_entries, MAX_NETWORK_INSTANCES);

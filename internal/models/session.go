@@ -185,7 +185,6 @@ type ApplyAction struct {
 	Forw bool
 	Buff bool
 	Nocp bool
-	Dupl bool
 }
 
 // ForwardingParameters describes how to forward matched packets.

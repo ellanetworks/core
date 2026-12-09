@@ -60,7 +60,6 @@ _Static_assert(sizeof(struct no_neigh_event) == 24,
 	       "no_neigh_event layout must match parseNoNeighEvent");
 
 struct route_stat {
-	__u64 fib_lookup_ip4_cache;
 	__u64 fib_lookup_ip4_success;
 	__u64 fib_lookup_ip4_no_neigh;
 	__u64 fib_lookup_ip4_blackhole;
@@ -72,7 +71,6 @@ struct route_stat {
 	__u64 fib_lookup_ip4_fwd_disabled;
 	__u64 fib_lookup_ip4_unsupp_lwt;
 	__u64 ip4_ifindex_mismatch;
-	__u64 fib_lookup_ip6_cache;
 	__u64 fib_lookup_ip6_success;
 	__u64 fib_lookup_ip6_no_neigh;
 	__u64 fib_lookup_ip6_blackhole;

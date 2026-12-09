@@ -41,6 +41,8 @@ jobs:
     uses: ./.github/workflows/clang-format.yaml
   clang-tidy:
     uses: ./.github/workflows/clang-tidy.yaml
+  bpf-generate:
+    uses: ./.github/workflows/bpf-generate.yaml
   license-headers:
     uses: ./.github/workflows/license-headers.yaml
   chart-lint:

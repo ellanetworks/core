@@ -145,6 +145,10 @@ func loadAttachedProgramConfig(t *testing.T, flowAccounting, masquerade bool, n3
 func loadProgramConfig(t *testing.T, flowAccounting, masquerade bool, n3Ifindex, n6Ifindex int, n3Vlan, n6Vlan uint32) *BpfObjects {
 	t.Helper()
 
+	if testAttachModeTCX() {
+		t.Skip("unattached XDP program: identical to the XDP fixture run")
+	}
+
 	obj := NewBpfObjects(flowAccounting, masquerade, n3Ifindex, n6Ifindex, n3Vlan, n6Vlan)
 	if err := obj.Load(); err != nil {
 		var ve *ebpf.VerifierError
