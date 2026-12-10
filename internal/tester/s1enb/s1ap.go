@@ -9,14 +9,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ellanetworks/core/nas"
+	"github.com/ellanetworks/core/per/ap"
 	"github.com/ellanetworks/core/s1ap"
 )
 
 // plmnOctets encodes an MCC/MNC pair as the 3-octet TBCD PLMN identity
-// (TS 24.008 §10.5.1.3 / TS 23.003). E.g. 001/01 -> {0x00, 0xf1, 0x10}.
+// (TS 36.413 §9.2.3.8). E.g. 001/01 -> {0x00, 0xf1, 0x10}.
 func plmnOctets(mcc, mnc string) (s1ap.PLMNIdentity, error) {
-	octets, err := nas.PLMN{MCC: mcc, MNC: mnc}.Octets()
+	octets, err := ap.EncodePLMNIdentity(mcc, mnc)
 	if err != nil {
 		return s1ap.PLMNIdentity{}, fmt.Errorf("s1enb: invalid MCC/MNC %q/%q: %w", mcc, mnc, err)
 	}

@@ -12,7 +12,7 @@ import (
 
 var (
 	testHomePLMN  = s1ap.PLMNIdentity{0x00, 0xf1, 0x10}
-	testOtherPLMN = s1ap.PLMNIdentity{0x13, 0x00, 0x62}
+	testOtherPLMN = s1ap.PLMNIdentity{0x13, 0x20, 0x06}
 )
 
 func multiPLMNENB(t *testing.T) *ENB {
