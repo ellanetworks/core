@@ -1,0 +1,369 @@
+// SPDX-FileCopyrightText: Ella Networks Inc.
+// SPDX-License-Identifier: BUSL-1.1
+
+syntax = "proto3";
+
+package ella.upf.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/ellanetworks/core/internal/upflink/upflinkpb";
+
+service Enrollment {
+  rpc Register(RegisterRequest) returns (RegisterResponse);
+}
+
+service UserPlane {
+  rpc Associate(stream AssociateRequest) returns (stream AssociateResponse);
+
+  rpc GetStatus(google.protobuf.Empty) returns (Status);
+  rpc UpdateControllers(ControllerSet) returns (google.protobuf.Empty);
+
+  rpc BeginSettings(google.protobuf.Empty) returns (google.protobuf.Empty);
+  rpc ApplySettings(DatapathSettings) returns (google.protobuf.Empty);
+  rpc UpdateFilters(UpdateFiltersRequest) returns (google.protobuf.Empty);
+  rpc CommitSettings(google.protobuf.Empty) returns (google.protobuf.Empty);
+
+  rpc Establish(EstablishRequest) returns (EstablishResponse);
+  rpc Modify(ModifyRequest) returns (ModifyResponse);
+  rpc Delete(SessionRef) returns (UsageReports);
+  rpc QueryUsage(QueryUsageRequest) returns (UsageReports);
+  rpc SuppressDownlinkNotification(SessionRef) returns (google.protobuf.Empty);
+  rpc ClearDownlinkNotification(SessionRef) returns (google.protobuf.Empty);
+  rpc RegisterIPv6(IPv6SessionRegistration) returns (google.protobuf.Empty);
+  rpc UnregisterIPv6(UnregisterIPv6Request) returns (google.protobuf.Empty);
+}
+
+message RegisterRequest {
+  string name = 1;
+  string invitation = 2;
+  string control_address = 3;
+}
+
+message RegisterResponse {
+  ControllerSet controllers = 1;
+}
+
+message ControllerSet {
+  uint64 version = 1;
+  repeated string pins = 2;
+}
+
+message AssociateRequest {
+  oneof body {
+    Hello hello = 1;
+    ReportAck ack = 2;
+  }
+}
+
+message Hello {
+  string controller_epoch = 1;
+  google.protobuf.Duration disconnected_limit = 2;
+}
+
+message AssociateResponse {
+  oneof body {
+    Status accepted = 1;
+    Report report = 2;
+  }
+}
+
+message Report {
+  uint64 id = 1;
+  oneof body {
+    DownlinkDataReport downlink = 2;
+    ErrorIndicationReport error_indication = 3;
+    FlowReports flows = 4;
+    SessionRef cleaned = 5;
+    Status availability = 6;
+  }
+}
+
+message ReportAck {
+  uint64 id = 1;
+  string reason = 2;
+  string message = 3;
+}
+
+message Status {
+  string name = 1;
+  string boot = 2;
+  uint32 capacity = 3;
+  repeated string network_instances = 4;
+  bytes n6_ipv4 = 5;
+  bytes n6_ipv6 = 6;
+  repeated bytes advertised_n3 = 7;
+  uint64 owner_generation = 8;
+  uint32 total_sessions = 9;
+  uint32 owned_sessions = 10;
+  bool settings_writer = 11;
+  bool settings_ready = 12;
+}
+
+message DatapathSettings {
+  bool nat = 1;
+  bool flow_accounting = 2;
+}
+
+enum RuleDirection {
+  RULE_DIRECTION_UNSPECIFIED = 0;
+  RULE_DIRECTION_UPLINK = 1;
+  RULE_DIRECTION_DOWNLINK = 2;
+}
+
+enum RuleAction {
+  RULE_ACTION_UNSPECIFIED = 0;
+  RULE_ACTION_ALLOW = 1;
+  RULE_ACTION_DENY = 2;
+}
+
+message FilterRule {
+  string remote_prefix = 1;
+  int32 protocol = 2;
+  int32 port_low = 3;
+  int32 port_high = 4;
+  RuleAction action = 5;
+}
+
+message UpdateFiltersRequest {
+  string policy_id = 1;
+  RuleDirection direction = 2;
+  repeated FilterRule rules = 3;
+}
+
+message SessionRef {
+  uint64 seid = 1;
+}
+
+message Prefix {
+  bytes address = 1;
+  uint32 bits = 2;
+}
+
+message Snssai {
+  int32 sst = 1;
+  string sd = 2;
+}
+
+enum Interface {
+  INTERFACE_UNSPECIFIED = 0;
+  INTERFACE_ACCESS = 1;
+  INTERFACE_CORE = 2;
+}
+
+enum FilterDirection {
+  FILTER_DIRECTION_UNSPECIFIED = 0;
+  FILTER_DIRECTION_DOWNLINK = 1;
+  FILTER_DIRECTION_UPLINK = 2;
+  FILTER_DIRECTION_BIDIRECTIONAL = 3;
+}
+
+message FTEID {
+  uint32 teid = 1;
+  bytes address = 2;
+  uint32 choose_id = 3;
+}
+
+message SDFFilter {
+  uint32 id = 1;
+  FilterDirection direction = 2;
+  uint32 precedence = 3;
+  uint32 protocol = 4;
+  Prefix remote = 5;
+  uint32 local_port = 6;
+  uint32 remote_port = 7;
+}
+
+message PDI {
+  Interface source_interface = 1;
+  FTEID local_fteid = 2;
+  bytes ue_ip_address = 3;
+  uint32 qfi = 4;
+  repeated SDFFilter sdf_filters = 5;
+}
+
+message PDR {
+  uint32 pdr_id = 1;
+  uint32 precedence = 2;
+  optional uint32 outer_header_removal = 3;
+  uint32 far_id = 4;
+  uint32 qer_id = 5;
+  uint32 urr_id = 6;
+  PDI pdi = 7;
+}
+
+message ApplyAction {
+  bool drop = 1;
+  bool forward = 2;
+  bool buffer = 3;
+  bool notify_cp = 4;
+  bool duplicate = 5;
+}
+
+message OuterHeaderCreation {
+  uint32 description = 1;
+  uint32 teid = 2;
+  bytes ipv4_address = 3;
+  bytes ipv6_address = 4;
+  bool s1u = 5;
+  string radio_id = 6;
+}
+
+message ForwardingParameters {
+  Interface destination_interface = 1;
+  OuterHeaderCreation outer_header_creation = 2;
+  uint32 transport_level_marking = 3;
+}
+
+message FAR {
+  uint32 far_id = 1;
+  ApplyAction apply_action = 2;
+  ForwardingParameters forwarding_parameters = 3;
+}
+
+message GateStatus {
+  uint32 uplink = 1;
+  uint32 downlink = 2;
+}
+
+message MBR {
+  uint64 uplink_kbps = 1;
+  uint64 downlink_kbps = 2;
+}
+
+message QER {
+  uint32 qer_id = 1;
+  uint32 qfi = 2;
+  uint32 five_qi = 3;
+  GateStatus gate_status = 4;
+  MBR mbr = 5;
+  google.protobuf.Duration averaging_window = 6;
+}
+
+message URR {
+  uint32 urr_id = 1;
+}
+
+message EstablishRequest {
+  uint64 seid = 1;
+  string imsi = 2;
+  string policy_id = 3;
+  Snssai snssai = 4;
+  string dnn = 5;
+  repeated PDR pdrs = 6;
+  repeated FAR fars = 7;
+  repeated QER qers = 8;
+  repeated URR urrs = 9;
+  repeated Prefix framed_routes = 10;
+  string slice_data_network = 11;
+  string network_instance = 12;
+  bool local_switch = 13;
+  bool nat_exempt = 14;
+}
+
+message EstablishResponse {
+  uint32 n3_teid = 1;
+  bytes n3_ipv4 = 2;
+  bytes n3_ipv6 = 3;
+}
+
+message SessionForwarding {
+  bool nat_exempt = 1;
+  bool local_switch = 2;
+  string network_instance = 3;
+}
+
+message ModifyRequest {
+  uint64 seid = 1;
+  string policy_id = 2;
+  repeated PDR update_pdrs = 3;
+  repeated FAR update_fars = 4;
+  repeated QER update_qers = 5;
+  repeated URR update_urrs = 6;
+  repeated uint32 remove_pdrs = 7;
+  repeated uint32 remove_fars = 8;
+  repeated uint32 remove_qers = 9;
+  repeated uint32 remove_urrs = 10;
+  bool send_end_markers = 11;
+  SessionForwarding forwarding = 12;
+}
+
+message ModifyResponse {
+  map<uint32, uint32> chosen_teids = 1;
+  repeated UsageReport usage = 2;
+}
+
+enum UsageTrigger {
+  USAGE_TRIGGER_UNSPECIFIED = 0;
+  USAGE_TRIGGER_PERIODIC = 1;
+  USAGE_TRIGGER_QUERY = 2;
+  USAGE_TRIGGER_TERMINATION = 3;
+}
+
+message UsageReport {
+  uint32 urr_id = 1;
+  uint32 sequence_number = 2;
+  UsageTrigger trigger = 3;
+  google.protobuf.Timestamp start_time = 4;
+  google.protobuf.Timestamp end_time = 5;
+  google.protobuf.Timestamp first_packet = 6;
+  google.protobuf.Timestamp last_packet = 7;
+  uint64 uplink_volume = 8;
+  uint64 downlink_volume = 9;
+  uint64 uplink_packets = 10;
+  uint64 downlink_packets = 11;
+}
+
+message UsageReports {
+  repeated UsageReport usage = 1;
+}
+
+message QueryUsageRequest {
+  uint64 seid = 1;
+  UsageTrigger trigger = 2;
+}
+
+message IPv6SessionRegistration {
+  uint64 seid = 1;
+  uint32 uplink_teid = 2;
+  Prefix prefix = 3;
+  uint32 mtu = 4;
+}
+
+message UnregisterIPv6Request {
+  uint64 seid = 1;
+  uint32 uplink_teid = 2;
+}
+
+message DownlinkDataReport {
+  uint64 seid = 1;
+  uint32 pdr_id = 2;
+  uint32 qfi = 3;
+}
+
+message ErrorIndicationReport {
+  uint64 seid = 1;
+  uint32 far_id = 2;
+  FTEID remote_fteid = 3;
+}
+
+message FlowReport {
+  string imsi = 1;
+  string source_ip = 2;
+  string destination_ip = 3;
+  uint32 source_port = 4;
+  uint32 destination_port = 5;
+  uint32 protocol = 6;
+  uint64 packets = 7;
+  uint64 bytes = 8;
+  int64 start_time_ms = 9;
+  int64 end_time_ms = 10;
+  RuleDirection direction = 11;
+  RuleAction action = 12;
+}
+
+message FlowReports {
+  repeated FlowReport flows = 1;
+}

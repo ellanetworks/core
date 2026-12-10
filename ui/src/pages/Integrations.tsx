@@ -9,7 +9,7 @@ import { MAX_WIDTH, PAGE_PADDING_X } from "@/utils/layout";
 import PageTitle from "@/components/PageTitle";
 import type { IntegrationsTabProps } from "@/pages/integrations/types";
 
-const TAB_SEGMENTS = ["ims", "sms", "roaming"] as const;
+const TAB_SEGMENTS = ["ims", "sms", "roaming", "upfs"] as const;
 
 type TabKey = (typeof TAB_SEGMENTS)[number];
 
@@ -39,8 +39,8 @@ export default function IntegrationsPage() {
     >
       <PageTitle title="Integrations" sx={{ mb: 1 }} />
       <Typography variant="body1" color="textSecondary" sx={{ mb: 2 }}>
-        Connect your network to an IMS, SMS service centres and roaming
-        partners.
+        Connect your network to an IMS, SMS service centres, roaming partners
+        and UPFs.
       </Typography>
 
       <Tabs
@@ -52,6 +52,7 @@ export default function IntegrationsPage() {
         <Tab value="ims" label="IMS" />
         <Tab value="sms" label="SMS" />
         <Tab value="roaming" label="Roaming" />
+        <Tab value="upfs" label="UPFs" />
       </Tabs>
 
       <Outlet context={context} />

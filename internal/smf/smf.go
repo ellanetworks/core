@@ -108,9 +108,8 @@ type UPFClient interface {
 	DeleteSession(ctx context.Context, seid uint64) ([]models.UsageReport, error)
 	SuppressDownlinkDataNotification(ctx context.Context, seid uint64)
 	ClearDownlinkDataNotification(ctx context.Context, seid uint64)
-	UpdateFilters(ctx context.Context, policyID string, direction models.Direction, rules []models.FilterRule) error
 	RegisterIPv6Session(ctx context.Context, reg *models.IPv6SessionRegistration) error
-	UnregisterIPv6Session(ctx context.Context, ulTEID uint32) error
+	UnregisterIPv6Session(ctx context.Context, seid uint64, ulTEID uint32) error
 }
 
 // AMFCallback abstracts the SMF → AMF communication.

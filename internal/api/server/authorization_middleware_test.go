@@ -64,3 +64,11 @@ func TestAuthorize_ReadOnlyDeniedWrite(t *testing.T) {
 		t.Fatalf("expected status %d, got %d", http.StatusForbidden, rec.Code)
 	}
 }
+
+func TestUPFInvitationRequiresAdmin(t *testing.T) {
+	for _, role := range []RoleID{RoleAdmin, RoleNetworkManager, RoleReadOnly} {
+		if allowed := roleHasPermission(role, PermInviteUPF); allowed != (role == RoleAdmin) {
+			t.Errorf("role %v invite permission: %v", role, allowed)
+		}
+	}
+}

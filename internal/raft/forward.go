@@ -104,6 +104,7 @@ const (
 	ForwardCodePoolExhausted   = "ip_pool_exhausted"
 	ForwardCodeNoRows          = "no_rows"
 	ForwardCodeInvalidCommand  = "invalid_command"
+	ForwardCodeUPFInvitation   = "invalid_upf_invitation"
 	ForwardCodeRetiredOp       = "retired_operation"
 	ForwardCodeEncryptionInit  = "encryption_initialized"
 	ForwardCodeStaleDataKey    = "stale_data_key"

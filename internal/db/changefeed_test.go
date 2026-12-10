@@ -224,7 +224,28 @@ func TestChangefeed_RealizedFollowsTrackers(t *testing.T) {
 
 	tracker.Stop()
 
-	if got := cf.Realized(14); got != 0 {
-		t.Fatalf("Realized after a tracker stopped = %d, want 0", got)
+	if got := cf.Realized(14); got != 14 {
+		t.Fatalf("Realized after a tracker stopped = %d, want 14", got)
+	}
+
+	replacement := cf.Track(db.TopicDataNetworks)
+	defer replacement.Stop()
+
+	cf.Publish(db.TopicDataNetworks, 16)
+
+	if got := cf.Realized(16); got != 14 {
+		t.Fatalf("Realized before the replacement tracker catches up = %d, want 14", got)
+	}
+
+	replacement.Done(replacement.Begin())
+
+	if got := cf.Realized(16); got != 16 {
+		t.Fatalf("Realized after the replacement tracker catches up = %d, want 16", got)
+	}
+
+	cf.Disarm()
+
+	if got := cf.Realized(16); got != 0 {
+		t.Fatalf("Realized after Disarm = %d, want 0", got)
 	}
 }

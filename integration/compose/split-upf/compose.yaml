@@ -1,0 +1,137 @@
+name: split-upf
+
+x-core: &core
+  image: ${ELLA_IMAGE:-ella-core:latest}
+  entrypoint: ["/bin/core", "--config", "/cfg/core.yaml"]
+  tmpfs: [/data]
+
+x-worker: &worker
+  image: ${ELLA_IMAGE:-ella-core:latest}
+  entrypoint: ["/bin/core", "--config", "/cfg/core.yaml", "--upf-token-file", "/cfg/token"]
+  privileged: true
+  sysctls:
+    net.ipv4.ip_forward: 1
+    net.ipv6.conf.all.forwarding: 1
+  tmpfs: [/data]
+
+services:
+  core-a:
+    <<: *core
+    volumes: ["${ELLA_SPLIT_DIR:-.}/core-a:/cfg:ro"]
+    ports: ["127.0.0.1:5501:5002"]
+    networks:
+      n2: {ipv4_address: 10.100.0.11}
+      link: {ipv4_address: 10.101.0.11}
+  core-b:
+    <<: *core
+    volumes: ["${ELLA_SPLIT_DIR:-.}/core-b:/cfg:ro"]
+    ports: ["127.0.0.1:5502:5002"]
+    networks:
+      n2: {ipv4_address: 10.100.0.12}
+      link: {ipv4_address: 10.101.0.12}
+  local-core:
+    <<: *core
+    volumes: ["${ELLA_SPLIT_DIR:-.}/local-core:/cfg:ro"]
+    ports: ["127.0.0.1:5501:5002"]
+    privileged: true
+    sysctls:
+      net.ipv4.ip_forward: 1
+      net.ipv6.conf.all.forwarding: 1
+    networks:
+      n2: {ipv4_address: 10.100.0.11, gw_priority: 1}
+      link: {ipv4_address: 10.101.0.11}
+      n3:
+        ipv4_address: 10.3.0.11
+        driver_opts: {com.docker.network.endpoint.ifname: n3}
+      n6:
+        ipv4_address: 10.6.0.11
+        ipv6_address: fd00:6::11
+        driver_opts: {com.docker.network.endpoint.ifname: n6}
+  worker-a:
+    <<: *worker
+    volumes: ["${ELLA_SPLIT_DIR:-.}/worker-a:/cfg:ro"]
+    networks:
+      link: {ipv4_address: 10.101.0.41}
+      n3:
+        ipv4_address: 10.3.0.41
+        driver_opts: {com.docker.network.endpoint.ifname: n3}
+      n6:
+        ipv4_address: 10.6.0.41
+        ipv6_address: fd00:6::41
+        driver_opts: {com.docker.network.endpoint.ifname: n6}
+  worker-b:
+    <<: *worker
+    volumes: ["${ELLA_SPLIT_DIR:-.}/worker-b:/cfg:ro"]
+    networks:
+      link: {ipv4_address: 10.101.0.42}
+      n3:
+        ipv4_address: 10.3.0.42
+        driver_opts: {com.docker.network.endpoint.ifname: n3}
+      n6:
+        ipv4_address: 10.6.0.42
+        ipv6_address: fd00:6::42
+        driver_opts: {com.docker.network.endpoint.ifname: n6}
+      factory:
+        ipv4_address: 10.61.0.42
+        driver_opts: {com.docker.network.endpoint.ifname: factory}
+  tester:
+    image: ${TESTER_IMAGE:-ella-core-tester:latest}
+    entrypoint: ["sleep", "infinity"]
+    privileged: true
+    networks:
+      n2: {ipv4_address: 10.100.0.21}
+      n3:
+        ipv4_address: 10.3.0.21
+        driver_opts: {com.docker.network.endpoint.ifname: n3}
+  router:
+    image: ghcr.io/ellanetworks/ubuntu-router:0.1
+    command: ["exec", "/bin/bash", "-lc", "ethtool -K n6 tx off; ip -6 route replace fd45::/48 via fd00:6::41 dev n6; exec sleep infinity"]
+    privileged: true
+    networks:
+      n6:
+        ipv4_address: 10.6.0.3
+        ipv6_address: fd00:6::3
+        driver_opts: {com.docker.network.endpoint.ifname: n6}
+      factory:
+        ipv4_address: 10.61.0.3
+        driver_opts: {com.docker.network.endpoint.ifname: factory}
+  gobgp:
+    image: gobgp-peer:latest
+    configs:
+      - source: gobgp_config
+        target: /gobgpd.toml
+    entrypoint: ["gobgpd", "-f", "/gobgpd.toml", "--log-level=info"]
+    networks:
+      n2: {ipv4_address: 10.100.0.4}
+      n6: {ipv4_address: 10.6.0.4}
+
+configs:
+  gobgp_config:
+    content: |
+      [global.config]
+        as = 65001
+        router-id = "10.100.0.4"
+      [[neighbors]]
+        [neighbors.config]
+          neighbor-address = "10.100.0.11"
+          peer-as = 64512
+        [neighbors.ebgp-multihop.config]
+          enabled = true
+          multihop-ttl = 5
+
+networks:
+  n2:
+    ipam: {config: [{subnet: 10.100.0.0/24}]}
+  link:
+    internal: true
+    ipam: {config: [{subnet: 10.101.0.0/24}]}
+  n3:
+    internal: true
+    enable_ipv6: true
+    ipam: {config: [{subnet: 10.3.0.0/24}, {subnet: "fd00:3::/64"}]}
+  n6:
+    enable_ipv6: true
+    ipam: {config: [{subnet: 10.6.0.0/24}, {subnet: "fd00:6::/64"}]}
+  factory:
+    internal: true
+    ipam: {config: [{subnet: 10.61.0.0/24}]}

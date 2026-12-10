@@ -28,6 +28,7 @@ import DataNetworkDetail from "./pages/DataNetworkDetail";
 import Integrations from "./pages/Integrations";
 import IMSTab from "./pages/integrations/IMSTab";
 import SMSTab from "./pages/integrations/SMSTab";
+import UPFsTab from "./pages/integrations/UPFsTab";
 import RoamingTab from "./pages/integrations/RoamingTab";
 import Operator from "./pages/Operator";
 import Users from "./pages/Users";
@@ -93,6 +94,7 @@ export default function AppRouter() {
           />
           <Route path="ims" element={<IMSTab />} />
           <Route path="sms" element={<SMSTab />} />
+          <Route path="upfs" element={<UPFsTab />} />
           <Route path="roaming" element={<RoamingTab />} />
         </Route>
         <Route path="operator" element={<Operator />} />

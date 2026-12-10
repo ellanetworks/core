@@ -10,6 +10,20 @@ Start Ella core with the `--config` flag to specify the path to the configuratio
 
 ## Parameters
 
+- `mode` (optional): `all-in-one` (default), `control-plane` or `user-plane`. A standalone `user-plane` host uses N3/N6 and does not require a database, N2 or API configuration.
+- `upf-link` (object, required in `control-plane` and `user-plane` modes, optional in `all-in-one`): Links between cores and [standalone UPFs](../how_to/deploy_standalone_upfs.md).
+    - On a core (`mode: all-in-one` or `mode: control-plane`:
+        - `listen` (string): The `host:port` workers register on.
+        - `disconnected-limit` (duration, optional): How long a worker keeps forwarding this core's sessions after losing contact with it. Default `5m`.
+        - `allowed-upfs` (list of strings, optional): Worker names this core accepts and connects to. Default: any enrolled worker.
+    - On a worker (`mode: user-plane`):
+        - `cores` (list of strings): Core enrollment addresses (`host:port`). The worker registers with the first that answers.
+        - `listen` (string): The `host:port` of the worker's control listener, which cores connect to.
+        - `advertise-address` (string, optional): The `host:port` cores dial. Defaults to `listen`; required when `listen` uses a wildcard address such as `0.0.0.0`.
+        - `token-file` (string, optional): File holding the enrollment token for first startup. The `-upf-token-file` flag takes precedence.
+        - `state-dir` (string, optional): Directory for the worker's key and trusted core keys. Default `/var/lib/ella-core/upf`, or `$SNAP_COMMON/upf` in the snap.
+        - `n3-external-address` (string, optional): The N3 address advertised to radios, when it differs from the interface address.
+        - `metrics-listen` (string, optional): `host:port` for an HTTP Prometheus endpoint at `/api/v1/metrics`.
 - `logging` (object): The logging configuration.
     - `system` (object): The system logging configuration.
         - `level` (string): The log level. Options are `debug`, `info`, `warn`, `error`, and `fatal`.

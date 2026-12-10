@@ -31,7 +31,7 @@ func TestRAResponderConcurrentRegisterUnregister(t *testing.T) {
 
 		go func() { defer wg.Done(); r.RegisterSession(teid, ctx()) }()
 		go func() { defer wg.Done(); r.RegisterSession(teid, ctx()) }()
-		go func() { defer wg.Done(); r.UnregisterSession(teid) }()
+		go func() { defer wg.Done(); r.UnregisterSession(teid, 0) }()
 	}
 
 	wg.Wait()
@@ -55,11 +55,13 @@ func TestRAResponderRegisterUnregister(t *testing.T) {
 	}
 
 	replacement := &IPv6SessionContext{
+		SEID:   2,
 		Prefix: netip.MustParsePrefix("2001:db8:2::/64"),
 		MTU:    1400,
 	}
 
 	r.RegisterSession(0xBEEF, replacement)
+	r.UnregisterSession(0xBEEF, sessionCtx.SEID)
 
 	if got := r.sessions[0xBEEF]; got != replacement {
 		t.Fatalf("a re-registration left the stale context in place: %v", got)
@@ -69,11 +71,11 @@ func TestRAResponderRegisterUnregister(t *testing.T) {
 		t.Fatalf("a re-registration added a second entry: %d sessions", len(r.sessions))
 	}
 
-	r.UnregisterSession(0xBEEF)
+	r.UnregisterSession(0xBEEF, replacement.SEID)
 
 	if _, ok := r.sessions[0xBEEF]; ok {
 		t.Fatal("the session survived UnregisterSession")
 	}
 
-	r.UnregisterSession(0xBEEF)
+	r.UnregisterSession(0xBEEF, 0)
 }

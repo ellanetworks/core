@@ -1,0 +1,83 @@
+entry 1 UpsertClusterMember
+  -> null
+  state e2ead0853cc42a8728a834d8b4c6f4a2ba38a22e3fde861c24a69c4ff070ffba
+entry 2 migrate {"targetVersion":35}
+  state 3f65126396f398647ddf0e4173a65454db197862368b91b42eeb866784351762
+entry 3 PublishUPFController
+  -> null
+  state 1437d9bcf0d165797dc4e62a680fadd81db9daef2b3edf776919b1c0b2107b0c
+entry 4 InviteUPF
+  -> null
+  state d94e2fe7b592c173bc1950a41356c358b0fe2d9f1f30f5c86fac37e09052d751
+entry 5 EnrollUPF
+  -> null
+  state 5ccbe5bec9179d6ebae11ab3cec52d6722c89f5c407d0b418f96a07db5d8bf88
+entry 6 SetSharedUPF
+  -> null
+  state f1fddf156a1e84be125264adc82f49f78b4edf98f7ba134074594cb9ebdff018
+entry 7 SetUPFAddress
+  -> null
+  state 0fa81f9783f54b54e10f39083e836579cc95d2599530c48ccb47ca8d595e65f6
+table api_tokens (id, token_id, name, token_hash, user_id, expires_at)
+table cell_positions (id, rat, mcc, mnc, cell_identity, gnb_id, latitude, longitude, altitude, uncertainty_semi_major, uncertainty_semi_minor, orientation_major, confidence, source, created_at, updated_at)
+table cluster_join_hmac (id, hmacKey)
+table cluster_join_tokens (id, claimsJSON, expiresAt, consumedAt, consumedBy)
+table cluster_members (nodeID, apiAddress, binaryVersion, drainState, drainUpdatedAt, amfPointer, displayName, encryptionKey, localTerm)
+  "2" | "" | "v1" | "active" | 0 | 2 | "" | "" | 0
+table cluster_node_certs (nodeID, fingerprint, certPEM, addedAt)
+table cluster_removed_nodes (nodeID, fingerprint, removedAt)
+table cluster_upfs (name, digest, expires, fingerprint, draining, flow_accounting, revoked, address)
+  "factory" | NULL | 0 | "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" | 1 | 0 | 0 | "[2001:db8::10]:9443"
+table daily_usage (epochDay, imsi, mcc, mnc, bytesUplink, bytesDownlink)
+table data_networks (id, name, ipPool, dns, mtu, ipv6Pool, ims, emergency)
+table diameter_peers (id, role, diameterIdentity, address, port, smscId)
+table encryption_keyring (id, keyringID, activeTerm, sealed, state)
+table encryption_root_wraps (fingerprint, keyType, mechanism, wrappedRoot)
+table encryption_terms (term, upgrade, createdAt)
+table home_network_keys (id, key_identifier, scheme, private_key)
+table ims_application_servers (id, name, serverName)
+table ims_initial_filter_criteria (serviceProfileID, position, applicationServerID, triggerPoint, profilePart, defaultHandling, serviceInfo, includeRegisterRequest, includeRegisterResponse)
+table ims_peers (id, name, originHost, realm, addresses)
+table ims_public_service_identities (identity, applicationServerID)
+table ims_registration_sets (imsi, registrationSet, state, authPending, defaultIdentity, profileDigest, emergency)
+table ims_registrations (imsi, serverName, originHost, originRealm, privateIdentity)
+table ims_service_profile_assignments (profileID, registrationSet, serviceProfileID)
+table ims_service_profiles (id, name)
+table ims_settings (singleton, homeDomain, advertiseVoice, restrictPeers)
+table ip_leases (id, poolID, addressBin, imsi, sessionID, type, createdAt, nodeID, poolType)
+table ip_sm_gw_registrations (imsi, number, diameterHost, diameterRealm)
+table jwt_secret (singleton, secret)
+table network_rules (id, policy_id, description, direction, remote_prefix, protocol, port_low, port_high, action, precedence, created_at, updated_at)
+table network_slices (id, sst, sd, name)
+table oidc_group_roles (position, groupName, roleID)
+table oidc_settings (singleton, enabled, externalURL, issuer, clientID, clientSecret, displayName, scopes, sessionLifetime, trustUnverifiedEmail, caCertificate, groupsClaim)
+table oidc_used_states (stateHash, expiresAt)
+table operator (id, mcc, mnc, operatorCode, supportedTACs, ciphering, integrity, spnFullName, spnShortName, amfRegionID, amfSetID, clusterID)
+table pcscf_addresses (priority, address)
+table policies (id, name, profileID, sliceID, dataNetworkID, var5qi, arp, sessionAmbrUplink, sessionAmbrDownlink, isDefault, preemptionCapability, preemptionVulnerability)
+table profiles (id, name, ueAmbrUplink, ueAmbrDownlink, allow4G, allow5G)
+table radio_event_settings (singleton, enabled)
+table retention_policies (id, category, retention_days)
+table roaming_partner_plmns (partnerID, mcc, mnc, nrfAPIRoot)
+table roaming_partners (id, name, profileID, seppFQDN, seppN32cURI, seppN32fURI, seppTrustAnchorPEM, diameterPeerID, withdrawingUntil)
+table schema_version (id, version)
+  1 | 35
+table sepp_ca (singleton, certPEM, keyPEM)
+table sepp_identities (seppID, fqdn, source, certChainPEM, keyPEM)
+table sessions (id, user_id, token_hash, created_at, expires_at, method, identity_id)
+table slice_data_networks (sliceID, dataNetworkID, nat, localSwitch, networkInstance)
+table sms_message_waiting (imsi, mcef, updatedAt)
+table sms_message_waiting_centres (imsi, serviceCentre)
+table sms_settings (singleton, smsNumber)
+table sms_smsc_service_centres (serviceCentre, smscId)
+table sms_smscs (id, name)
+table subscriber_count (singleton, total)
+  1 | 0
+table subscriber_framed_routes (id, imsi, dataNetworkID, prefix)
+table subscribers (id, imsi, sequenceNumber, permanentKey, opc, profileID, description, msisdn)
+table ue_registrations (imsi, type, nodeID, purged, version)
+table upf_controllers (nodeID, pin)
+  "2" | "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+table user_identities (id, userID, issuer, subject, email, createdAt, lastLoginAt)
+table users (id, email, roleID, hashedPassword)
+table visitors (imsi, partnerID, msisdn, since, deregisterUntil)

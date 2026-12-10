@@ -130,6 +130,53 @@ export interface DiameterStatus {
 }
 
 const INTEGRATIONS_PATH = "/api/v1/integrations";
+
+export interface UPFStatus {
+  shared?: boolean;
+  revocable?: boolean;
+  flowAccounting?: boolean;
+  draining: boolean;
+  fingerprint?: string;
+  address?: string;
+  name: string;
+  state: string;
+  networkInstances: string[];
+  sessions: number;
+  capacity: number;
+  advertisedN3: string[];
+  defaultN6: string[];
+  lastSeen?: string;
+}
+
+export const setUPFAdmission = (
+  authToken: string,
+  name: string,
+  action: "drain" | "resume" | "enable-flows" | "disable-flows",
+) =>
+  apiFetchVoid(
+    `${INTEGRATIONS_PATH}/upfs/${encodeURIComponent(name)}/admission`,
+    { method: "PUT", authToken, body: { action } },
+  );
+
+export const getUPFInventory = (authToken: string) =>
+  apiFetch<{
+    items: UPFStatus[];
+    enrollmentEnabled: boolean;
+    admissionEnabled: boolean;
+  }>(`${INTEGRATIONS_PATH}/upfs`, { authToken });
+
+export const revokeUPF = (authToken: string, name: string) =>
+  apiFetchVoid(`${INTEGRATIONS_PATH}/upfs/${encodeURIComponent(name)}`, {
+    method: "DELETE",
+    authToken,
+  });
+
+export const inviteUPF = (authToken: string, name: string) =>
+  apiFetch<{ token: string; expiresAt: string }>(`${INTEGRATIONS_PATH}/upfs`, {
+    authToken,
+    method: "POST",
+    body: { name },
+  });
 const SMS_PATH = `${INTEGRATIONS_PATH}/sms`;
 const SMSCS_PATH = `${SMS_PATH}/smscs`;
 const IMS_PATH = `${INTEGRATIONS_PATH}/ims`;

@@ -2077,6 +2077,119 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/v1/integrations/upfs:
+    get:
+      operationId: listUPFs
+      tags: [Integrations]
+      summary: List UPFs on this core node
+      responses:
+        "200":
+          description: Local, invited and enrolled remote UPFs; disconnected entries retain last-known values.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: object
+                    properties:
+                      enrollmentEnabled: { type: boolean }
+                      admissionEnabled: { type: boolean, description: Whether this core accepts drain, resume and flow accounting changes }
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            name: { type: string }
+                            state: { type: string, enum: [awaiting connection, synchronizing, ready, draining, disconnected] }
+                            fingerprint: {type: string, description: SHA-256 of the presented public key}
+                            address: {type: string, description: Control address this core dials (host:port), as registered by the worker}
+                            draining: {type: boolean}
+                            shared: {type: boolean, description: Supports concurrent SMF owners}
+                            revocable: {type: boolean}
+                            flowAccounting: {type: boolean, description: Per-worker flow accounting setting in HA}
+                            capacity: { type: integer }
+                            sessions: { type: integer }
+                            networkInstances: { type: array, items: { type: string } }
+                            advertisedN3: { type: array, items: { type: string } }
+                            defaultN6: { type: array, items: { type: string } }
+                            lastSeen: { type: string, format: date-time }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      operationId: inviteUPF
+      tags: [Integrations]
+      summary: Create a single-use cluster-wide UPF invitation (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 128 }
+      responses:
+        "201":
+          description: Token shown only once, valid for 15 minutes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: object
+                    properties:
+                      token: { type: string }
+                      expiresAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { description: Core is upgrading. }
+
+  /api/v1/integrations/upfs/{name}:
+    delete:
+      operationId: revokeUPF
+      tags: [Integrations]
+      summary: Revoke a UPF enrollment or cancel a pending invitation (Admin)
+      parameters:
+        - {in: path, name: name, required: true, schema: {type: string}}
+      responses:
+        "200": { description: UPF enrollment revoked. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: No such enrollment. }
+
+  /api/v1/integrations/upfs/{name}/admission:
+    put:
+      operationId: setUPFAdmission
+      tags: [Integrations]
+      summary: Update UPF admission or flow accounting
+      description: For shared workers in HA, drain, resume and flow accounting changes are persisted across the cluster. On a single core, and for the local UPF, drain and resume last until the core restarts.
+      parameters:
+        - {in: path, name: name, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [drain, resume, enable-flows, disable-flows] }
+      responses:
+        "200": { description: Admission updated. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { description: Could not persist approval. }
+        "503": { description: Approval storage is unavailable during a schema migration. }
+
   /api/v1/integrations/sms/smscs:
     get:
       operationId: listSMSCs
@@ -9492,4 +9605,3 @@ components:
           type: boolean
         error:
           type: string
-

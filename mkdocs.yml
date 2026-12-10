@@ -85,6 +85,7 @@ nav:
     - Configure Single Sign-On: how_to/configure_single_sign_on.md
     - Manage Single Sign-On Users: how_to/manage_single_sign_on_users.md
     - Scale Up a High Availability Cluster: how_to/scale_up_ha_cluster.md
+    - Deploy Standalone UPFs: how_to/deploy_standalone_upfs.md
     - Upgrade: how_to/upgrade.md
     - Tune Network Performance: how_to/performance_tuning.md
     - Advertise subscriber routes with BGP: how_to/bgp.md

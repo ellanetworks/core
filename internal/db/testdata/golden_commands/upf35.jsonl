@@ -1,0 +1,7 @@
+{"index":1,"term":1,"entry":{"l":1795464757081714174,"c":[{"o":"UpsertClusterMember","p":{"NodeID":"2","BinaryVersion":"v1"}}]}}
+{"index":2,"term":1,"kind":"migrate","entry":{"targetVersion":35}}
+{"index":3,"term":1,"entry":{"l":1795464757081714175,"c":[{"o":"PublishUPFController","p":{"NodeID":"2","Pin":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}]}}
+{"index":4,"term":1,"entry":{"l":1795464757081714176,"c":[{"o":"InviteUPF","p":{"Name":"factory","Digest":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","Expires":1890000000}}]}}
+{"index":5,"term":1,"entry":{"l":1795464757081714177,"c":[{"o":"EnrollUPF","p":{"Name":"factory","Digest":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","Fingerprint":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","Address":"192.0.2.10:9443"}}]}}
+{"index":6,"term":1,"entry":{"l":1795464757081714178,"c":[{"o":"SetSharedUPF","p":{"Name":"factory","Action":"drain"}}]}}
+{"index":7,"term":1,"entry":{"l":1795464757081714179,"c":[{"o":"SetUPFAddress","p":{"Name":"factory","Fingerprint":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","Address":"[2001:db8::10]:9443"}}]}}

@@ -34,6 +34,7 @@ func main() {
 	goruntime.SetBlockProfileRate(blockProfileRateNs)
 
 	configFilePtr := flag.String("config", "", "The config file to be provided to the server")
+	upfTokenFile := flag.String("upf-token-file", "", "Read the first-start UPF enrollment token from a file, or - for stdin")
 
 	flag.Parse()
 
@@ -45,8 +46,9 @@ func main() {
 	defer stop()
 
 	err := runtime.Start(ctx, runtime.RuntimeConfig{
-		ConfigPath: *configFilePtr,
-		EmbedFS:    ui.FrontendFS,
+		ConfigPath:   *configFilePtr,
+		UPFTokenFile: *upfTokenFile,
+		EmbedFS:      ui.FrontendFS,
 	})
 	if err != nil {
 		log.Fatal(err)

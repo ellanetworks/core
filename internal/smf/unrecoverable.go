@@ -26,6 +26,22 @@ func (s *SMF) scheduleUnrecoverableReleaseLocked(ctx context.Context, sc *SMCont
 	go s.releaseUnrecoverable(context.WithoutCancel(ctx), sc)
 }
 
+func (s *SMF) UserPlaneSessionLost(ctx context.Context, seid uint64) {
+	sc := s.GetSessionBySEID(seid)
+	if sc == nil {
+		return
+	}
+
+	sc.Mutex.Lock()
+	defer sc.Mutex.Unlock()
+
+	if sc.PFCPContext == nil || sc.PFCPContext.SEID != seid || !sc.PFCPContext.Established {
+		return
+	}
+
+	s.scheduleUnrecoverableReleaseLocked(ctx, sc)
+}
+
 func (s *SMF) releaseUnrecoverable(ctx context.Context, sc *SMContext) {
 	const reason = models.ReleaseNetworkFailure
 

@@ -91,6 +91,8 @@ func (u *UPF) availableNetworkInstances() map[string]uint8 {
 	return ids
 }
 
+func (u *UPF) NetworkInstanceChanges() <-chan struct{} { return u.instanceChanges }
+
 func (u *UPF) refreshNetworkInstances() {
 	u.instanceMu.Lock()
 	defer u.instanceMu.Unlock()
@@ -152,6 +154,11 @@ func (u *UPF) refreshNetworkInstances() {
 
 	if changed {
 		u.se.SetNetworkInstances(u.availableNetworkInstances())
+
+		select {
+		case u.instanceChanges <- struct{}{}:
+		default:
+		}
 	}
 }
 

@@ -337,7 +337,7 @@ func (u *benchUPF) RegisterIPv6Session(context.Context, *models.IPv6SessionRegis
 	return nil
 }
 
-func (u *benchUPF) UnregisterIPv6Session(context.Context, uint32) error { return nil }
+func (u *benchUPF) UnregisterIPv6Session(context.Context, uint64, uint32) error { return nil }
 
 func (c *benchCore) gnbRadio(tb testing.TB, index int) (*gnb.GnodeB, gnb.NGSetupRequestOpts) {
 	tb.Helper()

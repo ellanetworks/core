@@ -362,6 +362,11 @@ func (f *fakeRIB) Announce(prefix netip.Prefix, owner string) error {
 	return nil
 }
 
+func (f *fakeRIB) NextHops() map[string]netip.Addr { return nil }
+func (f *fakeRIB) AnnounceVia(prefix netip.Prefix, owner string, _ netip.Addr) error {
+	return f.Announce(prefix, owner)
+}
+
 func (f *fakeRIB) Withdraw(prefix netip.Prefix) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
