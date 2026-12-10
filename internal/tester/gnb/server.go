@@ -1287,6 +1287,12 @@ func (g *GnodeB) SendInitialUEMessage(nasPDU []byte, ranUENGAPID int64, guti5G [
 		return fmt.Errorf("couldn't build InitialUEMessage: %s", err.Error())
 	}
 
+	if u, err := g.LoadUE(ranUENGAPID); err == nil {
+		if n, ok := u.(air.ASKeyHolder); ok {
+			n.NoteInitialNAS(nasPDU)
+		}
+	}
+
 	err = g.SendToRan(pkt, NGAPProcedureInitialUEMessage)
 	if err != nil {
 		return fmt.Errorf("could not send InitialUEMessage: %v", err)

@@ -55,12 +55,6 @@ func HandleInitialRegistration(ctx context.Context, amfInstance *amf.AMF, ue *am
 		return
 	}
 
-	err := ue.UpdateSecurityContext()
-	if err != nil {
-		abortRegistration(ctx, amfInstance, ue, "update security context", err)
-		return
-	}
-
 	operatorInfo, err := amfInstance.OperatorInfo(ctx)
 	if err != nil {
 		abortRegistration(ctx, amfInstance, ue, "get operator info", err)

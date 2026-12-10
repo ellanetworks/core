@@ -1260,6 +1260,7 @@ func buildUeAndRadio() (*amf.UeContext, *fakeNGAPSender, error) {
 	}
 
 	ueConn.AMFForTest().AttachUeConn(context.Background(), ue, ueConn)
+	ue.SetKgNBPinForTest(ueConn, 0)
 
 	return ue, &ngapSender, nil
 }

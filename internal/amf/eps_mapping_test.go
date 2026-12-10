@@ -205,8 +205,8 @@ func TestInstallMappedSecurityContextFromEPS(t *testing.T) {
 		t.Fatalf("NCC = %d, want the pair the AMF stores", ue.NCCForTest())
 	}
 
-	if ue.KgnbForTest() != nil {
-		t.Fatal("the AMF must hold no K_gNB after installing a context mapped from EPS")
+	if conn, _ := ue.KgNBPinForTest(); conn != nil {
+		t.Fatal("the AMF must hold no K_gNB freshness after installing a context mapped from EPS")
 	}
 }
 

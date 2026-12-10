@@ -6,6 +6,7 @@ package gnb
 import (
 	"fmt"
 
+	"github.com/ellanetworks/core/internal/tester/air"
 	"github.com/ellanetworks/core/internal/tester/logger"
 	"github.com/ellanetworks/core/ngap"
 	"go.uber.org/zap"
@@ -23,6 +24,10 @@ func handleInitialContextSetupRequest(gnb *GnodeB, value []byte) error {
 		zap.Int64("AMFUENGAPID", amfUEID),
 		zap.Int64("RANUENGAPID", ranUEID),
 	)
+
+	if err := verifyKgNB(gnb, ranUEID, req.SecurityKey); err != nil {
+		return err
+	}
 
 	gnb.UpdateNGAPIDs(ranUEID, amfUEID)
 	gnb.storeUEContext(ranUEID)
@@ -146,6 +151,31 @@ func handleInitialContextSetupRequest(gnb *GnodeB, value []byte) error {
 	logger.GnbLogger.Debug(
 		"Sent Initial Context Setup Response",
 	)
+
+	return nil
+}
+
+// verifyKgNB checks the Security Key against the K_gNB the UE derives, which a
+// real UE needs to pass the AS security mode command (TS 33.501 §6.8.1.2.2).
+func verifyKgNB(gnb *GnodeB, ranUEID int64, got ngap.SecurityKey) error {
+	u, err := gnb.LoadUE(ranUEID)
+	if err != nil {
+		return nil
+	}
+
+	v, ok := u.(air.ASKeyHolder)
+	if !ok {
+		return nil
+	}
+
+	want, known, err := v.ExpectedKgNB()
+	if err != nil {
+		return fmt.Errorf("could not derive the UE's K_gNB: %w", err)
+	}
+
+	if known && [32]byte(got) != want {
+		return fmt.Errorf("InitialContextSetupRequest Security Key %x does not match the K_gNB %x the UE derives; AS security would fail on a real UE", got, want)
+	}
 
 	return nil
 }

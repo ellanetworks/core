@@ -252,18 +252,6 @@ func (ue *UeContext) NIA() nas.IntegrityAlgorithm {
 	return ue.integrityAlg
 }
 
-// Kgnb returns the AS root key handed to the transport layer for the gNB.
-func (ue *UeContext) Kgnb() []uint8 {
-	if ue == nil {
-		return nil
-	}
-
-	ue.mu.Lock()
-	defer ue.mu.Unlock()
-
-	return ue.kgnb
-}
-
 func (ue *UeContext) SetSupi(supi etsi.SUPI) {
 	ue.mu.Lock()
 	ue.supi = supi

@@ -327,7 +327,6 @@ func TestTransferN1N2Message_InitialContextNotYetSent(t *testing.T) {
 		u.SetPlmnIDForTest(models.PlmnID{Mcc: "001", Mnc: "01"})
 
 		u.SetUESecurityCapabilityForTest(&fgs.UESecurityCapability{EA: 0x00, IA: 0x00})
-		u.SetKgnbForTest(make([]byte, 32))
 	})
 
 	radio := &amf.Radio{Conn: sender}
@@ -335,6 +334,7 @@ func TestTransferN1N2Message_InitialContextNotYetSent(t *testing.T) {
 	ueConn := amf.NewUeConnForTest(radio, 1, 1)
 	ueConn.ResetICS()
 	ueConn.AMFForTest().AttachUeConn(t.Context(), ue, ueConn)
+	ue.SetKgNBPinForTest(ueConn, 0)
 
 	_, err := amfInstance.TransferN1N2Message(context.Background(), ue.SupiForTest(), newReq())
 	if err != nil {
@@ -1005,7 +1005,6 @@ func TestTransferN1N2Message_SessionAlreadySetUp_ReleasesTheICSClaim(t *testing.
 		u.SetPlmnIDForTest(models.PlmnID{Mcc: "001", Mnc: "01"})
 
 		u.SetUESecurityCapabilityForTest(&fgs.UESecurityCapability{EA: 0x00, IA: 0x00})
-		u.SetKgnbForTest(make([]byte, 32))
 	})
 
 	if err := ue.CreateSmContext(1, "ref-1", &models.Snssai{Sst: 1}, "internet"); err != nil {
@@ -1017,6 +1016,7 @@ func TestTransferN1N2Message_SessionAlreadySetUp_ReleasesTheICSClaim(t *testing.
 	ueConn := amf.NewUeConnForTest(radio, 1, 1)
 	ueConn.ResetICS()
 	ueConn.AMFForTest().AttachUeConn(t.Context(), ue, ueConn)
+	ue.SetKgNBPinForTest(ueConn, 0)
 	ueConn.SetN2SessionActive(1)
 
 	if _, err := amfInstance.TransferN1N2Message(context.Background(), ue.SupiForTest(), newReq()); err != nil {
