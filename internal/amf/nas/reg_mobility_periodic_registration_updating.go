@@ -34,13 +34,6 @@ func HandleMobilityAndPeriodicRegistrationUpdating(ctx context.Context, amfInsta
 		return
 	}
 
-	if ueConn.ICS() == amf.ICSNotStarted {
-		if err := ue.UpdateSecurityContext(); err != nil {
-			abortRegistration(ctx, amfInstance, ue, "update security context", err)
-			return
-		}
-	}
-
 	operatorInfo, err := amfInstance.OperatorInfo(ctx)
 	if err != nil {
 		abortRegistration(ctx, amfInstance, ue, "get operator info", err)

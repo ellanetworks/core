@@ -10,6 +10,7 @@ package amf
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -92,7 +93,8 @@ type UeContext struct {
 	ngKsi        models.NgKsi
 	knasInt      [16]uint8
 	knasEnc      [16]uint8
-	kgnb         []uint8
+	kgnbConn     *UeConn
+	kgnbCount    nas.Count
 	nh           [32]uint8 // AS key-chain Next Hop (TS 33.501)
 	ncc          uint8
 	ulCount      nas.UplinkCounter
@@ -519,15 +521,35 @@ func (ue *UeContext) installSecurityContextLocked() error {
 	return nil
 }
 
-func (ue *UeContext) deriveAnKeyLocked() error {
-	key, err := fivegskeys.DeriveKgNB(ue.kamf, ue.ulCount.LastAccepted().Value())
-	if err != nil {
-		return err
+var ErrNoKgNBFreshness = errors.New("amf: no uplink NAS COUNT is pinned for K_gNB derivation on this connection")
+
+func (ue *UeContext) PinKgNBFreshness(conn *UeConn) {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	ue.kgnbConn, ue.kgnbCount = conn, ue.ulCount.LastAccepted()
+}
+
+func (ue *UeContext) DeriveInitialKgNB(conn *UeConn) ([32]byte, error) {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	if conn == nil || ue.kgnbConn != conn {
+		return [32]byte{}, ErrNoKgNBFreshness
 	}
 
-	ue.kgnb = key[:]
+	kgnb, err := fivegskeys.DeriveKgNB(ue.kamf, ue.kgnbCount.Value())
+	if err != nil {
+		return [32]byte{}, err
+	}
 
-	return nil
+	if err := ue.deriveNHLocked(kgnb[:]); err != nil {
+		return [32]byte{}, err
+	}
+
+	ue.ncc = 1
+
+	return kgnb, nil
 }
 
 func (ue *UeContext) DeriveNH(syncInput []byte) error {
@@ -544,23 +566,6 @@ func (ue *UeContext) deriveNHLocked(syncInput []byte) error {
 	}
 
 	ue.nh = nh
-
-	return nil
-}
-
-func (ue *UeContext) UpdateSecurityContext() error {
-	ue.mu.Lock()
-	defer ue.mu.Unlock()
-
-	if err := ue.deriveAnKeyLocked(); err != nil {
-		return fmt.Errorf("error deriving AnKey: %v", err)
-	}
-
-	if err := ue.deriveNHLocked(ue.kgnb); err != nil {
-		return fmt.Errorf("error deriving NH: %v", err)
-	}
-
-	ue.ncc = 1
 
 	return nil
 }

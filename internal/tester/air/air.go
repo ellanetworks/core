@@ -19,6 +19,11 @@ type DownlinkSender interface {
 	RRCRelease()
 }
 
+type ASKeyHolder interface {
+	NoteInitialNAS(nasPDU []byte)
+	ExpectedKgNB() ([32]byte, bool, error)
+}
+
 type UplinkSender interface {
 	SendUplinkNAS(nasPDU []byte, amfUENGAPID int64, ranUENGAPID int64) error
 	SendInitialUEMessage(nasPDU []byte, ranUENGAPID int64, guti5G []byte, cause ngap.RRCEstablishmentCause) error

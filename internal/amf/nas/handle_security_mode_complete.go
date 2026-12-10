@@ -37,11 +37,7 @@ func handleSecurityModeComplete(ctx context.Context, amfInstance *amf.AMF, ue *a
 	ue.EndKeyChainProc(procedure.SecurityMode)
 
 	if ue.SecurityContextIsValid() && integrityVerified {
-		err := ue.UpdateSecurityContext()
-		if err != nil {
-			abortRegistration(ctx, amfInstance, ue, "update security context", err)
-			return nasreply.Handled()
-		}
+		ue.PinKgNBFreshness(conn)
 
 		ue.MarkEPSNASAlgorithmsDelivered()
 	}
