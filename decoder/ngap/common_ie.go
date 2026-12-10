@@ -7,8 +7,8 @@ import (
 	"encoding/hex"
 	"fmt"
 
-	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/ngap"
+	"github.com/ellanetworks/core/per/ap"
 )
 
 // ie renders one modeled IE.
@@ -59,12 +59,12 @@ func unmodeledIEs(raw []ngap.RawIE) []IE {
 
 // plmnIDToDecoder splits a PLMN identity into MCC/MNC digit strings.
 func plmnIDToDecoder(id ngap.PLMNIdentity) PLMNID {
-	p, err := nas.ParsePLMN([3]byte(id))
+	mcc, mnc, err := ap.DecodePLMNIdentity([3]byte(id))
 	if err != nil {
 		return PLMNID{}
 	}
 
-	return PLMNID{Mcc: p.MCC, Mnc: p.MNC}
+	return PLMNID{Mcc: mcc, Mnc: mnc}
 }
 
 func criticalityDiagnostics(cd ngap.CriticalityDiagnostics) CriticalityDiagnostics {

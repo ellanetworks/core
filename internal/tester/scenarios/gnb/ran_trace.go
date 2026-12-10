@@ -11,8 +11,8 @@ import (
 
 	"github.com/ellanetworks/core/internal/tester/gnb"
 	"github.com/ellanetworks/core/internal/tester/scenarios"
-	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/ngap"
+	"github.com/ellanetworks/core/per/ap"
 	"github.com/spf13/pflag"
 )
 
@@ -39,7 +39,7 @@ func runRANTrace(_ context.Context, env scenarios.Env, _ any) error {
 
 	defer gNodeB.Close()
 
-	plmn, err := nas.PLMN{MCC: scenarios.DefaultMCC, MNC: scenarios.DefaultMNC}.Octets()
+	plmn, err := ap.EncodePLMNIdentity(scenarios.DefaultMCC, scenarios.DefaultMNC)
 	if err != nil {
 		return err
 	}

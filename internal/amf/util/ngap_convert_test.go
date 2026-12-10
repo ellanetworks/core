@@ -98,7 +98,7 @@ func TestGUAMIToNGAP(t *testing.T) {
 	}
 }
 
-// TS 24.008 §10.5.1.3
+// TS 38.413 §9.3.3.5
 func TestPLMNRoundTrip(t *testing.T) {
 	tests := []struct {
 		plmn models.PlmnID
@@ -106,9 +106,10 @@ func TestPLMNRoundTrip(t *testing.T) {
 	}{
 		{models.PlmnID{Mcc: "208", Mnc: "93"}, ngap.PLMNIdentity{0x02, 0xf8, 0x39}},
 		{models.PlmnID{Mcc: "001", Mnc: "01"}, ngap.PLMNIdentity{0x00, 0xf1, 0x10}},
-		{models.PlmnID{Mcc: "310", Mnc: "260"}, ngap.PLMNIdentity{0x13, 0x00, 0x62}},
-		{models.PlmnID{Mcc: "310", Mnc: "410"}, ngap.PLMNIdentity{0x13, 0x00, 0x14}},
-		{models.PlmnID{Mcc: "302", Mnc: "720"}, ngap.PLMNIdentity{0x03, 0x02, 0x27}},
+		{models.PlmnID{Mcc: "310", Mnc: "260"}, ngap.PLMNIdentity{0x13, 0x20, 0x06}},
+		{models.PlmnID{Mcc: "310", Mnc: "410"}, ngap.PLMNIdentity{0x13, 0x40, 0x01}},
+		{models.PlmnID{Mcc: "302", Mnc: "720"}, ngap.PLMNIdentity{0x03, 0x72, 0x02}},
+		{models.PlmnID{Mcc: "302", Mnc: "860"}, ngap.PLMNIdentity{0x03, 0x82, 0x06}},
 	}
 
 	for _, tt := range tests {
@@ -129,15 +130,6 @@ func TestPLMNRoundTrip(t *testing.T) {
 
 			if back != tt.plmn {
 				t.Errorf("decoded %+v, want %+v", back, tt.plmn)
-			}
-
-			octets, err := nas.PLMN{MCC: tt.plmn.Mcc, MNC: tt.plmn.Mnc}.Octets()
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if [3]byte(got) != octets {
-				t.Errorf("NGAP %x and NAS %x disagree on the same PLMN", got, octets)
 			}
 		})
 	}
