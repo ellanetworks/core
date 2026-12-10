@@ -113,7 +113,7 @@ func (amf *AMF) TransferN1N2Message(ctx context.Context, supi etsi.SUPI, req mod
 		return "", fmt.Errorf("error getting operator info: %v", err)
 	}
 
-	kgnb, ueSecCap := ue.Kgnb(), ue.UESecCap()
+	ueSecCap := ue.UESecCap()
 
 	n2Setup := ueConn.N2Setup(N2SetupInitialContext)
 
@@ -142,7 +142,6 @@ func (amf *AMF) TransferN1N2Message(ctx context.Context, supi etsi.SUPI, req mod
 			ambr.Uplink,
 			ambr.Downlink,
 			ue.AllowedNssai(),
-			kgnb,
 			ue.RadioCapability(),
 			ue.RadioCapabilityForPaging,
 			ueSecCap,
@@ -515,7 +514,6 @@ func (amf *AMF) N2MessageTransferOrPage(ctx context.Context, supi etsi.SUPI, req
 		ambr.Uplink,
 		ambr.Downlink,
 		ue.AllowedNssai(),
-		ue.kgnb,
 		ue.RadioCapability(),
 		ue.RadioCapabilityForPaging,
 		ue.ueSecurityCapability,

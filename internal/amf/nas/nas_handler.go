@@ -122,6 +122,10 @@ func dispositionForNAS(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeConn
 
 	integrityVerified := result.IntegrityVerified
 
+	if integrityVerified && ue.SentFrom5GMMIdle() {
+		amfUe.PinKgNBFreshness(ue)
+	}
+
 	msgTypeName := amf.GmmMessageTypeName(result.MessageType)
 
 	ctx, span := nasTracer.Start(ctx, "nas/receive",

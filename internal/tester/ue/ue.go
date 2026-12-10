@@ -122,6 +122,10 @@ type UE struct {
 	smsMu                  sync.Mutex
 	lastAMFUENGAPID        atomic.Int64
 	lastRANUENGAPID        atomic.Int64
+	kgnbMu                 sync.Mutex
+	lastProtectedCount     nas.Count
+	kgnbCount              nas.Count
+	kgnbKnown              bool
 }
 
 func (ue *UE) SetPDUSession(pduSession PDUSessionInfo) {

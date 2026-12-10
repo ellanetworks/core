@@ -379,7 +379,7 @@ func SendRegistrationAccept(
 		conn.RegistrationAcceptPlain = plain
 	}
 
-	kgnb, ueSecCap := ue.Kgnb(), ue.UESecCap()
+	ueSecCap := ue.UESecCap()
 
 	initialContextSetupSent := false
 
@@ -422,7 +422,6 @@ func SendRegistrationAccept(
 			ambr.Uplink,
 			ambr.Downlink,
 			ue.AllowedNssai(),
-			kgnb,
 			ue.RadioCapability(),
 			ue.RadioCapabilityForPaging,
 			ueSecCap,
@@ -474,7 +473,6 @@ func SendRegistrationAccept(
 						ambr.Uplink,
 						ambr.Downlink,
 						ue.AllowedNssai(),
-						kgnb,
 						ue.RadioCapability(),
 						ue.RadioCapabilityForPaging,
 						ueSecCap,
@@ -1014,7 +1012,6 @@ func (ueConn *UeConn) SendInitialContextSetup(
 	ambrUp models.BitRate,
 	ambrDown models.BitRate,
 	allowedNssai []models.Snssai,
-	kgnb []byte,
 	ueRadioCapability []byte,
 	ueRadioCapabilityForPaging *models.UERadioCapabilityForPaging,
 	ueSecurityCapability *fgs.UESecurityCapability,
@@ -1027,13 +1024,23 @@ func (ueConn *UeConn) SendInitialContextSetup(
 		return err
 	}
 
+	ue := ueConn.UeContext()
+	if ue == nil {
+		return fmt.Errorf("no UE context on the connection")
+	}
+
+	kgnb, err := ue.DeriveInitialKgNB(ueConn)
+	if err != nil {
+		return err
+	}
+
 	pkt, err := initialContextSetupBytes(
 		ngap.AMFUENGAPID(ueConn.AmfUeNgapID),
 		ngap.RANUENGAPID(ueConn.RanUeNgapID()),
 		ambrUp,
 		ambrDown,
 		allowedNssai,
-		kgnb,
+		kgnb[:],
 		ueRadioCapability,
 		ueRadioCapabilityForPaging,
 		ueSecurityCapability,

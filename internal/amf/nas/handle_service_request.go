@@ -82,12 +82,6 @@ func sendServiceAccept(
 	supportedGUAMI *models.Guami,
 	pending *pendingN1,
 ) error {
-	if initialContextSetup {
-		if err := ue.UpdateSecurityContext(); err != nil {
-			return fmt.Errorf("error updating security context: %v", err)
-		}
-	}
-
 	sht := uint8(fgs.SHTIntegrityProtectedCiphered)
 
 	plain, err := amf.BuildServiceAccept(pDUSessionStatus, reactivationResult, errPduSessionID, errCause)
@@ -95,7 +89,7 @@ func sendServiceAccept(
 		return fmt.Errorf("error building service accept message: %v", err)
 	}
 
-	kgnb, ueSecCap := ue.Kgnb(), ue.UESecCap()
+	ueSecCap := ue.UESecCap()
 
 	var acceptWire []byte
 
@@ -129,7 +123,6 @@ func sendServiceAccept(
 			ambr.Uplink,
 			ambr.Downlink,
 			ue.AllowedNssai(),
-			kgnb,
 			ue.RadioCapability(),
 			ue.RadioCapabilityForPaging,
 			ueSecCap,

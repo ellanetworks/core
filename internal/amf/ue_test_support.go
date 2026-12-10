@@ -254,8 +254,10 @@ func UESecCapForTest(ea, ia []uint8) *fgs.UESecurityCapability {
 	}
 }
 
-func (ue *UeContext) SetKgnbForTest(k []uint8) { ue.kgnb = k }
-func (ue *UeContext) KgnbForTest() []uint8     { return ue.kgnb }
+func (ue *UeContext) SetKgNBPinForTest(conn *UeConn, c nas.Count) {
+	ue.kgnbConn, ue.kgnbCount = conn, c
+}
+func (ue *UeContext) KgNBPinForTest() (*UeConn, nas.Count) { return ue.kgnbConn, ue.kgnbCount }
 
 func (ue *UeContext) SetNCCForTest(n uint8) { ue.ncc = n }
 func (ue *UeContext) NCCForTest() uint8     { return ue.ncc }
