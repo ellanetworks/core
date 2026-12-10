@@ -74,10 +74,11 @@ func routeEndpoint(path, pattern string) string {
 func metricMethod(method string) string {
 	switch method {
 	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
-		http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		http.MethodDelete, http.MethodConnect, http.MethodOptions, http.MethodTrace,
+		http.MethodPatch:
 		return method
 	default:
-		return "OTHER"
+		return "_OTHER"
 	}
 }
 

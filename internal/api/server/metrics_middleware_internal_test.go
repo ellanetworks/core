@@ -36,15 +36,15 @@ func TestRouteEndpoint(t *testing.T) {
 }
 
 func TestMetricMethod(t *testing.T) {
-	for _, m := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
+	for _, m := range []string{"GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE", "PATCH"} {
 		if got := metricMethod(m); got != m {
 			t.Errorf("metricMethod(%q) = %q, want %q", m, got, m)
 		}
 	}
 
 	for _, m := range []string{"M1", "PROPFIND", "get", ""} {
-		if got := metricMethod(m); got != "OTHER" {
-			t.Errorf("metricMethod(%q) = %q, want OTHER", m, got)
+		if got := metricMethod(m); got != "_OTHER" {
+			t.Errorf("metricMethod(%q) = %q, want _OTHER", m, got)
 		}
 	}
 }
@@ -106,8 +106,8 @@ func TestMetricsMiddlewareKeepsLabelsBounded(t *testing.T) {
 		t.Errorf("endpoint %q not recorded", "/api/v1/metricstest")
 	}
 
-	if !methods["OTHER"] {
-		t.Error("method OTHER not recorded")
+	if !methods["_OTHER"] {
+		t.Error("method _OTHER not recorded")
 	}
 }
 

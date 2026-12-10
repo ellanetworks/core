@@ -282,7 +282,7 @@ func Login(dbInstance *db.Database, jwtSecret *JWTSecret, enc EncryptionNode, se
 			return
 		}
 
-		if bcrypt.CompareHashAndPassword([]byte(user.HashedPassword), []byte(loginParams.Password)) != nil {
+		if len(loginParams.Password) > maxPasswordBytes || bcrypt.CompareHashAndPassword([]byte(user.HashedPassword), []byte(loginParams.Password)) != nil {
 			logger.LogAuditEvent(
 				r.Context(),
 				LoginAction,

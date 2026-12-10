@@ -266,6 +266,45 @@ func TestLoginRejectsOverlongEmail(t *testing.T) {
 	}
 }
 
+func TestLoginVerifiesTheEntirePassword(t *testing.T) {
+	env, client, token := newAuthedTestEnv(t)
+
+	const email = "longpassword@ellanetworks.com"
+
+	password := strings.Repeat("p", 72)
+
+	statusCode, _, err := createUser(env.Server.URL, client, token, &CreateUserParams{
+		Email:    email,
+		Password: password,
+		RoleID:   RoleReadOnly,
+	})
+	if err != nil {
+		t.Fatalf("couldn't create user: %s", err)
+	}
+
+	if statusCode != http.StatusCreated {
+		t.Fatalf("expected status %d, got %d", http.StatusCreated, statusCode)
+	}
+
+	statusCode, _, err = login(env.Server.URL, client, &LoginParams{Email: email, Password: password + "extra"})
+	if err != nil {
+		t.Fatalf("couldn't login: %s", err)
+	}
+
+	if statusCode != http.StatusUnauthorized {
+		t.Fatalf("password with extra bytes: expected status %d, got %d", http.StatusUnauthorized, statusCode)
+	}
+
+	statusCode, _, err = login(env.Server.URL, client, &LoginParams{Email: email, Password: password})
+	if err != nil {
+		t.Fatalf("couldn't login: %s", err)
+	}
+
+	if statusCode != http.StatusOK {
+		t.Fatalf("exact password: expected status %d, got %d", http.StatusOK, statusCode)
+	}
+}
+
 func TestLoginRateLimiting(t *testing.T) {
 	tempDir := t.TempDir()
 	dbPath := filepath.Join(tempDir, "db.sqlite3")
