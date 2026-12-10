@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/ellanetworks/core/internal/models"
@@ -12,6 +13,8 @@ import (
 )
 
 const ohcGtpUMask uint8 = 0x03
+
+var ErrNoSessionForRemoteFTEID = errors.New("no session forwards to remote F-TEID")
 
 type ErrorIndicationMatch struct {
 	SEID  uint64
@@ -46,7 +49,7 @@ func (conn *SessionEngine) FindFARByRemoteFTEID(remote models.FTEID) (ErrorIndic
 func (conn *SessionEngine) SendErrorIndicationReport(ctx context.Context, smf SMFReportHandler, remote models.FTEID) error {
 	match, ok := conn.FindFARByRemoteFTEID(remote)
 	if !ok {
-		return fmt.Errorf("no session forwards to remote F-TEID %#x at %s", remote.TEID, remote.Addr)
+		return fmt.Errorf("%w %#x at %s", ErrNoSessionForRemoteFTEID, remote.TEID, remote.Addr)
 	}
 
 	return smf.HandleErrorIndicationReport(ctx, &models.ErrorIndicationReport{

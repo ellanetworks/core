@@ -45,14 +45,40 @@ func MetricsMiddleware(next http.Handler) http.Handler {
 
 		start := time.Now()
 
-		endpoint := normalizeEndpoint(r.URL.Path)
-
 		next.ServeHTTP(rw, r)
 
 		duration := time.Since(start)
 
-		trackRequest(r.Method, endpoint, rw.statusCode, duration)
+		trackRequest(metricMethod(r.Method), routeEndpoint(r.URL.Path, r.Pattern), rw.statusCode, duration)
 	})
+}
+
+const unmatchedAPIEndpoint = "/api/v1/unmatched"
+
+func routeEndpoint(path, pattern string) string {
+	if !strings.HasPrefix(path, "/api/v1/") {
+		return normalizeEndpoint(path)
+	}
+
+	if i := strings.IndexByte(pattern, ' '); i >= 0 {
+		pattern = pattern[i+1:]
+	}
+
+	if !strings.HasPrefix(pattern, "/api/v1/") {
+		return unmatchedAPIEndpoint
+	}
+
+	return normalizeEndpoint(pattern)
+}
+
+func metricMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
+		http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return method
+	default:
+		return "OTHER"
+	}
 }
 
 // normalizeEndpoint extracts the resource name from API paths.

@@ -484,6 +484,15 @@ func TestUpdateUserPasswordValidation(t *testing.T) {
 			expectedStatus: http.StatusBadRequest,
 			expectedError:  "password is missing",
 		},
+		{
+			name:  "password longer than 72 bytes",
+			email: "testuser@ellanetworks.com",
+			params: &UpdateUserPasswordParams{
+				Password: strings.Repeat("a", 73),
+			},
+			expectedStatus: http.StatusBadRequest,
+			expectedError:  "password must be at most 72 bytes",
+		},
 	}
 
 	for _, tt := range tests {
@@ -698,6 +707,28 @@ func TestUpdateMyPasswordWrongCurrentPassword(t *testing.T) {
 	}
 }
 
+func TestUpdateMyPasswordTooLong(t *testing.T) {
+	env, client, token := newAuthedTestEnv(t)
+
+	updateParams := &UpdateMyUserPasswordParams{
+		CurrentPassword: Password,
+		Password:        strings.Repeat("a", 73),
+	}
+
+	statusCode, updateResponse, err := editMyUserPassword(env.Server.URL, client, token, updateParams)
+	if err != nil {
+		t.Fatalf("couldn't make request: %s", err)
+	}
+
+	if statusCode != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, statusCode)
+	}
+
+	if updateResponse.Error != "password must be at most 72 bytes" {
+		t.Fatalf("expected error %q, got %q", "password must be at most 72 bytes", updateResponse.Error)
+	}
+}
+
 func TestUpdateMyPasswordMissingCurrentPassword(t *testing.T) {
 	env, client, token := newAuthedTestEnv(t)
 
@@ -753,9 +784,19 @@ func TestCreateUserInvalidInput(t *testing.T) {
 			error:    "Invalid email format",
 		},
 		{
+			email:    strings.Repeat("a", 250) + "@ellanetworks.com",
+			password: Password,
+			error:    "Invalid email format",
+		},
+		{
 			email:    "valid@ellanetworks.com",
 			password: Password,
 			error:    "Invalid role ID",
+		},
+		{
+			email:    "longpassword@ellanetworks.com",
+			password: strings.Repeat("a", 73),
+			error:    "password must be at most 72 bytes",
 		},
 	}
 

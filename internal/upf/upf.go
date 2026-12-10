@@ -885,6 +885,14 @@ func (u *UPF) listenForErrorIndications() {
 		remote := models.FTEID{TEID: event.TEID, Addr: ebpf.In6AddrToIP(event.PeerAddr)}
 
 		if err := u.se.SendErrorIndicationReport(u.ctx, u.smf, remote); err != nil {
+			if errors.Is(err, engine.ErrNoSessionForRemoteFTEID) {
+				logger.UpfLog.Debug("Ignoring a GTP-U Error Indication that matches no session",
+					zap.String("gtpu_peer", remote.Addr.String()),
+					logger.TEID(remote.TEID))
+
+				continue
+			}
+
 			logger.UpfLog.Warn("Failed to report a received GTP-U Error Indication",
 				zap.String("gtpu_peer", remote.Addr.String()),
 				logger.TEID(remote.TEID), zap.Error(err))

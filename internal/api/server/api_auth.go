@@ -252,6 +252,11 @@ func Login(dbInstance *db.Database, jwtSecret *JWTSecret, enc EncryptionNode, se
 			return
 		}
 
+		if len(loginParams.Email) > maxEmailBytes {
+			writeError(r.Context(), w, http.StatusBadRequest, "Invalid email format", fmt.Errorf("email is longer than %d bytes", maxEmailBytes), logger.APILog)
+			return
+		}
+
 		if loginParams.Password == "" {
 			writeError(r.Context(), w, http.StatusBadRequest, "Password is required", fmt.Errorf("password is missing"), logger.APILog)
 			return

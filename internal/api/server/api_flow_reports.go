@@ -178,8 +178,8 @@ func UpdateFlowReportsRetentionPolicy(dbInstance *db.Database) http.Handler {
 			return
 		}
 
-		if params.Days < 1 {
-			writeError(ctx, w, http.StatusBadRequest, "retention days must be greater than 0", nil, logger.APILog)
+		if !retentionDaysValid(params.Days) {
+			writeError(ctx, w, http.StatusBadRequest, errRetentionDaysOutOfRange, nil, logger.APILog)
 			return
 		}
 

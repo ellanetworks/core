@@ -67,9 +67,19 @@ func TestInitializeInvalidInput(t *testing.T) {
 			error:    "Invalid email format",
 		},
 		{
+			email:    strings.Repeat("a", 250) + "@ellanetworks.com",
+			password: Password,
+			error:    "Invalid email format",
+		},
+		{
 			email:    "abcd@ef@ellanetworks.com",
 			password: Password,
 			error:    "Invalid email format",
+		},
+		{
+			email:    "admin@ellanetworks.com",
+			password: strings.Repeat("a", 73),
+			error:    "password must be at most 72 bytes",
 		},
 	}
 

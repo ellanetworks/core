@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"testing"
 
@@ -179,8 +180,8 @@ func TestSendErrorIndicationReportOnAnUnknownTunnelTellsTheSMFNothing(t *testing
 
 	err := eng.SendErrorIndicationReport(context.Background(), smf,
 		models.FTEID{TEID: 0x4444, Addr: netip.MustParseAddr("10.0.0.1")})
-	if err == nil {
-		t.Fatal("an Error Indication for a tunnel no session forwards into was reported as resolved")
+	if !errors.Is(err, ErrNoSessionForRemoteFTEID) {
+		t.Fatalf("err = %v, want ErrNoSessionForRemoteFTEID", err)
 	}
 
 	if len(smf.reports) != 0 {

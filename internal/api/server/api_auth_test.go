@@ -246,6 +246,26 @@ func TestLoginEndToEnd(t *testing.T) {
 	})
 }
 
+func TestLoginRejectsOverlongEmail(t *testing.T) {
+	env, client, _ := newAuthedTestEnv(t)
+
+	statusCode, response, err := login(env.Server.URL, client, &LoginParams{
+		Email:    strings.Repeat("a", 250) + "@ellanetworks.com",
+		Password: "password123",
+	})
+	if err != nil {
+		t.Fatalf("couldn't login: %s", err)
+	}
+
+	if statusCode != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, statusCode)
+	}
+
+	if response.Error != "Invalid email format" {
+		t.Fatalf("expected error %q, got %q", "Invalid email format", response.Error)
+	}
+}
+
 func TestLoginRateLimiting(t *testing.T) {
 	tempDir := t.TempDir()
 	dbPath := filepath.Join(tempDir, "db.sqlite3")
