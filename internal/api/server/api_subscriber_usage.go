@@ -225,8 +225,8 @@ func UpdateSubscriberUsageRetentionPolicy(dbInstance *db.Database) http.Handler 
 			return
 		}
 
-		if params.Days < 1 {
-			writeError(r.Context(), w, http.StatusBadRequest, "retention days must be greater than 0", nil, logger.APILog)
+		if !retentionDaysValid(params.Days) {
+			writeError(r.Context(), w, http.StatusBadRequest, errRetentionDaysOutOfRange, nil, logger.APILog)
 			return
 		}
 

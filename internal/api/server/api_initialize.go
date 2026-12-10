@@ -124,6 +124,11 @@ func Initialize(dbInstance *db.Database, jwtSecret *JWTSecret, secureCookie bool
 			return
 		}
 
+		if len(newUser.Password) > maxPasswordBytes {
+			writeError(r.Context(), w, http.StatusBadRequest, errPasswordTooLong, nil, logger.APILog)
+			return
+		}
+
 		if !isValidEmail(newUser.Email) {
 			writeError(r.Context(), w, http.StatusBadRequest, "Invalid email format", errors.New("bad format"), logger.APILog)
 			return

@@ -99,14 +99,25 @@ const (
 
 const lettersAndDigits = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
+const maxEmailBytes = 254
+
 func isValidEmail(email string) bool {
+	if len(email) > maxEmailBytes {
+		return false
+	}
+
 	_, err := mail.ParseAddress(email)
+
 	return err == nil
 }
 
 func isValidRoleID(roleID RoleID) bool {
 	return roleID == RoleAdmin || roleID == RoleReadOnly || roleID == RoleNetworkManager
 }
+
+const maxPasswordBytes = 72
+
+var errPasswordTooLong = fmt.Sprintf("password must be at most %d bytes", maxPasswordBytes)
 
 func hashPassword(password string, bcryptCost int) (string, error) {
 	pw, err := bcrypt.GenerateFromPassword([]byte(password), bcryptCost)
@@ -238,6 +249,11 @@ func CreateUser(dbInstance *db.Database, bcryptCost int) http.Handler {
 
 		if !isValidRoleID(newUser.RoleID) {
 			writeError(r.Context(), w, http.StatusBadRequest, "Invalid role ID", errors.New("invalid role ID"), logger.APILog)
+			return
+		}
+
+		if len(newUser.Password) > maxPasswordBytes {
+			writeError(r.Context(), w, http.StatusBadRequest, errPasswordTooLong, nil, logger.APILog)
 			return
 		}
 
@@ -397,6 +413,11 @@ func UpdateUserPassword(dbInstance *db.Database, bcryptCost int) http.Handler {
 			return
 		}
 
+		if len(updateUserParams.Password) > maxPasswordBytes {
+			writeError(r.Context(), w, http.StatusBadRequest, errPasswordTooLong, nil, logger.APILog)
+			return
+		}
+
 		hashedPassword, err := hashPassword(updateUserParams.Password, bcryptCost)
 		if err != nil {
 			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to hash password", err, logger.APILog)
@@ -472,6 +493,11 @@ func UpdateMyUserPassword(dbInstance *db.Database, bcryptCost int) http.Handler 
 
 		if updateUserParams.Password == "" {
 			writeError(r.Context(), w, http.StatusBadRequest, "password is missing", errors.New("missing password"), logger.APILog)
+			return
+		}
+
+		if len(updateUserParams.Password) > maxPasswordBytes {
+			writeError(r.Context(), w, http.StatusBadRequest, errPasswordTooLong, nil, logger.APILog)
 			return
 		}
 

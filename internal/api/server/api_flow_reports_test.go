@@ -196,6 +196,9 @@ func TestUpdateFlowReportsRetentionPolicyInvalidInput(t *testing.T) {
 	}{
 		{"Zero days", 0, true},
 		{"Negative days", -5, true},
+		{"Above maximum", 3651, true},
+		{"Overflowing days", 106752991171, true},
+		{"Maximum days", 3650, false},
 		{"Valid days", 10, false},
 	}
 

@@ -4987,6 +4987,7 @@ components:
         days:
           type: integer
           minimum: 1
+          maximum: 3650
           description: Number of days to retain data.
 
     RetentionPolicy:

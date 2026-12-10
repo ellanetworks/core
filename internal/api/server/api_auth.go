@@ -252,6 +252,11 @@ func Login(dbInstance *db.Database, jwtSecret *JWTSecret, enc EncryptionNode, se
 			return
 		}
 
+		if len(loginParams.Email) > maxEmailBytes {
+			writeError(r.Context(), w, http.StatusBadRequest, "Invalid email format", fmt.Errorf("email is longer than %d bytes", maxEmailBytes), logger.APILog)
+			return
+		}
+
 		if loginParams.Password == "" {
 			writeError(r.Context(), w, http.StatusBadRequest, "Password is required", fmt.Errorf("password is missing"), logger.APILog)
 			return
@@ -277,7 +282,7 @@ func Login(dbInstance *db.Database, jwtSecret *JWTSecret, enc EncryptionNode, se
 			return
 		}
 
-		if bcrypt.CompareHashAndPassword([]byte(user.HashedPassword), []byte(loginParams.Password)) != nil {
+		if len(loginParams.Password) > maxPasswordBytes || bcrypt.CompareHashAndPassword([]byte(user.HashedPassword), []byte(loginParams.Password)) != nil {
 			logger.LogAuditEvent(
 				r.Context(),
 				LoginAction,
