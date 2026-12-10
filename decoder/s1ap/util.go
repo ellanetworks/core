@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/ellanetworks/core/decoder/utils"
-	"github.com/ellanetworks/core/nas"
+	"github.com/ellanetworks/core/per/ap"
 	"github.com/ellanetworks/core/s1ap"
 )
 
@@ -49,13 +49,13 @@ type PLMNID struct {
 	Mnc string `json:"mnc"`
 }
 
-// plmnToID decodes a PLMN identity (TS 24.008 §10.5.1.3 / TS 23.003 BCD nibble
-// packing) into its MCC/MNC digits.
+// plmnToID decodes a PLMN identity (TS 36.413 §9.2.3.8) into its MCC/MNC
+// digits.
 func plmnToID(p s1ap.PLMNIdentity) PLMNID {
-	plmn, err := nas.ParsePLMN([3]byte(p))
+	mcc, mnc, err := ap.DecodePLMNIdentity([3]byte(p))
 	if err != nil {
 		return PLMNID{}
 	}
 
-	return PLMNID{Mcc: plmn.MCC, Mnc: plmn.MNC}
+	return PLMNID{Mcc: mcc, Mnc: mnc}
 }

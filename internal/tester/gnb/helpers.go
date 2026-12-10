@@ -7,8 +7,8 @@ import (
 	"encoding/hex"
 	"fmt"
 
-	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/ngap"
+	"github.com/ellanetworks/core/per/ap"
 )
 
 func GetSliceInBytes(sst int32, sd string) ([]byte, []byte, error) {
@@ -27,7 +27,7 @@ func GetSliceInBytes(sst int32, sd string) ([]byte, []byte, error) {
 }
 
 func GetMccAndMncInOctets(mccStr string, mncStr string) ([]byte, error) {
-	octets, err := nas.PLMN{MCC: mccStr, MNC: mncStr}.Octets()
+	octets, err := ap.EncodePLMNIdentity(mccStr, mncStr)
 	if err != nil {
 		return nil, fmt.Errorf("could not encode mcc/mnc to octets: %w", err)
 	}
