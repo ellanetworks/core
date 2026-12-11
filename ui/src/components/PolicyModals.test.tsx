@@ -167,7 +167,7 @@ describe("CreatePolicyModal", () => {
     await user.click(await screen.findByRole("option", { name: "ims" }));
 
     const fiveQi = screen.getByRole("combobox", { name: /5QI/ });
-    await waitFor(() => expect(fiveQi).toHaveTextContent("5 — IMS signalling"));
+    await waitFor(() => expect(fiveQi).toHaveTextContent("5 · IMS signalling"));
     expect(
       screen.getByText(
         "IMS signalling uses 5QI 5, or 69 for mission critical services.",
@@ -177,9 +177,9 @@ describe("CreatePolicyModal", () => {
     await user.click(fiveQi);
     expect(
       screen.getAllByRole("option").map((option) => option.textContent),
-    ).toEqual(["5 — IMS signalling", "69 — Mission critical signalling"]);
+    ).toEqual(["5 · IMS signalling", "69 · Mission critical signalling"]);
     await user.click(
-      screen.getByRole("option", { name: /69 — Mission critical/ }),
+      screen.getByRole("option", { name: /69 · Mission critical/ }),
     );
 
     await waitFor(() => expect(button(/^Create$/)).toBeEnabled());
@@ -207,7 +207,7 @@ describe("CreatePolicyModal", () => {
 
     await user.click(screen.getByRole("combobox", { name: /5QI/ }));
     expect(
-      await screen.findByRole("option", { name: /9 — Best effort/ }),
+      await screen.findByRole("option", { name: /9 · Best effort/ }),
     ).toBeInTheDocument();
   });
 
@@ -238,7 +238,7 @@ describe("CreatePolicyModal", () => {
     );
 
     await user.click(screen.getByRole("combobox", { name: /5QI/ }));
-    await user.click(await screen.findByRole("option", { name: /7 — Voice/ }));
+    await user.click(await screen.findByRole("option", { name: /7 · Voice/ }));
 
     await waitFor(() => expect(button(/^Create$/)).toBeEnabled());
     await user.click(button(/^Create$/));
@@ -346,7 +346,7 @@ describe("EditPolicyModal", () => {
     render();
 
     const fiveQi = await screen.findByRole("combobox", { name: /5QI/ });
-    await waitFor(() => expect(fiveQi).toHaveTextContent("5 — IMS signalling"));
+    await waitFor(() => expect(fiveQi).toHaveTextContent("5 · IMS signalling"));
   });
 
   it("keeps 5QI 69 on an IMS policy", async () => {
@@ -360,7 +360,7 @@ describe("EditPolicyModal", () => {
 
     const fiveQi = await screen.findByRole("combobox", { name: /5QI/ });
     await waitFor(() =>
-      expect(fiveQi).toHaveTextContent("69 — Mission critical signalling"),
+      expect(fiveQi).toHaveTextContent("69 · Mission critical signalling"),
     );
   });
 

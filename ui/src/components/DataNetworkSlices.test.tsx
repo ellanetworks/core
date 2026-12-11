@@ -75,11 +75,7 @@ describe("DataNetworkSlices", () => {
     );
 
     expect(screen.getByRole("columnheader", { name: "Slice" })).toBeVisible();
-    expect(
-      screen.getByRole("cell", {
-        name: "No slice serves this data network yet, so no policy can use it.",
-      }),
-    ).toBeVisible();
+    expect(screen.getByText("No rows")).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
