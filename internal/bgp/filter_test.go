@@ -4,8 +4,16 @@
 package bgp
 
 import (
+	"context"
 	"net/netip"
 	"testing"
+
+	"github.com/ellanetworks/core/internal/kernel"
+	api "github.com/osrg/gobgp/v4/api"
+	"github.com/osrg/gobgp/v4/pkg/apiutil"
+	bgppacket "github.com/osrg/gobgp/v4/pkg/packet/bgp"
+	gobgp "github.com/osrg/gobgp/v4/pkg/server"
+	"go.uber.org/zap"
 )
 
 func mustParsePrefix(s string) netip.Prefix {
@@ -265,5 +273,385 @@ func TestOverlapsAny_IPv6BuiltinRejections(t *testing.T) {
 		if got != tc.overlap {
 			t.Errorf("prefix %s: expected overlap=%v, got %v", tc.prefix, tc.overlap, got)
 		}
+	}
+}
+
+func TestExtractPrefix_AddressFamily(t *testing.T) {
+	tests := []struct {
+		name   string
+		prefix string
+		family bgppacket.Family
+		want   string
+	}{
+		{"ipv4", "192.0.2.99/24", bgppacket.RF_IPv4_UC, "192.0.2.0/24"},
+		{"ipv4_default", "0.0.0.0/0", bgppacket.RF_IPv4_UC, "0.0.0.0/0"},
+		{"ipv6", "2001:db8::99/64", bgppacket.RF_IPv6_UC, "2001:db8::/64"},
+		{"ipv6_default", "::/0", bgppacket.RF_IPv6_UC, "::/0"},
+		{"ipv6_mapped_supernet", "::fffe:0:0/95", bgppacket.RF_IPv6_UC, "::fffe:0:0/95"},
+		{"ipv6_translation", "64:ff9b::192.0.2.99/128", bgppacket.RF_IPv6_UC, "64:ff9b::c000:263/128"},
+		{"ipv4_in_ipv6", "192.0.2.99/32", bgppacket.RF_IPv6_UC, ""},
+		{"ipv6_in_ipv4", "2001:db8::99/128", bgppacket.RF_IPv4_UC, ""},
+		{"mapped_host", "::ffff:192.0.2.99/128", bgppacket.RF_IPv6_UC, ""},
+		{"mapped_hex", "::ffff:c000:263/128", bgppacket.RF_IPv6_UC, ""},
+		{"mapped_default", "::ffff:0:0/96", bgppacket.RF_IPv6_UC, ""},
+		{"mapped_half", "::ffff:128.0.0.0/97", bgppacket.RF_IPv6_UC, ""},
+		{"mapped_subnet", "::ffff:192.0.2.0/120", bgppacket.RF_IPv6_UC, ""},
+		{"mapped_unmasked", "::ffff:192.0.2.99/95", bgppacket.RF_IPv6_UC, ""},
+		{"mapped_zero_length", "::ffff:192.0.2.99/0", bgppacket.RF_IPv6_UC, ""},
+		{"mapped_in_ipv4", "::ffff:192.0.2.99/32", bgppacket.RF_IPv4_UC, ""},
+		{"invalid", "", bgppacket.RF_IPv6_UC, ""},
+		{"unsupported_family", "2001:db8::/32", bgppacket.RF_IPv6_MC, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var prefix netip.Prefix
+			if tt.prefix != "" {
+				prefix = netip.MustParsePrefix(tt.prefix)
+			}
+
+			path := &apiutil.Path{
+				Family: tt.family,
+				Nlri:   &bgppacket.IPAddrPrefix{IPAddrPrefixDefault: bgppacket.IPAddrPrefixDefault{Prefix: prefix}},
+			}
+
+			got, ok := extractPrefix(path, tt.family)
+			if tt.want == "" {
+				if ok || got.IsValid() {
+					t.Fatalf("accepted invalid destination: %s", got)
+				}
+
+				return
+			}
+
+			if !ok || got.String() != tt.want {
+				t.Fatalf("got %s, %v; want %s", got, ok, tt.want)
+			}
+
+			otherFamily := bgppacket.RF_IPv4_UC
+			if tt.family == otherFamily {
+				otherFamily = bgppacket.RF_IPv6_UC
+			}
+
+			if got, ok := extractPrefix(path, otherFamily); ok || got.IsValid() {
+				t.Fatalf("accepted destination from wrong RIB family: %s", got)
+			}
+		})
+	}
+
+	for _, path := range []*apiutil.Path{
+		nil,
+		{Family: bgppacket.RF_IPv6_UC},
+		{Family: bgppacket.RF_IPv6_UC, Nlri: (*bgppacket.IPAddrPrefix)(nil)},
+	} {
+		if got, ok := extractPrefix(path, bgppacket.RF_IPv6_UC); ok || got.IsValid() {
+			t.Fatalf("accepted absent NLRI: %s", got)
+		}
+	}
+}
+
+func TestRouteFilters_RejectMappedDestinations(t *testing.T) {
+	entries := []ImportPrefix{
+		{Prefix: netip.MustParsePrefix("0.0.0.0/0"), MaxLength: 32},
+		{Prefix: netip.MustParsePrefix("::/0"), MaxLength: 128},
+	}
+	filter := &RouteFilter{}
+
+	for _, prefix := range []netip.Prefix{
+		{},
+		netip.MustParsePrefix("::ffff:192.0.2.99/128"),
+		netip.MustParsePrefix("::ffff:192.0.2.99/32"),
+		netip.MustParsePrefix("::ffff:192.0.2.99/0"),
+		netip.MustParsePrefix("::ffff:0:0/96"),
+	} {
+		t.Run(prefix.String(), func(t *testing.T) {
+			if !filter.overlapsAny(prefix) {
+				t.Error("empty safety filter accepted invalid destination")
+			}
+
+			if matchesPrefixList(prefix, entries) {
+				t.Error("permit-all import policy accepted invalid destination")
+			}
+		})
+	}
+
+	if matchesPrefixList(netip.MustParsePrefix("2001:db8::/32"), []ImportPrefix{
+		{Prefix: netip.MustParsePrefix("::ffff:192.0.2.99/0"), MaxLength: 128},
+	}) {
+		t.Error("noncanonical mapped import entry permitted a native IPv6 route")
+	}
+}
+
+type destinationTestKernel struct {
+	kernel.Kernel
+	replaced []netip.Prefix
+	deleted  []netip.Prefix
+	managed  []kernel.ManagedRoute
+}
+
+func (k *destinationTestKernel) ReplaceRoute(_ context.Context, dst netip.Prefix, _ netip.Addr, _ int, _ kernel.NetworkInterface) error {
+	k.replaced = append(k.replaced, dst)
+
+	return nil
+}
+
+func (k *destinationTestKernel) DeleteRoute(_ context.Context, dst netip.Prefix, _ netip.Addr, _ int, _ kernel.NetworkInterface) error {
+	k.deleted = append(k.deleted, dst)
+
+	return nil
+}
+
+func (k *destinationTestKernel) ListManagedRoutes(context.Context, kernel.NetworkInterface) ([]kernel.ManagedRoute, error) {
+	return k.managed, nil
+}
+
+type destinationTestStore []ImportPrefixEntry
+
+func (s destinationTestStore) ListImportPrefixes(context.Context, int) ([]ImportPrefixEntry, error) {
+	return s, nil
+}
+
+func decodedDestinationPath(t *testing.T, prefix netip.Prefix, gateway netip.Addr) *apiutil.Path {
+	t.Helper()
+
+	family := bgppacket.RF_IPv6_UC
+	if prefix.Addr().Is4() {
+		family = bgppacket.RF_IPv4_UC
+	}
+
+	nlri, err := bgppacket.NewIPAddrPrefix(prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mp, err := bgppacket.NewPathAttributeMpReachNLRI(family, []bgppacket.PathNLRI{{NLRI: nlri}}, gateway)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	msg := bgppacket.NewBGPUpdateMessage(nil, []bgppacket.PathAttributeInterface{
+		bgppacket.NewPathAttributeOrigin(0),
+		bgppacket.NewPathAttributeAsPath([]bgppacket.AsPathParamInterface{
+			bgppacket.NewAs4PathParam(bgppacket.BGP_ASPATH_ATTR_TYPE_SEQ, []uint32{65001}),
+		}),
+		mp,
+	}, nil)
+
+	wire, err := msg.Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	decoded, err := bgppacket.ParseBGPMessage(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	update := decoded.Body.(*bgppacket.BGPUpdate)
+
+	valid, err := bgppacket.ValidateUpdateMsg(update, map[bgppacket.Family]bgppacket.BGPAddPathMode{family: bgppacket.BGP_ADD_PATH_NONE}, true, false, false)
+	if !valid || err != nil {
+		t.Fatalf("UPDATE validation: valid=%v err=%v", valid, err)
+	}
+
+	for _, attr := range update.PathAttributes {
+		if decodedMP, ok := attr.(*bgppacket.PathAttributeMpReachNLRI); ok {
+			got := decodedMP.Value[0].NLRI.(*bgppacket.IPAddrPrefix).Prefix
+			if got != prefix.Masked() {
+				t.Fatalf("wire changed prefix: got %s want %s", got, prefix.Masked())
+			}
+
+			return &apiutil.Path{
+				Family:      family,
+				Nlri:        decodedMP.Value[0].NLRI,
+				Attrs:       update.PathAttributes,
+				PeerASN:     65001,
+				PeerID:      netip.MustParseAddr("192.0.2.2"),
+				PeerAddress: netip.MustParseAddr("192.0.2.2"),
+			}
+		}
+	}
+
+	t.Fatal("decoded UPDATE has no MP_REACH_NLRI")
+
+	return nil
+}
+
+func newDestinationTestService(t *testing.T) (*BGPService, *destinationTestKernel) {
+	t.Helper()
+
+	k := &destinationTestKernel{}
+	b := New(netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1"), zap.NewNop(),
+		WithKernel(k),
+		WithImportPrefixStore(destinationTestStore{{Prefix: "::/0", MaxLength: 128}}),
+		WithRouteFilter(&RouteFilter{
+			RejectPrefixes: BuildRejectPrefixes([]netip.Prefix{
+				netip.MustParsePrefix("192.0.2.0/24"),
+				netip.MustParsePrefix("10.45.0.0/16"),
+				netip.MustParsePrefix("198.51.100.1/32"),
+			}),
+		}),
+	)
+	b.running = true
+	b.peers = []BGPPeer{{ID: 1, Address: "192.0.2.2", RemoteAS: 65001}}
+	owned := netip.MustParsePrefix("198.51.100.9/32")
+	b.paths[owned.String()] = ownedPath{prefix: owned, owner: "test"}
+
+	s := gobgp.NewBgpServer()
+	go s.Serve()
+
+	t.Cleanup(s.Stop)
+
+	if err := s.StartBgp(t.Context(), &api.StartBgpRequest{Global: &api.Global{
+		Asn:        65000,
+		RouterId:   "192.0.2.1",
+		ListenPort: -1,
+		Families:   []uint32{uint32(bgppacket.RF_IPv4_UC), uint32(bgppacket.RF_IPv6_UC)},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	b.server = s
+
+	return b, k
+}
+
+func TestRouteLearning_RejectsMappedDestinations(t *testing.T) {
+	cases := []struct {
+		name      string
+		prefix    string
+		allowIPv4 bool
+		want      int
+	}{
+		{"mapped_connected_host", "::ffff:192.0.2.99/128", false, 0},
+		{"mapped_connected_subnet", "::ffff:192.0.2.128/121", false, 0},
+		{"mapped_ue_pool", "::ffff:10.45.0.99/128", false, 0},
+		{"mapped_n3", "::ffff:198.51.100.1/128", false, 0},
+		{"mapped_owned_only", "::ffff:198.51.100.9/128", false, 0},
+		{"mapped_loopback", "::ffff:127.0.0.2/128", false, 0},
+		{"mapped_link_local", "::ffff:169.254.1.2/128", false, 0},
+		{"mapped_multicast", "::ffff:224.0.0.1/128", false, 0},
+		{"mapped_default", "::ffff:0.0.0.0/96", false, 0},
+		{"mapped_half", "::ffff:128.0.0.0/97", false, 0},
+		{"mapped_with_ipv4_permission", "::ffff:203.0.113.99/128", true, 0},
+		{"native_ipv4_denied", "203.0.113.99/32", false, 0},
+		{"native_ipv4_allowed", "203.0.113.99/32", true, 1},
+		{"native_ipv4_default", "0.0.0.0/0", true, 1},
+		{"native_owned", "198.51.100.9/32", true, 0},
+		{"native_ipv6_allowed", "2001:db8:1::99/128", false, 1},
+		{"native_ipv6_default", "::/0", false, 1},
+	}
+
+	for _, mode := range []string{"sync", "replay"} {
+		for _, gateway := range []string{"2001:db8::2", "::ffff:192.0.2.2"} {
+			for _, tc := range cases {
+				t.Run(mode+"/"+gateway+"/"+tc.name, func(t *testing.T) {
+					b, k := newDestinationTestService(t)
+					if tc.allowIPv4 {
+						b.importStore = destinationTestStore{
+							{Prefix: "::/0", MaxLength: 128},
+							{Prefix: "0.0.0.0/0", MaxLength: 32},
+						}
+					}
+
+					prefix := netip.MustParsePrefix(tc.prefix)
+					path := decodedDestinationPath(t, prefix, netip.MustParseAddr(gateway))
+
+					if _, err := b.server.AddPath(apiutil.AddPathRequest{Paths: []*apiutil.Path{path}}); err != nil {
+						t.Fatal(err)
+					}
+
+					if mode == "sync" {
+						b.syncRoutes(t.Context())
+					} else {
+						b.mu.Lock()
+						b.replayGlobalRIB(t.Context(), b.peers)
+						b.mu.Unlock()
+					}
+
+					if len(k.replaced) != tc.want || len(b.GetLearnedRoutes()) != tc.want || b.CountLearnedRoutesByPeer("192.0.2.2") != tc.want {
+						t.Fatalf("expected %d installed and learned routes; got installed=%v learned=%v", tc.want, k.replaced, b.GetLearnedRoutes())
+					}
+
+					if tc.want == 1 && k.replaced[0] != prefix {
+						t.Fatalf("destination changed: got %s want %s", k.replaced[0], prefix)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestRouteLearning_RemovesMappedState(t *testing.T) {
+	for _, mode := range []string{"sync", "reconfigure", "filter_update", "stop", "peer_removal"} {
+		t.Run(mode, func(t *testing.T) {
+			b, k := newDestinationTestService(t)
+			prefix := netip.MustParsePrefix("::ffff:192.0.2.99/128")
+			path := decodedDestinationPath(t, prefix, netip.MustParseAddr("2001:db8::2"))
+
+			if _, err := b.server.AddPath(apiutil.AddPathRequest{Paths: []*apiutil.Path{path}}); err != nil {
+				t.Fatal(err)
+			}
+
+			b.learnedRoutes[prefix.String()] = learnedRoute{
+				prefix: prefix, gateway: netip.MustParseAddr("2001:db8::2"), peer: "192.0.2.2",
+			}
+			b.filter = &RouteFilter{}
+
+			switch mode {
+			case "sync":
+				b.syncRoutes(t.Context())
+			case "reconfigure":
+				b.mu.Lock()
+				b.reEvaluateLearnedRoutes(t.Context(), b.peers)
+				b.replayGlobalRIB(t.Context(), b.peers)
+				b.mu.Unlock()
+			case "filter_update":
+				b.UpdateFilter(t.Context(), b.filter)
+			case "stop":
+				b.removeAllLearnedRoutes(t.Context())
+			case "peer_removal":
+				b.removeLearnedRoutesForPeer(t.Context(), "192.0.2.2")
+			}
+
+			if len(k.deleted) != 1 || k.deleted[0] != prefix || len(b.GetLearnedRoutes()) != 0 || len(k.replaced) != 0 {
+				t.Fatalf("mapped state survived or was reinstalled: deleted=%v learned=%v replaced=%v", k.deleted, b.GetLearnedRoutes(), k.replaced)
+			}
+		})
+	}
+}
+
+func TestLoadImportPrefixes_RejectsMappedEntries(t *testing.T) {
+	b, _ := newDestinationTestService(t)
+	b.importStore = destinationTestStore{
+		{Prefix: "::ffff:0:0/96", MaxLength: 128},
+		{Prefix: "::ffff:192.0.2.99/0", MaxLength: 128},
+		{Prefix: "::ffff:c000:263/128", MaxLength: 128},
+		{Prefix: "::/0", MaxLength: 128},
+		{Prefix: "192.0.2.99/24", MaxLength: 32},
+	}
+
+	entries, err := b.loadImportPrefixes(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(entries) != 2 || entries[0].Prefix.String() != "::/0" || entries[1].Prefix.String() != "192.0.2.0/24" {
+		t.Fatalf("unexpected import entries: %+v", entries)
+	}
+}
+
+func TestCleanStaleRoutes_PreviouslyMappedDestinations(t *testing.T) {
+	b, k := newDestinationTestService(t)
+	prefix := netip.MustParsePrefix("192.0.2.99/32")
+	k.managed = []kernel.ManagedRoute{
+		{Destination: prefix, Gateway: netip.MustParseAddr("2001:db8::2"), Priority: bgpRouteMetric},
+		{Destination: netip.MustParsePrefix("192.0.2.0/24"), Priority: 100},
+	}
+
+	b.cleanStaleRoutes(t.Context())
+
+	if len(k.deleted) != 1 || k.deleted[0] != prefix {
+		t.Fatalf("unexpected stale route deletions: %v", k.deleted)
 	}
 }

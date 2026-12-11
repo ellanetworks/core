@@ -403,6 +403,10 @@ func validateImportPrefixes(prefixes []BGPImportPrefix) error {
 			return fmt.Errorf("invalid prefix %q: must be valid CIDR notation", p.Prefix)
 		}
 
+		if prefix.Addr().Is4In6() {
+			return fmt.Errorf("invalid prefix %q: IPv4-mapped IPv6 prefixes are not supported", p.Prefix)
+		}
+
 		prefixLen := prefix.Bits()
 
 		maxPrefixLen := 32
