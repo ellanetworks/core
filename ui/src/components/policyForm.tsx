@@ -20,15 +20,15 @@ import { IMS_DATA_NETWORK_5QIS, IMS_SIGNALLING_5QI } from "@/utils/voice";
 const PER_PAGE = 100;
 
 export const NON_GBR_5QI_OPTIONS: { value: number; label: string }[] = [
-  { value: 5, label: "5 — IMS signalling" },
-  { value: 6, label: "6 — Buffered streaming, web browsing" },
-  { value: 7, label: "7 — Voice, live video, interactive gaming" },
-  { value: 8, label: "8 — Buffered streaming" },
-  { value: 9, label: "9 — Best effort (default)" },
-  { value: 69, label: "69 — Mission critical signalling" },
-  { value: 70, label: "70 — Mission critical data" },
-  { value: 79, label: "79 — V2X messages" },
-  { value: 80, label: "80 — Low latency eMBB" },
+  { value: 5, label: "5 · IMS signalling" },
+  { value: 6, label: "6 · Buffered streaming, web browsing" },
+  { value: 7, label: "7 · Voice, live video, interactive gaming" },
+  { value: 8, label: "8 · Buffered streaming" },
+  { value: 9, label: "9 · Best effort (default)" },
+  { value: 69, label: "69 · Mission critical signalling" },
+  { value: 70, label: "70 · Mission critical data" },
+  { value: 79, label: "79 · V2X messages" },
+  { value: 80, label: "80 · Low latency eMBB" },
 ];
 
 export const NON_GBR_5QI_VALUES = NON_GBR_5QI_OPTIONS.map((o) => o.value);

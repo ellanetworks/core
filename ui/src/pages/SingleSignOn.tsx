@@ -232,17 +232,18 @@ export default function SingleSignOn() {
       >
         {url || "Set the external URL first."}
       </Typography>
-      {url && (
-        <Tooltip title="Copy">
+      <Tooltip title="Copy">
+        <span>
           <IconButton
             size="small"
             aria-label={`Copy the ${label.charAt(0).toLowerCase()}${label.slice(1)}`}
+            disabled={!url}
             onClick={() => void copy(url, label)}
           >
             <ContentCopyIcon fontSize="small" />
           </IconButton>
-        </Tooltip>
-      )}
+        </span>
+      </Tooltip>
     </Stack>
   );
 
@@ -358,42 +359,45 @@ export default function SingleSignOn() {
             {
               label: "CA certificate",
               help: "Certificates trusted for the identity provider, instead of the system's.",
-              value:
-                data &&
-                (data.ca_certificates.length === 0 ? (
-                  "System"
-                ) : (
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    sx={{
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                    }}
-                  >
-                    <Stack spacing={0.5}>
-                      {data.ca_certificates.map((c) => (
+              value: data && (
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  sx={{
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <Stack spacing={0.5}>
+                    {data.ca_certificates.length === 0 ? (
+                      <Typography variant="body2">System</Typography>
+                    ) : (
+                      data.ca_certificates.map((c) => (
                         <Typography
                           key={c.subject + c.not_after}
                           variant="body2"
                         >
                           {c.subject} · expires {c.not_after.slice(0, 10)}
                         </Typography>
-                      ))}
-                    </Stack>
-                    <Tooltip title="Copy">
+                      ))
+                    )}
+                  </Stack>
+                  <Tooltip title="Copy">
+                    <span>
                       <IconButton
                         size="small"
                         aria-label="Copy the CA certificate"
+                        disabled={data.ca_certificates.length === 0}
                         onClick={() =>
                           void copy(data.ca_certificate, "CA certificate")
                         }
                       >
                         <ContentCopyIcon fontSize="small" />
                       </IconButton>
-                    </Tooltip>
-                  </Stack>
-                )),
+                    </span>
+                  </Tooltip>
+                </Stack>
+              ),
             },
             {
               label: "Trust email addresses",

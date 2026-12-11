@@ -62,7 +62,6 @@ const EditSliceModal: React.FC<EditSliceModalProps> = ({
       errorPrefix="Failed to update network slice"
       submitLabel="Update"
       submittingLabel="Updating..."
-      fullWidth={false}
     >
       <TextControl<FormValues> name="name" label="Name" disabled />
       <SliceIdentityFields autoFocusSst />

@@ -50,8 +50,14 @@ func boolOr(p *bool, def bool) bool {
 	return def
 }
 
+type ProfileListItem struct {
+	ProfileResponse
+	SubscriberCount int `json:"subscriber_count"`
+	PolicyCount     int `json:"policy_count"`
+}
+
 type ListProfilesResponse struct {
-	Items      []ProfileResponse `json:"items"`
+	Items      []ProfileListItem `json:"items"`
 	Page       int               `json:"page"`
 	PerPage    int               `json:"per_page"`
 	TotalCount int               `json:"total_count"`
@@ -87,14 +93,30 @@ func ListProfiles(dbInstance *db.Database) http.Handler {
 			return
 		}
 
-		items := make([]ProfileResponse, 0, len(dbProfiles))
+		items := make([]ProfileListItem, 0, len(dbProfiles))
 		for _, p := range dbProfiles {
-			items = append(items, ProfileResponse{
-				Name:           p.Name,
-				UeAmbrUplink:   p.UeAmbrUplink,
-				UeAmbrDownlink: p.UeAmbrDownlink,
-				Allow4G:        p.Allow4G,
-				Allow5G:        p.Allow5G,
+			subscribers, err := dbInstance.CountSubscribersInProfile(r.Context(), p.ID)
+			if err != nil {
+				writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list profiles", err, logger.APILog)
+				return
+			}
+
+			policies, err := dbInstance.CountPoliciesInProfile(r.Context(), p.ID)
+			if err != nil {
+				writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list profiles", err, logger.APILog)
+				return
+			}
+
+			items = append(items, ProfileListItem{
+				ProfileResponse: ProfileResponse{
+					Name:           p.Name,
+					UeAmbrUplink:   p.UeAmbrUplink,
+					UeAmbrDownlink: p.UeAmbrDownlink,
+					Allow4G:        p.Allow4G,
+					Allow5G:        p.Allow5G,
+				},
+				SubscriberCount: subscribers,
+				PolicyCount:     policies,
 			})
 		}
 

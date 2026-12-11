@@ -415,7 +415,7 @@ describe("Cluster page nodes table", () => {
 });
 
 describe("Cluster page row actions", () => {
-  it("offers only the actions that apply to each node", async () => {
+  it("disables the actions that do not apply to each node", async () => {
     seedStatus();
     seedAutopilot();
     api.get(MEMBERS, () => [
@@ -426,31 +426,37 @@ describe("Cluster page row actions", () => {
 
     await renderCluster();
 
+    const item = (menu: HTMLElement, name: RegExp) =>
+      within(menu).getByRole("menuitem", { name });
+
     const active = await openActions(await waitFor(() => row(1)));
-    expect(
-      within(active).getByRole("menuitem", { name: /Drain this node/ }),
-    ).toBeInTheDocument();
-    expect(
-      within(active).queryByRole("menuitem", { name: /Resume/ }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(active).queryByRole("menuitem", { name: /Promote/ }),
-    ).not.toBeInTheDocument();
+    expect(item(active, /Drain this node/)).not.toHaveAttribute(
+      "aria-disabled",
+    );
+    expect(item(active, /Resume this node/)).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(item(active, /Promote to Voter/)).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     await closeMenu();
 
     const drained = await openActions(row(2));
-    expect(
-      within(drained).getByRole("menuitem", { name: /Resume this node/ }),
-    ).toBeInTheDocument();
-    expect(
-      within(drained).queryByRole("menuitem", { name: /Drain/ }),
-    ).not.toBeInTheDocument();
+    expect(item(drained, /Resume this node/)).not.toHaveAttribute(
+      "aria-disabled",
+    );
+    expect(item(drained, /Drain this node/)).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     await closeMenu();
 
     const nonvoter = await openActions(row(3));
-    expect(
-      within(nonvoter).getByRole("menuitem", { name: /Promote to Voter/ }),
-    ).toBeInTheDocument();
+    expect(item(nonvoter, /Promote to Voter/)).not.toHaveAttribute(
+      "aria-disabled",
+    );
   });
 });
 

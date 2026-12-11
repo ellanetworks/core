@@ -82,7 +82,6 @@ const EditDataNetworkModal: React.FC<EditDataNetworkModalProps> = ({
       errorPrefix="Failed to update data network"
       submitLabel="Update"
       submittingLabel="Updating..."
-      fullWidth={false}
     >
       <TextControl<FormValues> name="name" label="Name" disabled />
       <DataNetworkFields autoFocusPool />

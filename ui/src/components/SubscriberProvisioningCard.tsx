@@ -54,7 +54,7 @@ const FieldRow: React.FC<{
     sx={{
       display: "flex",
       alignItems: "center",
-      py: 0.75,
+      py: 0.25,
       minHeight: 40,
       "&:not(:last-child)": {
         borderBottom: "1px solid",
@@ -72,7 +72,11 @@ const FieldRow: React.FC<{
       variant="body2"
       sx={{
         flex: 1,
+        minWidth: 0,
         wordBreak: wrapProse ? "break-word" : "break-all",
+        ...(obfuscated
+          ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "clip" }
+          : {}),
         ...(linkTo
           ? {
               color: (t: Theme) => t.palette.link,

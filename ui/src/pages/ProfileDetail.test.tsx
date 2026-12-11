@@ -52,12 +52,15 @@ const renderProfile = (role = "Admin") =>
     { initialEntries: ["/profiles/default"], auth: { role } },
   );
 
-const card = async () =>
-  within(
-    (await screen.findByText("IMS Service Profiles")).closest(
-      ".MuiCard-root",
-    ) as HTMLElement,
+const imsRow = async () =>
+  (await screen.findByText("IMS Service Profiles")).closest("tr")!;
+
+const openEdit = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(
+    await screen.findByRole("button", { name: "Edit configuration" }),
   );
+  return within(await screen.findByRole("dialog", { name: "Edit Profile" }));
+};
 
 const choose = async (
   user: ReturnType<typeof userEvent.setup>,
@@ -74,74 +77,72 @@ describe("ProfileDetail IMS service profiles", () => {
     api.get(SP_PATH, () => ({ mmtel: "volte", mcptt: null }));
     renderProfile();
 
-    const c = await card();
-    await c.findByText("volte");
-    expect(c.getAllByRole("row").map((r) => r.textContent)).toEqual([
-      "Registration SetService Profile",
-      "MMTel (voice, SMS)sip:+MSISDN, tel:+MSISDN, barred IMSIvolte",
-      "MCPTTsip:mcptt-MSISDNOff",
-    ]);
+    const row = await imsRow();
+    await within(row).findByText("volte");
+    expect(row).toHaveTextContent("MMTelvolteMCPTTNone");
   });
 
-  it("assigns service profiles", async () => {
+  it("explains an unassigned registration set on hover", async () => {
+    api.get(SP_PATH, () => ({ mmtel: "volte", mcptt: null }));
+    renderProfile();
+
+    const row = within(await imsRow());
+    await row.findByText("volte");
+    await userEvent.hover(row.getByText("None"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "MCPTT is off for subscribers on this profile",
+    );
+  });
+
+  it("assigns service profiles from the configuration dialog", async () => {
     const user = userEvent.setup();
     api.get(SP_PATH, () => ({ mmtel: "volte", mcptt: null }));
     api.put(SP_PATH, () => ({}));
+    api.put("/api/v1/profiles/default", () => ({}));
     renderProfile();
 
-    await (await card()).findByText("volte");
-    await user.click(
-      screen.getByRole("button", { name: "Edit IMS service profiles" }),
-    );
-    const dialog = within(
-      await screen.findByRole("dialog", { name: "Edit IMS Service Profiles" }),
-    );
+    await within(await imsRow()).findByText("volte");
+    const dialog = await openEdit(user);
     await choose(user, dialog, /MCPTT/, "mcptt");
-    await choose(user, dialog, /MMTel/, "None (basic calls only)");
+    await choose(user, dialog, /MMTel/, "None");
     await user.click(dialog.getByRole("button", { name: "Save" }));
 
-    await screen.findByText("IMS service profiles updated successfully.");
+    await screen.findByText("Profile updated successfully.");
     expect(api.requests(SP_PATH).find((r) => r.method === "PUT")?.body).toEqual(
       { mmtel: null, mcptt: "mcptt" },
     );
   });
 
-  it("points to the Integrations IMS tab when there is no service profile", async () => {
+  it("leaves the service profiles alone when they did not change", async () => {
     const user = userEvent.setup();
-    api.get(SP_PATH, () => ({}));
-    api.get("/api/v1/integrations/ims/service-profiles", () => ({ items: [] }));
+    api.get(SP_PATH, () => ({ mmtel: "volte", mcptt: null }));
+    api.put(SP_PATH, () => ({}));
+    api.put("/api/v1/profiles/default", () => ({}));
     renderProfile();
 
-    await (await card()).findByText("MMTel (voice, SMS)");
-    await user.click(
-      screen.getByRole("button", { name: "Edit IMS service profiles" }),
-    );
-    const dialog = within(
-      await screen.findByRole("dialog", { name: "Edit IMS Service Profiles" }),
-    );
-    expect(
-      await dialog.findByRole("link", { name: "Integrations › IMS tab" }),
-    ).toBeInTheDocument();
+    await within(await imsRow()).findByText("volte");
+    const dialog = await openEdit(user);
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+
+    await screen.findByText("Profile updated successfully.");
+    expect(api.requests(SP_PATH).some((r) => r.method === "PUT")).toBe(false);
   });
 
   it("shows the error when the server rejects the assignment", async () => {
     const user = userEvent.setup();
     api.get(SP_PATH, () => ({ mmtel: "volte" }));
-    api.put(SP_PATH, () => httpError(400, "Service profile not found: volte"));
+    api.put(SP_PATH, () => httpError(400, "Service profile not found: mcptt"));
+    api.put("/api/v1/profiles/default", () => ({}));
     renderProfile();
 
-    await (await card()).findByText("volte");
-    await user.click(
-      screen.getByRole("button", { name: "Edit IMS service profiles" }),
-    );
-    const dialog = within(
-      await screen.findByRole("dialog", { name: "Edit IMS Service Profiles" }),
-    );
+    await within(await imsRow()).findByText("volte");
+    const dialog = await openEdit(user);
+    await choose(user, dialog, /MCPTT/, "mcptt");
     await user.click(dialog.getByRole("button", { name: "Save" }));
 
     expect(
       await dialog.findByText(
-        "Failed to update IMS service profiles: Service profile not found: volte",
+        "Failed to update profile: Service profile not found: mcptt",
       ),
     ).toBeInTheDocument();
   });
@@ -150,9 +151,9 @@ describe("ProfileDetail IMS service profiles", () => {
     api.get(SP_PATH, () => ({ mmtel: "volte" }));
     renderProfile("Read Only");
 
-    await (await card()).findByText("volte");
+    await within(await imsRow()).findByText("volte");
     expect(
-      screen.queryByRole("button", { name: "Edit IMS service profiles" }),
+      screen.queryByRole("button", { name: "Edit configuration" }),
     ).not.toBeInTheDocument();
   });
 });

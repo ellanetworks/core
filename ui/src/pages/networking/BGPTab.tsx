@@ -3,7 +3,6 @@
 
 import React, { useState, useMemo, useCallback } from "react";
 import {
-  Alert,
   Box,
   Typography,
   Button,
@@ -59,22 +58,10 @@ import ListPageHeader from "@/components/ListPageHeader";
 import { useNetworkingContext } from "./types";
 import { PRODUCT } from "@/utils/product";
 
-const NoAdvertisedRoutesOverlay = () => (
-  <Stack
-    sx={{
-      alignItems: "center",
-      justifyContent: "center",
-      height: "100%",
-      p: 2,
-    }}
-  >
-    <Typography variant="body2" color="textSecondary">
-      No advertised routes
-    </Typography>
-  </Stack>
-);
-
-const advertisedGridSlots = { noRowsOverlay: NoAdvertisedRoutesOverlay };
+const natNote = (natDataNetworks: string[]) =>
+  natDataNetworks.length > 0
+    ? `Not advertised for data networks with NAT on: ${natDataNetworks.join(", ")}.`
+    : "";
 
 const getImportPolicyLabel = (prefixes: BGPImportPrefix[] | undefined) => {
   if (!prefixes || prefixes.length === 0) return "Deny All";
@@ -136,6 +123,7 @@ export default function BGPTab() {
   const natDataNetworks = [...new Set(pairs.map((p) => p.data_network))].filter(
     (dn) => pairs.filter((p) => p.data_network === dn).every((p) => p.nat),
   );
+  const advertisedNote = natNote(natDataNetworks);
 
   const [peersPagination, setPeersPagination] = useState<GridPaginationModel>({
     page: 0,
@@ -225,7 +213,7 @@ export default function BGPTab() {
         minWidth: 120,
         renderCell: (params: GridRenderCellParams<APIBGPPeer>) => {
           const state = params.row.state;
-          if (!state) return null;
+          if (!state) return "—";
           const label = state.charAt(0).toUpperCase() + state.slice(1);
           const text =
             state === "established" && params.row.uptime
@@ -302,7 +290,7 @@ export default function BGPTab() {
       minWidth: 180,
       renderCell: (params) => {
         const imsi = params.value as string;
-        if (!imsi) return null;
+        if (!imsi) return "—";
         return (
           <Box
             sx={{
@@ -429,7 +417,7 @@ export default function BGPTab() {
                     </TableRow>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>Router ID</TableCell>
-                      <TableCell>{settings.routerID || "N/A"}</TableCell>
+                      <TableCell>{settings.routerID || "—"}</TableCell>
                     </TableRow>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>
@@ -486,14 +474,8 @@ export default function BGPTab() {
         <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
           Routes currently announced to BGP peers. These are derived from active
           sessions and cannot be edited directly.
+          {advertisedNote && ` ${advertisedNote}`}
         </Typography>
-
-        {natDataNetworks.length > 0 && (
-          <Alert severity="info" sx={{ mb: 2 }}>
-            Subscriber routes are not advertised for data networks with NAT on:{" "}
-            {natDataNetworks.join(", ")}.
-          </Alert>
-        )}
 
         <QueryState query={advertisedQuery} resource="advertised routes">
           {() => (
@@ -502,7 +484,6 @@ export default function BGPTab() {
               columns={advertisedColumns}
               paginationModel={advertisedPagination}
               onPaginationModelChange={setAdvertisedPagination}
-              slots={advertisedGridSlots}
             />
           )}
         </QueryState>

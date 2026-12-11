@@ -11,8 +11,13 @@ export type APIProfile = {
   allow_5g: boolean;
 };
 
+export type APIProfileListItem = APIProfile & {
+  subscriber_count: number;
+  policy_count: number;
+};
+
 export type ListProfilesResponse = {
-  items: APIProfile[];
+  items: APIProfileListItem[];
   page: number;
   per_page: number;
   total_count: number;

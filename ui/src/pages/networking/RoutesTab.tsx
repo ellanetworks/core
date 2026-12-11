@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import { useState, useMemo, useCallback } from "react";
-import { Box, Button, Chip } from "@mui/material";
+import { Box, Button, Chip, IconButton, Tooltip } from "@mui/material";
 import { Delete as DeleteIcon } from "@mui/icons-material";
 import { useQuery } from "@tanstack/react-query";
 import {
   type GridColDef,
-  GridActionsCellItem,
   type GridRenderCellParams,
   type GridPaginationModel,
 } from "@mui/x-data-grid";
@@ -110,20 +109,30 @@ export default function RoutesTab() {
             {
               field: "actions",
               headerName: "Actions",
-              type: "actions",
               width: 100,
+              sortable: false,
               disableColumnMenu: true,
-              getActions: (p: { row: APIRoute }) =>
-                p.row.source === "bgp"
-                  ? []
-                  : [
-                      <GridActionsCellItem
-                        key="delete"
-                        icon={<DeleteIcon color="primary" />}
-                        label="Delete"
+              renderCell: (p: GridRenderCellParams<APIRoute>) => (
+                <Box
+                  sx={{ display: "flex", alignItems: "center", height: "100%" }}
+                >
+                  <Tooltip
+                    title={p.row.source === "bgp" ? "Learned via BGP" : ""}
+                  >
+                    <span>
+                      <IconButton
+                        color="primary"
+                        size="small"
+                        aria-label="Delete"
+                        disabled={p.row.source === "bgp"}
                         onClick={() => handleRequestDelete(p.row.id)}
-                      />,
-                    ],
+                      >
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                </Box>
+              ),
             } as GridColDef<APIRoute>,
           ]
         : []),

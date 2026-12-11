@@ -2,23 +2,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import React, { useState } from "react";
-import {
-  Alert,
-  Box,
-  Button,
-  IconButton,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
-  Tooltip,
-  Typography,
-} from "@mui/material";
+import { Box, Button, IconButton, Tooltip, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
 import { useQueryClient } from "@tanstack/react-query";
+import { type GridColDef, type GridRenderCellParams } from "@mui/x-data-grid";
+import EntityGrid from "@/components/grid/EntityGrid";
 import ServeOnSliceModal from "@/components/ServeOnSliceModal";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import { deleteSliceDataNetwork } from "@/queries/slice_data_networks";
@@ -54,6 +44,92 @@ const DataNetworkSlices: React.FC<DataNetworkSlicesProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const served = pairs.filter((p) => p.data_network === dataNetwork);
+
+  const enabled = (value: boolean) => (value ? "Enabled" : "Disabled");
+  const columns: GridColDef<SliceDataNetwork>[] = [
+    {
+      field: "slice",
+      headerName: "Slice",
+      flex: 1,
+      minWidth: 140,
+      renderCell: (params: GridRenderCellParams<SliceDataNetwork>) => {
+        const snssai = snssais[params.row.slice];
+        return (
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              height: "100%",
+              gap: 1,
+            }}
+          >
+            <Typography variant="body2">{params.row.slice}</Typography>
+            {snssai && (
+              <Typography variant="caption" color="textSecondary">
+                {`SST ${snssai.sst}`}
+                {snssai.sd && ` · SD ${snssai.sd}`}
+              </Typography>
+            )}
+          </Box>
+        );
+      },
+    },
+    {
+      field: "nat",
+      headerName: "NAT",
+      flex: 0.6,
+      minWidth: 90,
+      valueGetter: (_v, row) => enabled(row.nat),
+    },
+    {
+      field: "local_switch",
+      headerName: "Local switch",
+      flex: 0.6,
+      minWidth: 110,
+      valueGetter: (_v, row) => enabled(row.local_switch),
+    },
+    {
+      field: "network_instance",
+      headerName: "Network instance",
+      flex: 0.8,
+      minWidth: 140,
+      valueGetter: (_v, row) => row.network_instance || "default",
+    },
+    ...(canEdit
+      ? [
+          {
+            field: "actions",
+            headerName: "Actions",
+            width: 100,
+            sortable: false,
+            renderCell: (params: GridRenderCellParams<SliceDataNetwork>) => (
+              <Box
+                sx={{ display: "flex", alignItems: "center", height: "100%" }}
+              >
+                <IconButton
+                  color="primary"
+                  size="small"
+                  aria-label={`Edit ${params.row.slice}`}
+                  onClick={() => setEditing(params.row)}
+                >
+                  <EditIcon fontSize="small" />
+                </IconButton>
+                <Tooltip title="Stop serving on this slice">
+                  <IconButton
+                    color="primary"
+                    size="small"
+                    aria-label={`Stop serving on ${params.row.slice}`}
+                    onClick={() => setRemoving(params.row.slice)}
+                  >
+                    <DeleteIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </Box>
+            ),
+          } as GridColDef<SliceDataNetwork>,
+        ]
+      : []),
+  ];
   const unserved = slices.filter((s) => !served.some((p) => p.slice === s));
   const serveBlocked =
     emergency && served.length > 0
@@ -111,68 +187,13 @@ const DataNetworkSlices: React.FC<DataNetworkSlicesProps> = ({
       <Typography variant="body2" color="textSecondary" sx={{ mb: 1.5 }}>
         The slices on which phones can use this data network.
       </Typography>
-      {served.length === 0 && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          No slice serves this data network yet, so no policy can use it.
-        </Alert>
-      )}
-      {served.length > 0 && (
-        <Table size="small" sx={{ mb: 2 }}>
-          <TableHead>
-            <TableRow>
-              <TableCell>Slice</TableCell>
-              <TableCell>NAT</TableCell>
-              <TableCell>Local switch</TableCell>
-              <TableCell>Network instance</TableCell>
-              {canEdit && <TableCell align="right">Actions</TableCell>}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {served.map((p) => (
-              <TableRow key={p.slice}>
-                <TableCell>
-                  {p.slice}
-                  {snssais[p.slice] && (
-                    <Typography
-                      variant="caption"
-                      color="textSecondary"
-                      component="div"
-                    >
-                      {`SST ${snssais[p.slice].sst}`}
-                      {snssais[p.slice].sd && ` · SD ${snssais[p.slice].sd}`}
-                    </Typography>
-                  )}
-                </TableCell>
-                <TableCell>{p.nat ? "Enabled" : "Disabled"}</TableCell>
-                <TableCell>{p.local_switch ? "Enabled" : "Disabled"}</TableCell>
-                <TableCell>{p.network_instance || "default"}</TableCell>
-                {canEdit && (
-                  <TableCell align="right">
-                    <IconButton
-                      color="primary"
-                      size="small"
-                      aria-label={`Edit ${p.slice}`}
-                      onClick={() => setEditing(p)}
-                    >
-                      <EditIcon fontSize="small" />
-                    </IconButton>
-                    <Tooltip title="Stop serving on this slice">
-                      <IconButton
-                        color="primary"
-                        size="small"
-                        aria-label={`Stop serving on ${p.slice}`}
-                        onClick={() => setRemoving(p.slice)}
-                      >
-                        <DeleteIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                  </TableCell>
-                )}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
+      <EntityGrid<SliceDataNetwork>
+        rows={served}
+        columns={columns}
+        getRowId={(row) => row.slice}
+        hideFooter
+        variant="embedded"
+      />
       {removing && (
         <DeleteConfirmationModal
           open

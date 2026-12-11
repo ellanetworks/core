@@ -32,7 +32,9 @@ This path returns the list of profiles.
                 "ue_ambr_uplink": "1 Gbps",
                 "ue_ambr_downlink": "1 Gbps",
                 "allow_4g": true,
-                "allow_5g": true
+                "allow_5g": true,
+                "subscriber_count": 42,
+                "policy_count": 2
             }
         ],
         "page": 1,

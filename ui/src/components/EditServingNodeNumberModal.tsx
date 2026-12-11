@@ -63,7 +63,6 @@ const EditServingNodeNumberModal: React.FC<EditServingNodeNumberModalProps> = ({
       errorPrefix="Failed to update SMS settings"
       submitLabel="Update"
       submittingLabel="Updating..."
-      fullWidth={false}
     >
       <TextControl<FormValues>
         name="servingNodeNumber"

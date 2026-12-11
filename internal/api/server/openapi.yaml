@@ -6210,13 +6210,26 @@ components:
         result:
           $ref: "#/components/schemas/Profile"
 
+    ProfileListItem:
+      allOf:
+        - $ref: "#/components/schemas/Profile"
+        - type: object
+          properties:
+            subscriber_count:
+              type: integer
+              description: "Number of subscribers using this profile."
+            policy_count:
+              type: integer
+              description: "Number of policies in this profile."
+          required: [subscriber_count, policy_count]
+
     ListProfilesResponse:
       type: object
       properties:
         items:
           type: array
           items:
-            $ref: "#/components/schemas/Profile"
+            $ref: "#/components/schemas/ProfileListItem"
         page:
           type: integer
         per_page:

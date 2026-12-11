@@ -94,7 +94,6 @@ const CreateDataNetworkModal: React.FC<CreateDataNetworkModalProps> = ({
       errorPrefix="Failed to create data network"
       submitLabel="Create"
       submittingLabel="Creating..."
-      fullWidth={false}
     >
       <TextControl<FormValues> name="name" label="Name" autoFocus />
       <DataNetworkFields />

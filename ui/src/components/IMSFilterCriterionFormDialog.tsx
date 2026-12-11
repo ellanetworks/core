@@ -414,7 +414,8 @@ const ConditionRow: React.FC<{
       )}
       {condition.type === "sessionCase" && condition.operator === "is_not" && (
         <Alert severity="warning" sx={{ mt: 1 }}>
-          This also matches session cases that later 3GPP releases add.
+          This also matches session cases added in later versions of the
+          standard.
         </Alert>
       )}
     </Box>

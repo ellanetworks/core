@@ -14,8 +14,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
-  TableHead,
   TableRow,
   Tooltip,
   Typography,
@@ -32,6 +30,7 @@ import {
   type GridPaginationModel,
   type GridRenderCellParams,
 } from "@mui/x-data-grid";
+import GridLink from "@/components/grid/GridLink";
 import EntityGrid, { EMBEDDED_GRID_HEIGHT } from "@/components/grid/EntityGrid";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -42,13 +41,11 @@ import {
   deleteStaticIp,
   listFramedRoutes,
   deleteFramedRoute,
+  type FramedRoute,
   type APIDataNetwork,
   type APIIPAllocation,
 } from "@/queries/data_networks";
-import {
-  listRoamerPartners,
-  listRoamersByDataNetwork,
-} from "@/queries/roamers";
+import { listRoamerPartners } from "@/queries/roamers";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSnackbar } from "@/contexts/SnackbarContext";
 import EditDataNetworkModal from "@/components/EditDataNetworkModal";
@@ -58,13 +55,10 @@ import { getInterfaces } from "@/queries/interfaces";
 import CreateStaticIpModal from "@/components/CreateStaticIpModal";
 import CreateFramedRouteModal from "@/components/CreateFramedRouteModal";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
-import EmptyState from "@/components/EmptyState";
 import QueryState from "@/components/QueryState";
-import RoamersSection from "@/components/RoamersSection";
 import {
   MAX_WIDTH,
   PAGE_PADDING_X,
-  TABLE_CONTAINER_SX,
   columnsMinWidth,
   splitGridColumns,
 } from "@/utils/layout";
@@ -235,6 +229,79 @@ const DataNetworkDetail: React.FC = () => {
       </Typography>
     );
 
+  const framedColumns: GridColDef<FramedRoute>[] = [
+    {
+      field: "imsi",
+      headerName: "Subscriber",
+      flex: 1,
+      minWidth: 160,
+      renderCell: (params: GridRenderCellParams<FramedRoute>) => (
+        <GridLink to={`/subscribers/${params.row.imsi}`}>
+          {params.row.imsi}
+        </GridLink>
+      ),
+    },
+    {
+      field: "ipv4",
+      headerName: "IPv4 prefixes",
+      flex: 1,
+      minWidth: 160,
+      sortable: false,
+      renderCell: (params: GridRenderCellParams<FramedRoute>) => (
+        <Box sx={{ py: 1 }}>{renderPrefixChips(params.row.ipv4)}</Box>
+      ),
+    },
+    {
+      field: "ipv6",
+      headerName: "IPv6 prefixes",
+      flex: 1,
+      minWidth: 160,
+      sortable: false,
+      renderCell: (params: GridRenderCellParams<FramedRoute>) => (
+        <Box sx={{ py: 1 }}>{renderPrefixChips(params.row.ipv6)}</Box>
+      ),
+    },
+    ...(canEdit
+      ? [
+          {
+            field: "actions",
+            headerName: "Actions",
+            width: 100,
+            sortable: false,
+            renderCell: (params: GridRenderCellParams<FramedRoute>) => (
+              <Box
+                sx={{ display: "flex", alignItems: "center", height: "100%" }}
+              >
+                <IconButton
+                  color="primary"
+                  size="small"
+                  aria-label="Edit framed routes"
+                  onClick={() =>
+                    setFramedModal({
+                      mode: "edit",
+                      imsi: params.row.imsi,
+                      ipv4: params.row.ipv4 ?? [],
+                      ipv6: params.row.ipv6 ?? [],
+                    })
+                  }
+                >
+                  <EditIcon fontSize="small" />
+                </IconButton>
+                <IconButton
+                  color="primary"
+                  size="small"
+                  aria-label="Delete framed routes"
+                  onClick={() => setDeleteFramed({ imsi: params.row.imsi })}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </Box>
+            ),
+          } as GridColDef<FramedRoute>,
+        ]
+      : []),
+  ];
+
   const invalidateStaticIps = () => {
     queryClient.invalidateQueries({ queryKey: ["ipv4-allocations", name] });
     queryClient.invalidateQueries({ queryKey: ["ipv6-allocations", name] });
@@ -269,43 +336,49 @@ const DataNetworkDetail: React.FC = () => {
       headerName: "Actions",
       width: 100,
       renderCell: (params: GridRenderCellParams<APIIPAllocation>) => {
-        if (params.row.type !== "static") return null;
+        const dynamic = params.row.type !== "static";
 
         return (
           <Box sx={{ display: "flex", alignItems: "center", height: "100%" }}>
-            <IconButton
-              color="primary"
-              size="small"
-              aria-label="Edit static IP"
-              onClick={(e: React.MouseEvent) => {
-                e.stopPropagation();
-                setStaticModal({
-                  mode: "edit",
-                  imsi: params.row.imsi,
-                  ipVersion,
-                  address: params.row.address,
-                  active: params.row.session_id != null,
-                });
-              }}
-            >
-              <EditIcon fontSize="small" />
-            </IconButton>
-            <IconButton
-              size="small"
-              color="primary"
-              aria-label="Delete static IP"
-              onClick={(e: React.MouseEvent) => {
-                e.stopPropagation();
-                setDeleteStatic({
-                  imsi: params.row.imsi,
-                  ipVersion,
-                  address: params.row.address,
-                  active: params.row.session_id != null,
-                });
-              }}
-            >
-              <DeleteIcon fontSize="small" />
-            </IconButton>
+            <Tooltip title={dynamic ? "Dynamic allocation" : ""}>
+              <Box component="span" sx={{ display: "flex" }}>
+                <IconButton
+                  color="primary"
+                  size="small"
+                  aria-label="Edit static IP"
+                  disabled={dynamic}
+                  onClick={(e: React.MouseEvent) => {
+                    e.stopPropagation();
+                    setStaticModal({
+                      mode: "edit",
+                      imsi: params.row.imsi,
+                      ipVersion,
+                      address: params.row.address,
+                      active: params.row.session_id != null,
+                    });
+                  }}
+                >
+                  <EditIcon fontSize="small" />
+                </IconButton>
+                <IconButton
+                  size="small"
+                  color="primary"
+                  aria-label="Delete static IP"
+                  disabled={dynamic}
+                  onClick={(e: React.MouseEvent) => {
+                    e.stopPropagation();
+                    setDeleteStatic({
+                      imsi: params.row.imsi,
+                      ipVersion,
+                      address: params.row.address,
+                      active: params.row.session_id != null,
+                    });
+                  }}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </Box>
+            </Tooltip>
           </Box>
         );
       },
@@ -665,20 +738,18 @@ const DataNetworkDetail: React.FC = () => {
                           <TableCell sx={labelCellSx}>IPv4 Pool</TableCell>
                           <TableCell sx={valueCellSx}>
                             <Typography variant="body2">
-                              {dataNetwork.ipv4_pool}
+                              {dataNetwork.ipv4_pool || "—"}
                             </Typography>
                           </TableCell>
                         </TableRow>
-                        {dataNetwork.ipv6_pool && (
-                          <TableRow>
-                            <TableCell sx={labelCellSx}>IPv6 Pool</TableCell>
-                            <TableCell sx={valueCellSx}>
-                              <Typography variant="body2">
-                                {dataNetwork.ipv6_pool}
-                              </Typography>
-                            </TableCell>
-                          </TableRow>
-                        )}
+                        <TableRow>
+                          <TableCell sx={labelCellSx}>IPv6 Pool</TableCell>
+                          <TableCell sx={valueCellSx}>
+                            <Typography variant="body2">
+                              {dataNetwork.ipv6_pool || "—"}
+                            </Typography>
+                          </TableCell>
+                        </TableRow>
                         <TableRow>
                           <TableCell sx={labelCellSx}>DNS</TableCell>
                           <TableCell sx={valueCellSx}>
@@ -750,34 +821,38 @@ const DataNetworkDetail: React.FC = () => {
                             IPv4 Pool Utilization
                           </TableCell>
                           <TableCell sx={valueCellSx}>
-                            <Box
-                              sx={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: 1,
-                              }}
-                            >
-                              <LinearProgress
-                                variant="determinate"
-                                value={Math.min(utilPercent, 100)}
-                                sx={{ flex: 1, height: 8, borderRadius: 4 }}
-                              />
-                              <Typography
-                                variant="body2"
-                                sx={{ whiteSpace: "nowrap" }}
+                            {hasIpv4Pool ? (
+                              <Box
+                                sx={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 1,
+                                }}
                               >
-                                {allocated.toLocaleString()} /{" "}
-                                {poolSize.toLocaleString()}
-                              </Typography>
-                            </Box>
+                                <LinearProgress
+                                  variant="determinate"
+                                  value={Math.min(utilPercent, 100)}
+                                  sx={{ flex: 1, height: 8, borderRadius: 4 }}
+                                />
+                                <Typography
+                                  variant="body2"
+                                  sx={{ whiteSpace: "nowrap" }}
+                                >
+                                  {allocated.toLocaleString()} /{" "}
+                                  {poolSize.toLocaleString()}
+                                </Typography>
+                              </Box>
+                            ) : (
+                              <Typography variant="body2">—</Typography>
+                            )}
                           </TableCell>
                         </TableRow>
-                        {dataNetwork.ipv6_pool && (
-                          <TableRow>
-                            <TableCell sx={labelCellSx}>
-                              IPv6 Pool Utilization
-                            </TableCell>
-                            <TableCell sx={valueCellSx}>
+                        <TableRow>
+                          <TableCell sx={labelCellSx}>
+                            IPv6 Pool Utilization
+                          </TableCell>
+                          <TableCell sx={valueCellSx}>
+                            {hasIpv6Pool ? (
                               <Box
                                 sx={{
                                   display: "flex",
@@ -798,139 +873,198 @@ const DataNetworkDetail: React.FC = () => {
                                   {ipv6PoolSize.toLocaleString()}
                                 </Typography>
                               </Box>
-                            </TableCell>
-                          </TableRow>
-                        )}
+                            ) : (
+                              <Typography variant="body2">—</Typography>
+                            )}
+                          </TableCell>
+                        </TableRow>
                       </TableBody>
                     </Table>
                   </CardContent>
                 </Card>
               </Box>
 
-              {(hasIpv4Pool || hasIpv6Pool) && (
-                <Box sx={{ mt: 3 }}>
-                  <Box
-                    sx={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      mb: 1.5,
-                    }}
-                  >
-                    <Typography variant="h6">IP Allocations</Typography>
-                    {canEdit && (
-                      <Button
-                        variant="outlined"
-                        size="small"
-                        startIcon={<AddIcon />}
-                        onClick={() => setStaticModal({ mode: "create" })}
-                      >
-                        Add static IP
-                      </Button>
-                    )}
-                  </Box>
-                  <Box
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: allocationsGridTemplateColumns,
-                      gap: 2,
-                      alignItems: "start",
-                    }}
-                  >
-                    {hasIpv4Pool && (
-                      <Box>
-                        <Typography variant="subtitle1" sx={{ mb: 1 }}>
-                          {allocationRowCount === undefined
-                            ? "IPv4 Allocations"
-                            : `IPv4 Allocations (${allocationRowCount.toLocaleString()})`}
-                        </Typography>
-                        <QueryState
-                          query={allocationsQuery}
-                          resource="IPv4 allocations"
-                          loading={
-                            <Skeleton
-                              variant="rounded"
-                              height={EMBEDDED_GRID_HEIGHT}
-                            />
-                          }
-                          isEmpty={(data) => (data.total_count ?? 0) === 0}
-                          empty={
-                            <EmptyState
-                              primaryText="No IPv4 addresses yet"
-                              secondaryText="Addresses appear here once subscribers establish sessions on this pool."
-                            />
-                          }
-                        >
-                          {(data) => (
-                            <EntityGrid<APIIPAllocation>
-                              rows={data.items ?? []}
-                              columns={allocationColumns}
-                              getRowId={(row) => row.address}
-                              paginationMode="server"
-                              rowCount={data.total_count ?? 0}
-                              paginationModel={allocPaginationModel}
-                              onPaginationModelChange={setAllocPaginationModel}
-                              variant="embedded"
-                              height={EMBEDDED_GRID_HEIGHT}
-                            />
-                          )}
-                        </QueryState>
-                      </Box>
-                    )}
-                    {hasIpv6Pool && (
-                      <Box>
-                        <Typography variant="subtitle1" sx={{ mb: 1 }}>
-                          {ipv6AllocationRowCount === undefined
-                            ? "IPv6 Allocations"
-                            : `IPv6 Allocations (${ipv6AllocationRowCount.toLocaleString()})`}
-                        </Typography>
-                        <QueryState
-                          query={ipv6AllocationsQuery}
-                          resource="IPv6 allocations"
-                          loading={
-                            <Skeleton
-                              variant="rounded"
-                              height={EMBEDDED_GRID_HEIGHT}
-                            />
-                          }
-                          isEmpty={(data) => (data.total_count ?? 0) === 0}
-                          empty={
-                            <EmptyState
-                              primaryText="No IPv6 prefixes yet"
-                              secondaryText="Prefixes appear here once subscribers establish sessions on this pool."
-                            />
-                          }
-                        >
-                          {(data) => (
-                            <EntityGrid<APIIPAllocation>
-                              rows={data.items ?? []}
-                              columns={ipv6AllocationColumns}
-                              getRowId={(row) => row.address}
-                              paginationMode="server"
-                              rowCount={data.total_count ?? 0}
-                              paginationModel={ipv6AllocPaginationModel}
-                              onPaginationModelChange={
-                                setIpv6AllocPaginationModel
-                              }
-                              variant="embedded"
-                              height={EMBEDDED_GRID_HEIGHT}
-                            />
-                          )}
-                        </QueryState>
-                      </Box>
-                    )}
-                  </Box>
-                </Box>
+              {accessToken && name && (
+                <DataNetworkSlices
+                  accessToken={accessToken}
+                  dataNetwork={name}
+                  ims={dataNetwork.ims}
+                  emergency={dataNetwork.emergency}
+                  slices={sliceDataNetworks.slices}
+                  snssais={sliceDataNetworks.snssais}
+                  pairs={sliceDataNetworks.pairs}
+                  networkInstances={(
+                    interfacesQuery.data?.network_instances ?? []
+                  ).map((ni) => ni.name)}
+                  canEdit={canEdit}
+                  onError={(message) => showSnackbar(message, "error")}
+                />
               )}
 
-              <RoamersSection
-                title="Roamers"
-                queryKey={["roamers-by-data-network", name]}
-                fetchPage={(page, perPage) =>
-                  listRoamersByDataNetwork(accessToken!, name!, page, perPage)
-                }
-                enabled={authReady && !!accessToken && !!name}
-              />
+              <Box sx={{ mt: 3 }}>
+                <Box
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    mb: 1.5,
+                  }}
+                >
+                  <Typography variant="h6">IP Allocations</Typography>
+                  {canEdit && (
+                    <Tooltip
+                      title={
+                        hasIpv4Pool || hasIpv6Pool
+                          ? ""
+                          : "This data network has no IP pool."
+                      }
+                    >
+                      <span>
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          startIcon={<AddIcon />}
+                          onClick={() => setStaticModal({ mode: "create" })}
+                          disabled={!hasIpv4Pool && !hasIpv6Pool}
+                        >
+                          Add static IP
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  )}
+                </Box>
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: allocationsGridTemplateColumns,
+                    gap: 2,
+                    alignItems: "start",
+                  }}
+                >
+                  {hasIpv4Pool && (
+                    <Box>
+                      <Typography variant="subtitle1" sx={{ mb: 1 }}>
+                        {allocationRowCount === undefined
+                          ? "IPv4 Allocations"
+                          : `IPv4 Allocations (${allocationRowCount.toLocaleString()})`}
+                      </Typography>
+                      <QueryState
+                        query={allocationsQuery}
+                        resource="IPv4 allocations"
+                        loading={
+                          <Skeleton
+                            variant="rounded"
+                            height={EMBEDDED_GRID_HEIGHT}
+                          />
+                        }
+                      >
+                        {(data) => (
+                          <EntityGrid<APIIPAllocation>
+                            rows={data.items ?? []}
+                            columns={allocationColumns}
+                            getRowId={(row) => row.address}
+                            paginationMode="server"
+                            rowCount={data.total_count ?? 0}
+                            paginationModel={allocPaginationModel}
+                            onPaginationModelChange={setAllocPaginationModel}
+                            variant="embedded"
+                            height={
+                              (data.total_count ?? 0) === 0
+                                ? undefined
+                                : EMBEDDED_GRID_HEIGHT
+                            }
+                          />
+                        )}
+                      </QueryState>
+                    </Box>
+                  )}
+                  {hasIpv6Pool && (
+                    <Box>
+                      <Typography variant="subtitle1" sx={{ mb: 1 }}>
+                        {ipv6AllocationRowCount === undefined
+                          ? "IPv6 Allocations"
+                          : `IPv6 Allocations (${ipv6AllocationRowCount.toLocaleString()})`}
+                      </Typography>
+                      <QueryState
+                        query={ipv6AllocationsQuery}
+                        resource="IPv6 allocations"
+                        loading={
+                          <Skeleton
+                            variant="rounded"
+                            height={EMBEDDED_GRID_HEIGHT}
+                          />
+                        }
+                      >
+                        {(data) => (
+                          <EntityGrid<APIIPAllocation>
+                            rows={data.items ?? []}
+                            columns={ipv6AllocationColumns}
+                            getRowId={(row) => row.address}
+                            paginationMode="server"
+                            rowCount={data.total_count ?? 0}
+                            paginationModel={ipv6AllocPaginationModel}
+                            onPaginationModelChange={
+                              setIpv6AllocPaginationModel
+                            }
+                            variant="embedded"
+                            height={
+                              (data.total_count ?? 0) === 0
+                                ? undefined
+                                : EMBEDDED_GRID_HEIGHT
+                            }
+                          />
+                        )}
+                      </QueryState>
+                    </Box>
+                  )}
+                </Box>
+              </Box>
+
+              <Box sx={{ mt: 4 }}>
+                <Box
+                  sx={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    mb: 1.5,
+                  }}
+                >
+                  <Typography variant="h6">Framed Routes</Typography>
+                  {canEdit && (
+                    <Tooltip
+                      title={
+                        isNATEnabled
+                          ? "Framed routes require NAT to be disabled."
+                          : ""
+                      }
+                    >
+                      <span>
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          startIcon={<AddIcon />}
+                          onClick={() => setFramedModal({ mode: "create" })}
+                          disabled={isNATEnabled}
+                        >
+                          Add framed route
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  )}
+                </Box>
+                <QueryState query={framedRoutesQuery} resource="framed routes">
+                  {(framedRoutes) => (
+                    <EntityGrid<FramedRoute>
+                      rows={framedRoutes}
+                      columns={framedColumns}
+                      getRowId={(row) => row.imsi}
+                      getRowHeight={() => "auto"}
+                      hideFooter
+                      variant="embedded"
+                    />
+                  )}
+                </QueryState>
+              </Box>
 
               {isEditModalOpen && (
                 <EditDataNetworkModal
@@ -977,121 +1111,6 @@ const DataNetworkDetail: React.FC = () => {
           );
         }}
       </QueryState>
-
-      {accessToken && name && dataNetworkQuery.data && (
-        <DataNetworkSlices
-          accessToken={accessToken}
-          dataNetwork={name}
-          ims={dataNetworkQuery.data.ims}
-          emergency={dataNetworkQuery.data.emergency}
-          slices={sliceDataNetworks.slices}
-          snssais={sliceDataNetworks.snssais}
-          pairs={sliceDataNetworks.pairs}
-          networkInstances={(interfacesQuery.data?.network_instances ?? []).map(
-            (ni) => ni.name,
-          )}
-          canEdit={canEdit}
-          onError={(message) => showSnackbar(message, "error")}
-        />
-      )}
-
-      <Box sx={{ mt: 4 }}>
-        <Box
-          sx={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            mb: 1.5,
-          }}
-        >
-          <Typography variant="h6">Framed Routes</Typography>
-          {canEdit && (
-            <Tooltip
-              title={
-                isNATEnabled ? "Framed routes require NAT to be disabled." : ""
-              }
-            >
-              <span>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  startIcon={<AddIcon />}
-                  onClick={() => setFramedModal({ mode: "create" })}
-                  disabled={isNATEnabled}
-                >
-                  Add framed route
-                </Button>
-              </span>
-            </Tooltip>
-          )}
-        </Box>
-        <QueryState
-          query={framedRoutesQuery}
-          resource="framed routes"
-          isEmpty={(data) => data.length === 0}
-          empty={
-            <EmptyState
-              primaryText="No framed routes yet"
-              secondaryText={
-                canEdit
-                  ? "Add a framed route to forward subscriber prefixes."
-                  : "Ask an administrator to add a framed route."
-              }
-            />
-          }
-        >
-          {(framedRoutes) => (
-            <TableContainer sx={TABLE_CONTAINER_SX}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Subscriber (IMSI)</TableCell>
-                    <TableCell>IPv4 prefixes</TableCell>
-                    <TableCell>IPv6 prefixes</TableCell>
-                    {canEdit && <TableCell align="right">Actions</TableCell>}
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {framedRoutes.map((fr) => (
-                    <TableRow key={fr.imsi}>
-                      <TableCell>{fr.imsi}</TableCell>
-                      <TableCell>{renderPrefixChips(fr.ipv4)}</TableCell>
-                      <TableCell>{renderPrefixChips(fr.ipv6)}</TableCell>
-                      {canEdit && (
-                        <TableCell align="right">
-                          <IconButton
-                            color="primary"
-                            size="small"
-                            aria-label="Edit framed routes"
-                            onClick={() =>
-                              setFramedModal({
-                                mode: "edit",
-                                imsi: fr.imsi,
-                                ipv4: fr.ipv4 ?? [],
-                                ipv6: fr.ipv6 ?? [],
-                              })
-                            }
-                          >
-                            <EditIcon fontSize="small" />
-                          </IconButton>
-                          <IconButton
-                            color="primary"
-                            size="small"
-                            aria-label="Delete framed routes"
-                            onClick={() => setDeleteFramed({ imsi: fr.imsi })}
-                          >
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
-                        </TableCell>
-                      )}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          )}
-        </QueryState>
-      </Box>
 
       {isDeleteConfirmOpen && (
         <DeleteConfirmationModal

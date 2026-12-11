@@ -257,7 +257,7 @@ export default function EventDetails({
             aria-hidden
           />
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
-            {log?.protocol ?? "Protocol"} decoding is partial — some Information
+            {log?.protocol ?? "Protocol"} decoding is partial, some Information
             Elements may appear as raw values
           </Typography>
         </Box>

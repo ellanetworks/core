@@ -189,16 +189,11 @@ describe("Users and single sign-on", () => {
       await screen.findByRole("button", { name: "Set Password" }),
     ).toBeVisible();
     expect(
-      screen.getByText(
-        "This user has no password and signs in only with single sign-on.",
-      ),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "Remove Password" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Remove Password" }),
+    ).toBeDisabled();
   });
 
-  it("does not offer a password change on the profile of a user without a password", async () => {
+  it("disables the password change on the profile of a user without a password", async () => {
     api.get("/api/v1/users/me", () =>
       user({ password_set: false, oidc_linked: true }),
     );
@@ -214,14 +209,27 @@ describe("Users and single sign-on", () => {
       auth: { role: "Admin" },
     });
 
+    await screen.findByText("ops@ellanetworks.com");
     expect(
-      await screen.findByText(
-        "You sign in with single sign-on, and have no password.",
-      ),
-    ).toBeVisible();
+      screen.getByRole("button", { name: "Change Password" }),
+    ).toBeDisabled();
+  });
+
+  it("disables changes to the admin's own account", async () => {
+    const self = user({
+      email: "admin@ellanetworks.com",
+      role_id: RoleID.Admin,
+      oidc_linked: true,
+    });
+    serveDetail(self);
+    renderDetail(self.email);
+
     expect(
-      screen.queryByRole("button", { name: "Change Password" }),
-    ).not.toBeInTheDocument();
+      await screen.findByRole("button", { name: "Remove Password" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Unlink" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit role" })).toBeDisabled();
   });
 
   it("creates a user without a password", async () => {

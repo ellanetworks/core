@@ -28,6 +28,7 @@ interface UserAccountCardProps {
   onEdit?: () => void;
   fromGroups?: boolean;
   onUnlink?: () => void;
+  lockedReason?: string;
   link?: { label: string; href: string; onClick?: () => void };
 }
 
@@ -82,6 +83,7 @@ const UserAccountCard: React.FC<UserAccountCardProps> = ({
   onEdit,
   fromGroups = false,
   onUnlink,
+  lockedReason,
   link,
 }) => {
   const methods = signInMethods(user);
@@ -126,7 +128,10 @@ const UserAccountCard: React.FC<UserAccountCardProps> = ({
           <Box sx={{ flex: 1 }} />
           {canEdit && onEdit && (
             <Tooltip
-              title={fromGroups ? "The role comes from the user's groups." : ""}
+              title={
+                lockedReason ??
+                (fromGroups ? "The role comes from the user's groups." : "")
+              }
             >
               <span>
                 <IconButton
@@ -134,7 +139,7 @@ const UserAccountCard: React.FC<UserAccountCardProps> = ({
                   onClick={onEdit}
                   aria-label="Edit role"
                   color="primary"
-                  disabled={fromGroups}
+                  disabled={fromGroups || !!lockedReason}
                 >
                   <EditIcon fontSize="small" />
                 </IconButton>
@@ -170,15 +175,38 @@ const UserAccountCard: React.FC<UserAccountCardProps> = ({
             )}
           </Stack>
           <Box sx={{ flex: 1 }} />
-          {onUnlink && user.oidc_linked && (
-            <Button size="small" color="error" onClick={onUnlink}>
-              Unlink
-            </Button>
+          {onUnlink && (
+            <Tooltip
+              title={
+                lockedReason ??
+                (user.oidc_linked ? "" : "Not linked to single sign-on")
+              }
+            >
+              <span>
+                <Button
+                  size="small"
+                  color="error"
+                  onClick={onUnlink}
+                  disabled={!user.oidc_linked || !!lockedReason}
+                >
+                  Unlink
+                </Button>
+              </span>
+            </Tooltip>
           )}
-          {link && !user.oidc_linked && (
-            <Button size="small" href={link.href} onClick={link.onClick}>
-              {link.label}
-            </Button>
+          {link && (
+            <Tooltip title={user.oidc_linked ? "Already linked" : ""}>
+              <span>
+                <Button
+                  size="small"
+                  href={user.oidc_linked ? undefined : link.href}
+                  onClick={link.onClick}
+                  disabled={user.oidc_linked}
+                >
+                  {link.label}
+                </Button>
+              </span>
+            </Tooltip>
           )}
         </Box>
       </CardContent>

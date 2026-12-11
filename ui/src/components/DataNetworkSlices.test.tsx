@@ -57,6 +57,32 @@ describe("DataNetworkSlices", () => {
     expect(within(row).queryByRole("switch")).toBeNull();
   });
 
+  it("keeps the table when no slice serves the data network", () => {
+    renderWithProviders(
+      <DataNetworkSlices
+        accessToken="token"
+        dataNetwork="internet"
+        ims={false}
+        emergency={false}
+        slices={["default"]}
+        snssais={{ default: { sst: 1, sd: "" } }}
+        pairs={[]}
+        networkInstances={["default"]}
+        canEdit
+        onError={vi.fn()}
+      />,
+      { auth: {} },
+    );
+
+    expect(screen.getByRole("columnheader", { name: "Slice" })).toBeVisible();
+    expect(
+      screen.getByRole("cell", {
+        name: "No slice serves this data network yet, so no policy can use it.",
+      }),
+    ).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("edits the forwarding of one slice", async () => {
     const user = userEvent.setup();
     api.put("/api/v1/slices/:name/data-networks/:dn", () => ({}));

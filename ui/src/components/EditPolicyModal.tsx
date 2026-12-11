@@ -119,7 +119,6 @@ const EditPolicyModal: React.FC<EditPolicyModalProps> = ({
       errorPrefix="Failed to update policy"
       submitLabel="Update"
       submittingLabel="Updating..."
-      fullWidth={false}
     >
       <TextControl<FormValues> name="name" label="Name" disabled />
       <PolicyFields<FormValues>

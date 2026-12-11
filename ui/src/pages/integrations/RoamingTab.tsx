@@ -77,6 +77,8 @@ import NotListening from "@/components/NotListening";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXPIRY_WARNING_DAYS = 30;
 
+const N32_NOT_CONFIGURED = "N32 is not configured on this node";
+
 const N32_ADDRESS_HELP =
   "Where your 5G roaming partners' SEPPs connect to Ella Core over N32.";
 
@@ -366,6 +368,11 @@ export default function RoamingTab() {
 
   const anchors = sepp?.trustAnchors ?? [];
   const seppEnabled = !!listener?.configured;
+  const certificateLock = !seppEnabled
+    ? N32_NOT_CONFIGURED
+    : listener?.seppID === undefined
+      ? "This node has not joined the cluster yet"
+      : undefined;
   const n32Endpoint =
     listener?.listening && listener.address
       ? formatEndpoint(listener.address, listener.port)
@@ -452,123 +459,168 @@ export default function RoamingTab() {
                 </TableCell>
               </TableRow>
             )}
-            {listener && seppEnabled && (
-              <>
-                <TableRow>
-                  <TableCell sx={SETTING_CELL_SX}>Certificate</TableCell>
-                  <TableCell sx={VALUE_CELL_SX}>
-                    {ownCertificate?.notAfter ? (
-                      <>
-                        {ownCertificate.fqdn && (
-                          <OneLine text={ownCertificate.fqdn} />
-                        )}
-                        <InlineValue>
-                          <Typography
-                            variant="body2"
-                            color="textSecondary"
-                            component="span"
-                          >
-                            {[
-                              sourceLabels[ownCertificate.source],
-                              `Expires ${formatDateTime(ownCertificate.notAfter)}`,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </Typography>
-                          {now > 0 && (
-                            <ExpiryChip
-                              notAfter={ownCertificate.notAfter}
-                              now={now}
-                            />
-                          )}
-                        </InlineValue>
-                      </>
-                    ) : (
-                      <Muted />
+            <TableRow>
+              <TableCell sx={SETTING_CELL_SX}>Certificate</TableCell>
+              <TableCell sx={VALUE_CELL_SX}>
+                {seppEnabled && ownCertificate?.notAfter ? (
+                  <>
+                    {ownCertificate.fqdn && (
+                      <OneLine text={ownCertificate.fqdn} />
                     )}
-                  </TableCell>
-                  <TableCell sx={{ ...ACTION_CELL_SX, whiteSpace: "nowrap" }}>
-                    {canEdit && listener.seppID !== undefined && (
-                      <>
-                        <Tooltip title="Regenerate certificate" arrow>
-                          <IconButton
-                            size="small"
-                            onClick={() =>
-                              setRegenerate({
-                                kind: "certificate",
-                                seppID: listener.seppID!,
-                              })
-                            }
-                            aria-label="Regenerate certificate"
-                          >
-                            <RegenerateIcon fontSize="small" color="primary" />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title="Import certificate" arrow>
-                          <IconButton
-                            size="small"
-                            onClick={() => setImportSEPPID(listener.seppID!)}
-                            aria-label="Import certificate"
-                          >
-                            <ImportIcon fontSize="small" color="primary" />
-                          </IconButton>
-                        </Tooltip>
-                      </>
-                    )}
-                  </TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell sx={SETTING_CELL_SX}>Trust anchor</TableCell>
-                  <TableCell sx={VALUE_CELL_SX}>
-                    {anchors.length ? (
+                    <InlineValue>
                       <Typography
                         variant="body2"
                         color="textSecondary"
                         component="span"
                       >
-                        Give to your partners
+                        {[
+                          sourceLabels[ownCertificate.source],
+                          `Expires ${formatDateTime(ownCertificate.notAfter)}`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </Typography>
-                    ) : (
-                      <Muted />
-                    )}
-                  </TableCell>
-                  <TableCell sx={{ ...ACTION_CELL_SX, whiteSpace: "nowrap" }}>
-                    {canEdit && (
-                      <Tooltip title="Regenerate trust anchor" arrow>
+                      {now > 0 && (
+                        <ExpiryChip
+                          notAfter={ownCertificate.notAfter}
+                          now={now}
+                        />
+                      )}
+                    </InlineValue>
+                  </>
+                ) : (
+                  <Muted />
+                )}
+              </TableCell>
+              <TableCell sx={{ ...ACTION_CELL_SX, whiteSpace: "nowrap" }}>
+                {canEdit && (
+                  <>
+                    <Tooltip
+                      title={certificateLock ?? "Regenerate certificate"}
+                      arrow
+                    >
+                      <span>
                         <IconButton
                           size="small"
-                          onClick={() => setRegenerate({ kind: "ca" })}
-                          aria-label="Regenerate trust anchor"
-                        >
-                          <RegenerateIcon fontSize="small" color="primary" />
-                        </IconButton>
-                      </Tooltip>
-                    )}
-                    {anchors.map((anchor) => (
-                      <Tooltip
-                        key={anchor.fingerprint}
-                        title={<AnchorTooltip anchor={anchor} />}
-                        arrow
-                      >
-                        <IconButton
-                          size="small"
+                          disabled={!!certificateLock}
                           onClick={() =>
-                            downloadText(anchorFilename(anchor), anchor.pem)
+                            setRegenerate({
+                              kind: "certificate",
+                              seppID: listener!.seppID!,
+                            })
                           }
-                          aria-label={
-                            anchors.length > 1
-                              ? `Download trust anchor ${anchor.fingerprint}`
-                              : "Download trust anchor"
-                          }
+                          aria-label="Regenerate certificate"
                         >
-                          <DownloadIcon fontSize="small" color="primary" />
+                          <RegenerateIcon
+                            fontSize="small"
+                            color={certificateLock ? "disabled" : "primary"}
+                          />
                         </IconButton>
-                      </Tooltip>
-                    ))}
-                  </TableCell>
-                </TableRow>
-              </>
-            )}
+                      </span>
+                    </Tooltip>
+                    <Tooltip
+                      title={certificateLock ?? "Import certificate"}
+                      arrow
+                    >
+                      <span>
+                        <IconButton
+                          size="small"
+                          disabled={!!certificateLock}
+                          onClick={() => setImportSEPPID(listener!.seppID!)}
+                          aria-label="Import certificate"
+                        >
+                          <ImportIcon
+                            fontSize="small"
+                            color={certificateLock ? "disabled" : "primary"}
+                          />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                  </>
+                )}
+              </TableCell>
+            </TableRow>
+            <TableRow>
+              <TableCell sx={SETTING_CELL_SX}>Trust anchor</TableCell>
+              <TableCell sx={VALUE_CELL_SX}>
+                {seppEnabled && anchors.length ? (
+                  <Typography
+                    variant="body2"
+                    color="textSecondary"
+                    component="span"
+                  >
+                    Give to your partners
+                  </Typography>
+                ) : (
+                  <Muted />
+                )}
+              </TableCell>
+              <TableCell sx={{ ...ACTION_CELL_SX, whiteSpace: "nowrap" }}>
+                {canEdit && (
+                  <Tooltip
+                    title={
+                      seppEnabled
+                        ? "Regenerate trust anchor"
+                        : N32_NOT_CONFIGURED
+                    }
+                    arrow
+                  >
+                    <span>
+                      <IconButton
+                        size="small"
+                        disabled={!seppEnabled}
+                        onClick={() => setRegenerate({ kind: "ca" })}
+                        aria-label="Regenerate trust anchor"
+                      >
+                        <RegenerateIcon
+                          fontSize="small"
+                          color={seppEnabled ? "primary" : "disabled"}
+                        />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                )}
+                {(!seppEnabled || anchors.length === 0) && (
+                  <Tooltip
+                    title={
+                      seppEnabled ? "No trust anchor yet" : N32_NOT_CONFIGURED
+                    }
+                    arrow
+                  >
+                    <span>
+                      <IconButton
+                        size="small"
+                        disabled
+                        aria-label="Download trust anchor"
+                      >
+                        <DownloadIcon fontSize="small" color="disabled" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                )}
+                {(seppEnabled ? anchors : []).map((anchor) => (
+                  <Tooltip
+                    key={anchor.fingerprint}
+                    title={<AnchorTooltip anchor={anchor} />}
+                    arrow
+                  >
+                    <IconButton
+                      size="small"
+                      onClick={() =>
+                        downloadText(anchorFilename(anchor), anchor.pem)
+                      }
+                      aria-label={
+                        anchors.length > 1
+                          ? `Download trust anchor ${anchor.fingerprint}`
+                          : "Download trust anchor"
+                      }
+                    >
+                      <DownloadIcon fontSize="small" color="primary" />
+                    </IconButton>
+                  </Tooltip>
+                ))}
+              </TableCell>
+            </TableRow>
           </>
         }
       />
@@ -655,17 +707,30 @@ export default function RoamingTab() {
                   <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
                     {canEdit && (
                       <>
-                        {partner.n32 && (
-                          <Tooltip title="Restart N32 handshake" arrow>
+                        <Tooltip
+                          title={
+                            partner.n32
+                              ? "Restart N32 handshake"
+                              : partner.sepp
+                                ? "N32 is not configured on this node"
+                                : "This partner has no SEPP"
+                          }
+                          arrow
+                        >
+                          <span>
                             <IconButton
                               size="small"
+                              disabled={!partner.n32}
                               onClick={() => handshake(partner)}
                               aria-label={`Restart N32 handshake with ${partner.name}`}
                             >
-                              <SyncIcon fontSize="small" color="primary" />
+                              <SyncIcon
+                                fontSize="small"
+                                color={partner.n32 ? "primary" : "disabled"}
+                              />
                             </IconButton>
-                          </Tooltip>
-                        )}
+                          </span>
+                        </Tooltip>
                         <Tooltip title="Edit partner" arrow>
                           <IconButton
                             size="small"

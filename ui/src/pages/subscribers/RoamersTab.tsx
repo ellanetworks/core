@@ -182,7 +182,7 @@ const RoamersTab: React.FC = () => {
     setHasRoamers(unfilteredHasRows);
   }
 
-  const showSearch = appliedSearch !== "" || hasRoamers;
+  const canSearch = appliedSearch !== "" || hasRoamers;
 
   return (
     <Box sx={{ mt: 3 }}>
@@ -192,44 +192,43 @@ const RoamersTab: React.FC = () => {
         description="Subscribers of roaming partners registered on your network. Deregister a roamer to release it; it may register again."
         variant="section"
         filters={
-          showSearch && (
-            <TextField
-              label="Search"
-              type="search"
-              placeholder="IMSI or MSISDN"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              size="small"
-              sx={{
-                minWidth: 260,
-                '& input[type="search"]::-webkit-search-cancel-button': {
-                  display: "none",
-                },
-              }}
-              slotProps={{
-                htmlInput: { maxLength: MAX_SEARCH_LENGTH },
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon fontSize="small" />
-                    </InputAdornment>
-                  ),
-                  endAdornment: searchInput ? (
-                    <InputAdornment position="end">
-                      <IconButton
-                        aria-label="Clear search"
-                        size="small"
-                        edge="end"
-                        onClick={() => setSearchInput("")}
-                      >
-                        <ClearIcon fontSize="small" />
-                      </IconButton>
-                    </InputAdornment>
-                  ) : null,
-                },
-              }}
-            />
-          )
+          <TextField
+            disabled={!canSearch}
+            label="Search"
+            type="search"
+            placeholder="IMSI or MSISDN"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            size="small"
+            sx={{
+              minWidth: 340,
+              '& input[type="search"]::-webkit-search-cancel-button': {
+                display: "none",
+              },
+            }}
+            slotProps={{
+              htmlInput: { maxLength: MAX_SEARCH_LENGTH },
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" />
+                  </InputAdornment>
+                ),
+                endAdornment: searchInput ? (
+                  <InputAdornment position="end">
+                    <IconButton
+                      aria-label="Clear search"
+                      size="small"
+                      edge="end"
+                      onClick={() => setSearchInput("")}
+                    >
+                      <ClearIcon fontSize="small" />
+                    </IconButton>
+                  </InputAdornment>
+                ) : null,
+              },
+            }}
+          />
         }
       />
 

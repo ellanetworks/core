@@ -8,6 +8,7 @@ import {
   Card,
   CardContent,
   IconButton,
+  Link,
   Skeleton,
   Table,
   TableBody,
@@ -25,7 +26,9 @@ import {
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import { useTheme } from "@mui/material/styles";
 import { type GridColDef, type GridRenderCellParams } from "@mui/x-data-grid";
+import GridLink from "@/components/grid/GridLink";
 import EntityGrid from "@/components/grid/EntityGrid";
+import BitratePair from "@/components/BitratePair";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getProfile, deleteProfile, type APIProfile } from "@/queries/profiles";
 import {
@@ -36,10 +39,16 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useSnackbar } from "@/contexts/SnackbarContext";
 import EditProfileModal from "@/components/EditProfileModal";
-import ProfileIMSServiceProfilesCard from "@/components/ProfileIMSServiceProfilesCard";
+import {
+  getProfileIMSServiceProfiles,
+  imsRegistrationSetLabels,
+  imsRegistrationSets,
+  imsUnassignedHelp,
+  type IMSRegistrationSet,
+  type ProfileIMSServiceProfiles,
+} from "@/queries/ims";
 import CreatePolicyModal from "@/components/CreatePolicyModal";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
-import EmptyState from "@/components/EmptyState";
 import QueryState from "@/components/QueryState";
 import { MAX_WIDTH, PAGE_PADDING_X } from "@/utils/layout";
 import PageTitle from "@/components/PageTitle";
@@ -89,7 +98,39 @@ const ProfileDetail: React.FC = () => {
     retry: false,
   });
 
+  const imsServiceProfilesQuery = useQuery<ProfileIMSServiceProfiles>({
+    queryKey: ["profile-ims-service-profiles", name],
+    queryFn: () => getProfileIMSServiceProfiles(accessToken!, name!),
+    enabled: authReady && !!accessToken && !!name,
+    refetchInterval: 5000,
+    retry: false,
+  });
+
   const policyCount = policiesQuery.data?.items?.length;
+
+  const serviceProfileValue = (set: IMSRegistrationSet) => {
+    if (!imsServiceProfilesQuery.isSuccess) {
+      return <Typography variant="body2">—</Typography>;
+    }
+
+    const assigned = imsServiceProfilesQuery.data[set];
+
+    if (assigned) {
+      return (
+        <Link component={RouterLink} to="/integrations/ims" variant="body2">
+          {assigned}
+        </Link>
+      );
+    }
+
+    return (
+      <Tooltip title={imsUnassignedHelp[set]} arrow describeChild>
+        <Typography variant="body2" component="span">
+          None
+        </Typography>
+      </Tooltip>
+    );
+  };
 
   const handleDeleteConfirm = async () => {
     if (!name || !accessToken) return;
@@ -147,38 +188,48 @@ const ProfileDetail: React.FC = () => {
         headerName: "Data Network",
         flex: 1,
         minWidth: 100,
+        renderCell: (params: GridRenderCellParams<APIPolicy>) => (
+          <GridLink
+            to={`/networking/data-networks/${encodeURIComponent(params.row.data_network_name)}`}
+          >
+            {params.row.data_network_name}
+          </GridLink>
+        ),
       },
       {
         field: "slice_name",
         headerName: "Slice",
         flex: 1,
         minWidth: 100,
+        renderCell: (params: GridRenderCellParams<APIPolicy>) => (
+          <GridLink to="/networking/slices">{params.row.slice_name}</GridLink>
+        ),
       },
       {
         field: "session_ambr_uplink",
-        headerName: "Session Bitrate Uplink",
-        description: `Per-session uplink bitrate cap (Session AMBR). Enforced by ${PRODUCT.name}.`,
-        flex: 0.8,
-        minWidth: 100,
-      },
-      {
-        field: "session_ambr_downlink",
-        headerName: "Session Bitrate Downlink",
-        description: `Per-session downlink bitrate cap (Session AMBR). Enforced by ${PRODUCT.name}.`,
-        flex: 0.8,
-        minWidth: 100,
+        headerName: "Session Bitrate",
+        description: `Per-session uplink and downlink bitrate caps (Session AMBR). Enforced by ${PRODUCT.name}.`,
+        flex: 1.2,
+        minWidth: 180,
+        sortable: false,
+        renderCell: (params: GridRenderCellParams<APIPolicy>) => (
+          <BitratePair
+            uplink={params.row.session_ambr_uplink}
+            downlink={params.row.session_ambr_downlink}
+          />
+        ),
       },
       {
         field: "var5qi",
         headerName: "5QI",
-        description: "5G QoS Identifier — radio scheduling class",
+        description: "5G QoS Identifier, the radio scheduling class",
         width: 70,
       },
       {
         field: "arp",
         headerName: "ARP",
         description:
-          "Allocation and Retention Priority — admission control at session setup (1 = highest)",
+          "Allocation and Retention Priority, for admission control at session setup (1 = highest)",
         width: 70,
       },
     ],
@@ -250,6 +301,7 @@ const ProfileDetail: React.FC = () => {
                       color="primary"
                       onClick={() => setEditModalOpen(true)}
                       aria-label="Edit configuration"
+                      disabled={imsServiceProfilesQuery.isLoading}
                     >
                       <EditIcon fontSize="small" />
                     </IconButton>
@@ -263,11 +315,11 @@ const ProfileDetail: React.FC = () => {
                     <TableRow>
                       <TableCell sx={labelCellSx}>
                         <Tooltip
-                          title="Aggregate uplink cap across all of this subscriber's sessions (UE-AMBR). Enforced by the radio."
+                          title="Aggregate uplink and downlink caps across all of this subscriber's sessions (UE-AMBR). Enforced by the radio."
                           arrow
                           placement="top"
                         >
-                          <span>Bitrate Uplink</span>
+                          <span>Bitrate</span>
                         </Tooltip>
                       </TableCell>
                       <TableCell sx={valueCellSx}>
@@ -276,49 +328,43 @@ const ProfileDetail: React.FC = () => {
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "flex-end",
-                            gap: 0.5,
+                            gap: 2,
                           }}
                         >
-                          <NorthIcon
+                          <Box
                             sx={{
-                              fontSize: 16,
-                              color: (t) => t.palette.chart.uplink,
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 0.5,
                             }}
-                          />
-                          <Typography variant="body2">
-                            {profile.ue_ambr_uplink}
-                          </Typography>
-                        </Box>
-                      </TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell sx={labelCellSx}>
-                        <Tooltip
-                          title="Aggregate downlink cap across all of this subscriber's sessions (UE-AMBR). Enforced by the radio."
-                          arrow
-                          placement="top"
-                        >
-                          <span>Bitrate Downlink</span>
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell sx={valueCellSx}>
-                        <Box
-                          sx={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "flex-end",
-                            gap: 0.5,
-                          }}
-                        >
-                          <SouthIcon
+                          >
+                            <NorthIcon
+                              sx={{
+                                fontSize: 16,
+                                color: (t) => t.palette.chart.uplink,
+                              }}
+                            />
+                            <Typography variant="body2">
+                              {profile.ue_ambr_uplink}
+                            </Typography>
+                          </Box>
+                          <Box
                             sx={{
-                              fontSize: 16,
-                              color: (t) => t.palette.chart.downlink,
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 0.5,
                             }}
-                          />
-                          <Typography variant="body2">
-                            {profile.ue_ambr_downlink}
-                          </Typography>
+                          >
+                            <SouthIcon
+                              sx={{
+                                fontSize: 16,
+                                color: (t) => t.palette.chart.downlink,
+                              }}
+                            />
+                            <Typography variant="body2">
+                              {profile.ue_ambr_downlink}
+                            </Typography>
+                          </Box>
                         </Box>
                       </TableCell>
                     </TableRow>
@@ -346,6 +392,45 @@ const ProfileDetail: React.FC = () => {
                         </Box>
                       </TableCell>
                     </TableRow>
+                    <TableRow>
+                      <TableCell sx={labelCellSx}>
+                        <Tooltip
+                          title="IMS services subscribers on this profile get, for voice and for MCPTT."
+                          arrow
+                          placement="top"
+                        >
+                          <span>IMS Service Profiles</span>
+                        </Tooltip>
+                      </TableCell>
+                      <TableCell sx={valueCellSx}>
+                        <Box
+                          sx={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "flex-end",
+                            gap: 1,
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          {imsRegistrationSets.map((set) => (
+                            <Box
+                              key={set}
+                              sx={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 1,
+                                ml: 2,
+                              }}
+                            >
+                              <Typography variant="body2" color="textSecondary">
+                                {imsRegistrationSetLabels[set]}
+                              </Typography>
+                              {serviceProfileValue(set)}
+                            </Box>
+                          ))}
+                        </Box>
+                      </TableCell>
+                    </TableRow>
                   </TableBody>
                 </Table>
               </CardContent>
@@ -357,9 +442,11 @@ const ProfileDetail: React.FC = () => {
                 onClose={() => setEditModalOpen(false)}
                 onSuccess={() => {
                   profileQuery.refetch();
+                  imsServiceProfilesQuery.refetch();
                   showSnackbar("Profile updated successfully.", "success");
                 }}
                 initialData={profile}
+                imsServiceProfiles={imsServiceProfilesQuery.data}
               />
             )}
           </>
@@ -400,17 +487,6 @@ const ProfileDetail: React.FC = () => {
           query={policiesQuery}
           resource="policies for this profile"
           loading={<Skeleton variant="rounded" height={300} />}
-          isEmpty={(data) => (data.items?.length ?? 0) === 0}
-          empty={
-            <EmptyState
-              primaryText="No policies yet"
-              secondaryText={
-                canEdit
-                  ? "Add a policy to get started."
-                  : "Ask an administrator to add a policy."
-              }
-            />
-          }
         >
           {(data) => (
             <EntityGrid<APIPolicy>
@@ -422,13 +498,6 @@ const ProfileDetail: React.FC = () => {
           )}
         </QueryState>
       </Box>
-
-      {profileQuery.data && (
-        <ProfileIMSServiceProfilesCard
-          profileName={profileQuery.data.name}
-          canEdit={canEdit}
-        />
-      )}
 
       {isCreatePolicyOpen && (
         <CreatePolicyModal

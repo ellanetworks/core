@@ -59,7 +59,6 @@ const CreateSliceModal: React.FC<CreateSliceModalProps> = ({
       errorPrefix="Failed to create network slice"
       submitLabel="Create"
       submittingLabel="Creating..."
-      fullWidth={false}
     >
       <TextControl<FormValues> name="name" label="Name" autoFocus />
       <SliceIdentityFields />

@@ -46,7 +46,7 @@ func RotateSecret(dbInstance *db.Database, jwtSecret *JWTSecret) http.Handler { 
 			RotateSecretAction,
 			email,
 			getClientIP(r),
-			fmt.Sprintf("JWT secret rotated by %s — all user sessions invalidated", email),
+			fmt.Sprintf("JWT secret rotated by %s, all user sessions invalidated", email),
 		)
 
 		writeResponse(r.Context(), w, RotateSecretResponse{Message: "Secret rotated successfully. All user sessions have been invalidated."}, http.StatusOK, logger.APILog)

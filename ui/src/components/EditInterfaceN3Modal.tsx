@@ -79,7 +79,6 @@ const EditInterfaceN3Modal: React.FC<EditInterfaceN3ModalProps> = ({
       errorPrefix="Failed to update N3 external address"
       submitLabel="Update"
       submittingLabel="Updating..."
-      fullWidth={false}
     >
       <TextControl<FormValues>
         name="externalAddress"

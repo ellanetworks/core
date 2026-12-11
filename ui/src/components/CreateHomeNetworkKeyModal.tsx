@@ -93,7 +93,6 @@ const CreateHomeNetworkKeyModal: React.FC<CreateHomeNetworkKeyModalProps> = ({
       errorPrefix="Failed to create home network key"
       submitLabel="Create"
       submittingLabel="Creating..."
-      fullWidth={false}
     >
       <NumberControl<FormValues>
         name="keyIdentifier"

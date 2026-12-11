@@ -59,7 +59,7 @@ const ViewBGPPeerModal: React.FC<ViewBGPPeerModalProps> = ({
       fullWidth
     >
       <DialogTitle id="view-bgp-peer-modal-title">
-        BGP Peer — {peer.address}
+        BGP Peer {peer.address}
       </DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
@@ -84,14 +84,12 @@ const ViewBGPPeerModal: React.FC<ViewBGPPeerModalProps> = ({
             <Typography variant="body2">{peer.holdTime}s</Typography>
           </Stack>
 
-          {peer.description && (
-            <Stack direction="row" sx={{ justifyContent: "space-between" }}>
-              <Typography variant="body2" color="textSecondary">
-                Description
-              </Typography>
-              <Typography variant="body2">{peer.description}</Typography>
-            </Stack>
-          )}
+          <Stack direction="row" sx={{ justifyContent: "space-between" }}>
+            <Typography variant="body2" color="textSecondary">
+              Description
+            </Typography>
+            <Typography variant="body2">{peer.description || "—"}</Typography>
+          </Stack>
 
           <Stack direction="row" sx={{ justifyContent: "space-between" }}>
             <Typography variant="body2" color="textSecondary">
@@ -160,52 +158,46 @@ const ViewBGPPeerModal: React.FC<ViewBGPPeerModalProps> = ({
             </TableContainer>
           )}
 
-          {rejectedPrefixes.length > 0 && (
-            <>
-              <Button
-                size="small"
-                onClick={() => setShowRejected(!showRejected)}
-                startIcon={<LockIcon fontSize="small" />}
-                endIcon={
-                  showRejected ? (
-                    <ExpandLessIcon fontSize="small" />
-                  ) : (
-                    <ExpandMoreIcon fontSize="small" />
-                  )
-                }
-                sx={{
-                  justifyContent: "flex-start",
-                  textTransform: "none",
-                  color: "text.secondary",
-                }}
-              >
-                {rejectedPrefixes.length} rejected{" "}
-                {rejectedPrefixes.length === 1 ? "prefix" : "prefixes"} (system)
-              </Button>
-              <Collapse in={showRejected}>
-                <Typography
-                  variant="body2"
-                  color="textSecondary"
-                  sx={{ mb: 1 }}
-                >
-                  These prefixes are always rejected regardless of import
-                  policy.
-                </Typography>
-                <TableContainer>
-                  <Table size="small">
-                    <TableBody>
-                      {rejectedPrefixes.map((f, i) => (
-                        <TableRow key={i} sx={{ opacity: 0.7 }}>
-                          <TableCell>{f.prefix}</TableCell>
-                          <TableCell>{f.description}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </Collapse>
-            </>
-          )}
+          <>
+            <Button
+              size="small"
+              disabled={rejectedPrefixes.length === 0}
+              onClick={() => setShowRejected(!showRejected)}
+              startIcon={<LockIcon fontSize="small" />}
+              endIcon={
+                showRejected ? (
+                  <ExpandLessIcon fontSize="small" />
+                ) : (
+                  <ExpandMoreIcon fontSize="small" />
+                )
+              }
+              sx={{
+                justifyContent: "flex-start",
+                textTransform: "none",
+                color: "text.secondary",
+              }}
+            >
+              {rejectedPrefixes.length} rejected{" "}
+              {rejectedPrefixes.length === 1 ? "prefix" : "prefixes"} (system)
+            </Button>
+            <Collapse in={showRejected}>
+              <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>
+                These prefixes are always rejected regardless of import policy.
+              </Typography>
+              <TableContainer>
+                <Table size="small">
+                  <TableBody>
+                    {rejectedPrefixes.map((f, i) => (
+                      <TableRow key={i} sx={{ opacity: 0.7 }}>
+                        <TableCell>{f.prefix}</TableCell>
+                        <TableCell>{f.description}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </Collapse>
+          </>
         </Stack>
       </DialogContent>
       <DialogActions>

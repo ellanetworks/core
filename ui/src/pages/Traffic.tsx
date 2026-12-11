@@ -8,7 +8,6 @@ import {
   Button,
   Typography,
   CircularProgress,
-  Alert,
   TextField,
   MenuItem,
   IconButton,
@@ -97,10 +96,25 @@ import TimeRangePicker, {
 } from "@/components/TimeRangePicker";
 import { useDebouncedState } from "@/hooks/useDebouncedState";
 
+const NoChartData: React.FC = () => (
+  <Box
+    sx={{
+      height: 300,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+    }}
+  >
+    <Typography variant="body2" color="textSecondary">
+      No data
+    </Typography>
+  </Box>
+);
+
 const renderSubscriberLink = (params: any) => {
   const imsi = params.value as string;
   const action = params.row?.action as string | undefined;
-  if (!imsi) return null;
+  if (!imsi) return "—";
 
   const srOnlyStyle: React.CSSProperties = {
     position: "absolute",
@@ -635,7 +649,7 @@ const Traffic: React.FC = () => {
         width: 110,
         renderCell: (params) => {
           const dir = params.value as string;
-          if (!dir) return null;
+          if (!dir) return "—";
           const Icon = dir === "uplink" ? NorthIcon : SouthIcon;
           const title = dir === "uplink" ? "Uplink" : "Downlink";
           const color =
@@ -734,7 +748,7 @@ const Traffic: React.FC = () => {
         minWidth: 80,
         renderCell: (params) => {
           const value = params.value as number;
-          if (value == null) return null;
+          if (value == null) return "—";
           return (
             <Box
               sx={{
@@ -781,7 +795,7 @@ const Traffic: React.FC = () => {
           const formatted = value ? formatDateTime(value) : "";
           const action = (params.row as FlowReport).action;
           const ariaLabel =
-            action === "drop" ? `${formatted} — Dropped flow` : formatted;
+            action === "drop" ? `${formatted}, dropped flow` : formatted;
           return (
             <Box component="span" aria-label={ariaLabel} sx={{ width: "100%" }}>
               {formatted}
@@ -799,7 +813,7 @@ const Traffic: React.FC = () => {
           const formatted = value ? formatDateTime(value) : "";
           const action = (params.row as FlowReport).action;
           const ariaLabel =
-            action === "drop" ? `${formatted} — Dropped flow` : formatted;
+            action === "drop" ? `${formatted}, dropped flow` : formatted;
           return (
             <Box component="span" aria-label={ariaLabel} sx={{ width: "100%" }}>
               {formatted}
@@ -937,7 +951,7 @@ const Traffic: React.FC = () => {
         >
           <PageTitle title="Traffic" />
           <Typography variant="body1" color="textSecondary">
-            Monitor network traffic — view aggregated data usage and individual
+            Monitor network traffic: view aggregated data usage and individual
             flow records collected by the user plane.
           </Typography>
 
@@ -1061,13 +1075,6 @@ const Traffic: React.FC = () => {
                 />
               </Box>
 
-              {usageRows.length >= USAGE_SUBSCRIBER_LIMIT && (
-                <Alert severity="info">
-                  Showing the {USAGE_SUBSCRIBER_LIMIT} subscribers with the most
-                  usage. Select a subscriber to see one not listed.
-                </Alert>
-              )}
-
               <EntityGrid<UsageRow>
                 rows={usageRows}
                 columns={usageColumns}
@@ -1076,6 +1083,12 @@ const Traffic: React.FC = () => {
                 onPaginationModelChange={setUsagePaginationModel}
                 columnVisibilityModel={{ subscriber: !isSmDown }}
               />
+              {usageRows.length >= USAGE_SUBSCRIBER_LIMIT && (
+                <Typography variant="body2" color="textSecondary">
+                  Showing the {USAGE_SUBSCRIBER_LIMIT} subscribers with the most
+                  usage. Select a subscriber to see one not listed.
+                </Typography>
+              )}
             </Box>
           )}
 
@@ -1084,14 +1097,14 @@ const Traffic: React.FC = () => {
               sx={{ display: "flex", flexDirection: "column", gap: 3, mt: 1 }}
             >
               {flowAccountingInfo?.enabled === false && (
-                <Alert severity="warning">
-                  Flow accounting is disabled. Flows are not being collected and
-                  will not appear on this page. You can enable it in the{" "}
+                <Typography variant="body2" color="textSecondary">
+                  Flow accounting is off, so new flows are not collected. Turn
+                  it on in{" "}
                   <Link to="/networking/flow-accounting">
                     networking settings
                   </Link>
                   .
-                </Alert>
+                </Typography>
               )}
               <Box
                 sx={{
@@ -1232,128 +1245,139 @@ const Traffic: React.FC = () => {
                 />
               </Box>
 
-              {(protocolPieData.length > 0 ||
-                topDestinationsPieData.length > 0) && (
-                <Box
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
-                    gap: 3,
-                    alignItems: "start",
-                  }}
-                >
-                  {protocolPieData.length > 0 && (
-                    <Box>
-                      <Typography variant="h6" sx={{ mb: 1 }}>
-                        Protocols (by flow count)
-                      </Typography>
-                      <PieChart
-                        series={[
-                          {
-                            data: protocolPieData,
-                            innerRadius: 30,
-                            outerRadius: 80,
-                            paddingAngle: 2,
-                            cornerRadius: 5,
-                            valueFormatter: (item) =>
-                              formatCountShare(
-                                item.value,
-                                protocolPieData.reduce(
-                                  (s, d) => s + d.value,
-                                  0,
-                                ),
-                                "flow",
-                              ),
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
+                  gap: 3,
+                  alignItems: "start",
+                }}
+              >
+                <Box>
+                  <Typography variant="h6" sx={{ mb: 1 }}>
+                    Protocols (by flow count)
+                  </Typography>
+                  {protocolPieData.length === 0 ? (
+                    <NoChartData />
+                  ) : (
+                    <PieChart
+                      series={[
+                        {
+                          data: protocolPieData,
+                          innerRadius: 30,
+                          outerRadius: 80,
+                          paddingAngle: 2,
+                          cornerRadius: 5,
+                          valueFormatter: (item) =>
+                            formatCountShare(
+                              item.value,
+                              protocolPieData.reduce((s, d) => s + d.value, 0),
+                              "flow",
+                            ),
+                        },
+                      ]}
+                      height={300}
+                      sx={{
+                        [`& .${pieClasses.arc}`]: {
+                          transitionProperty: "opacity, filter",
+                        },
+                      }}
+                      onItemClick={(_event, d) =>
+                        handleProtocolPieClick(d.dataIndex)
+                      }
+                      slotProps={{
+                        legend: {
+                          direction: "horizontal",
+                          position: {
+                            vertical: "bottom",
+                            horizontal: "center",
                           },
-                        ]}
-                        height={300}
-                        sx={{
-                          [`& .${pieClasses.arc}`]: {
-                            transitionProperty: "opacity, filter",
-                          },
-                        }}
-                        onItemClick={(_event, d) =>
-                          handleProtocolPieClick(d.dataIndex)
-                        }
-                        slotProps={{
-                          legend: {
-                            direction: "horizontal",
-                            position: {
-                              vertical: "bottom",
-                              horizontal: "center",
-                            },
-                            onItemClick: (
-                              _event: React.MouseEvent,
-                              legendItem: { dataIndex?: number },
-                            ) =>
-                              handleProtocolPieClick(
-                                legendItem.dataIndex ?? -1,
-                              ),
-                          },
-                        }}
-                      />
-                    </Box>
-                  )}
-                  {topDestinationsPieData.length > 0 && (
-                    <Box>
-                      <Typography variant="h6" sx={{ mb: 1 }}>
-                        Top 10 Destinations (uplink, by flow count)
-                      </Typography>
-                      <PieChart
-                        series={[
-                          {
-                            data: topDestinationsPieData,
-                            innerRadius: 30,
-                            outerRadius: 80,
-                            paddingAngle: 2,
-                            cornerRadius: 5,
-                            valueFormatter: (item) =>
-                              formatCountShare(
-                                item.value,
-                                topDestinationsPieData.reduce(
-                                  (s, d) => s + d.value,
-                                  0,
-                                ),
-                                "flow",
-                              ),
-                          },
-                        ]}
-                        height={300}
-                        sx={{
-                          [`& .${pieClasses.arc}`]: {
-                            transitionProperty: "opacity, filter",
-                          },
-                        }}
-                        onItemClick={(_event, d) =>
-                          handleDestinationPieClick(d.dataIndex)
-                        }
-                        slotProps={{
-                          legend: {
-                            direction: "horizontal",
-                            position: {
-                              vertical: "bottom",
-                              horizontal: "center",
-                            },
-                            onItemClick: (
-                              _event: React.MouseEvent,
-                              legendItem: { dataIndex?: number },
-                            ) =>
-                              handleDestinationPieClick(
-                                legendItem.dataIndex ?? -1,
-                              ),
-                          },
-                        }}
-                      />
-                    </Box>
+                          onItemClick: (
+                            _event: React.MouseEvent,
+                            legendItem: { dataIndex?: number },
+                          ) =>
+                            handleProtocolPieClick(legendItem.dataIndex ?? -1),
+                        },
+                      }}
+                    />
                   )}
                 </Box>
-              )}
+                <Box>
+                  <Typography variant="h6" sx={{ mb: 1 }}>
+                    Top 10 Destinations (uplink, by flow count)
+                  </Typography>
+                  {topDestinationsPieData.length === 0 ? (
+                    <NoChartData />
+                  ) : (
+                    <PieChart
+                      series={[
+                        {
+                          data: topDestinationsPieData,
+                          innerRadius: 30,
+                          outerRadius: 80,
+                          paddingAngle: 2,
+                          cornerRadius: 5,
+                          valueFormatter: (item) =>
+                            formatCountShare(
+                              item.value,
+                              topDestinationsPieData.reduce(
+                                (s, d) => s + d.value,
+                                0,
+                              ),
+                              "flow",
+                            ),
+                        },
+                      ]}
+                      height={300}
+                      sx={{
+                        [`& .${pieClasses.arc}`]: {
+                          transitionProperty: "opacity, filter",
+                        },
+                      }}
+                      onItemClick={(_event, d) =>
+                        handleDestinationPieClick(d.dataIndex)
+                      }
+                      slotProps={{
+                        legend: {
+                          direction: "horizontal",
+                          position: {
+                            vertical: "bottom",
+                            horizontal: "center",
+                          },
+                          onItemClick: (
+                            _event: React.MouseEvent,
+                            legendItem: { dataIndex?: number },
+                          ) =>
+                            handleDestinationPieClick(
+                              legendItem.dataIndex ?? -1,
+                            ),
+                        },
+                      }}
+                    />
+                  )}
+                </Box>
+              </Box>
 
               {flowRowCount === 0 && !isFlowLoading ? (
-                <EmptyState
-                  primaryText="No flow reports found"
-                  secondaryText="No flows match the current filters, or flow accounting has not recorded any data yet."
-                />
+                flowAccountingInfo?.enabled === false ? (
+                  <EmptyState
+                    primaryText="Flow accounting is off"
+                    secondaryText={
+                      <>
+                        Turn it on in{" "}
+                        <Link to="/networking/flow-accounting">
+                          networking settings
+                        </Link>{" "}
+                        to collect flows.
+                      </>
+                    }
+                  />
+                ) : (
+                  <EmptyState
+                    primaryText="No flow reports found"
+                    secondaryText="No flows match the current filters, or flow accounting has not recorded any data yet."
+                  />
+                )
               ) : (
                 <EntityGrid<FlowReport>
                   variant="log"

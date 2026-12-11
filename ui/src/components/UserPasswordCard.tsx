@@ -2,12 +2,21 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import React from "react";
-import { Button, Card, CardContent, Stack, Typography } from "@mui/material";
+import {
+  Button,
+  Card,
+  CardContent,
+  Stack,
+  Tooltip,
+  Typography,
+} from "@mui/material";
 
 interface UserPasswordCardProps {
   onChangePassword?: () => void;
   onRemovePassword?: () => void;
   disabled?: boolean;
+  changeDisabledReason?: string;
+  removeDisabledReason?: string;
   description?: string;
   changeLabel?: string;
 }
@@ -16,6 +25,8 @@ const UserPasswordCard: React.FC<UserPasswordCardProps> = ({
   onChangePassword,
   onRemovePassword,
   disabled,
+  changeDisabledReason,
+  removeDisabledReason,
   description = "Keep this account secure by using a strong password and updating it periodically.",
   changeLabel = "Change Password",
 }) => {
@@ -30,24 +41,32 @@ const UserPasswordCard: React.FC<UserPasswordCardProps> = ({
         </Typography>
         <Stack direction="row" spacing={1}>
           {onChangePassword && (
-            <Button
-              variant="contained"
-              color="success"
-              onClick={onChangePassword}
-              disabled={disabled}
-            >
-              {changeLabel}
-            </Button>
+            <Tooltip title={changeDisabledReason ?? ""}>
+              <span>
+                <Button
+                  variant="contained"
+                  color="success"
+                  onClick={onChangePassword}
+                  disabled={disabled || !!changeDisabledReason}
+                >
+                  {changeLabel}
+                </Button>
+              </span>
+            </Tooltip>
           )}
           {onRemovePassword && (
-            <Button
-              variant="outlined"
-              color="error"
-              onClick={onRemovePassword}
-              disabled={disabled}
-            >
-              Remove Password
-            </Button>
+            <Tooltip title={removeDisabledReason ?? ""}>
+              <span>
+                <Button
+                  variant="outlined"
+                  color="error"
+                  onClick={onRemovePassword}
+                  disabled={disabled || !!removeDisabledReason}
+                >
+                  Remove Password
+                </Button>
+              </span>
+            </Tooltip>
           )}
         </Stack>
       </CardContent>

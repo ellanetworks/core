@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import {
-  Alert,
+  Tooltip,
   Box,
   Button,
   Card,
@@ -239,12 +239,6 @@ const ClusterSetupCard = ({
         </Typography>
       )}
 
-      {blocked && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          {disabledReason}
-        </Alert>
-      )}
-
       {pending !== null && (
         <Stack
           spacing={2}
@@ -325,21 +319,25 @@ const ClusterSetupCard = ({
             margin="normal"
           />
 
-          <Button
-            variant="contained"
-            color="success"
-            fullWidth
-            sx={{ mt: 2 }}
-            disabled={busy || !submittable}
-            startIcon={working ? <CircularProgress size={16} /> : undefined}
-            onClick={() =>
-              void run("join", () =>
-                joinCluster(token.trim(), [seedAddress.trim()]),
-              )
-            }
-          >
-            {working ? "Joining…" : "Join"}
-          </Button>
+          <Tooltip title={blocked ? disabledReason : ""}>
+            <Box component="span" sx={{ display: "block" }}>
+              <Button
+                variant="contained"
+                color="success"
+                fullWidth
+                sx={{ mt: 2 }}
+                disabled={busy || !submittable}
+                startIcon={working ? <CircularProgress size={16} /> : undefined}
+                onClick={() =>
+                  void run("join", () =>
+                    joinCluster(token.trim(), [seedAddress.trim()]),
+                  )
+                }
+              >
+                {working ? "Joining…" : "Join"}
+              </Button>
+            </Box>
+          </Tooltip>
 
           <Button
             fullWidth

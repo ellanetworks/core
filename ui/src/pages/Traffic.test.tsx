@@ -873,3 +873,34 @@ describe("Traffic usage roamers", () => {
     );
   });
 });
+
+describe("Traffic flows without data", () => {
+  it("keeps both chart panels when there are no flows", async () => {
+    seedApi({
+      flows: [],
+      stats: () => flowStats({ protocols: [], top_destinations_uplink: [] }),
+    });
+    await renderTraffic();
+
+    expect(
+      await screen.findByText("Protocols (by flow count)"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Top 10 Destinations (uplink, by flow count)"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("No data")).toHaveLength(2);
+  });
+
+  it("says when flow accounting is off", async () => {
+    seedApi({ flows: [] });
+    api.get("/api/v1/networking/flow-accounting", () => ({ enabled: false }));
+    await renderTraffic();
+
+    expect(
+      await screen.findByText("Flow accounting is off"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Flow accounting is off, so new flows/),
+    ).toBeInTheDocument();
+  });
+});

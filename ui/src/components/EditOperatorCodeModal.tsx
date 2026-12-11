@@ -59,7 +59,6 @@ const EditOperatorCodeModal: React.FC<EditOperatorCodeModalProps> = ({
       errorPrefix="Failed to update operator code"
       submitLabel="Update"
       submittingLabel="Updating..."
-      fullWidth={false}
     >
       <Alert severity="warning" sx={{ mt: 2, mb: 2 }}>
         This operation cannot be undone. The operator code cannot be retrieved

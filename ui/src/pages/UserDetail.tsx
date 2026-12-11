@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import React, { useEffect, useState } from "react";
-import { Box, Button, Skeleton } from "@mui/material";
+import { Box, Button, Skeleton, Tooltip } from "@mui/material";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getUser, type APIUser } from "@/queries/users";
@@ -190,14 +190,19 @@ const UserDetail: React.FC = () => {
             title={email ?? ""}
           />
         </Box>
-        {isAdmin && !isSelf && (
-          <Button
-            variant="outlined"
-            color="error"
-            onClick={() => setDeleteConfirmOpen(true)}
-          >
-            Delete
-          </Button>
+        {isAdmin && (
+          <Tooltip title={isSelf ? "You can't delete your own account" : ""}>
+            <span>
+              <Button
+                variant="outlined"
+                color="error"
+                disabled={isSelf}
+                onClick={() => setDeleteConfirmOpen(true)}
+              >
+                Delete
+              </Button>
+            </span>
+          </Tooltip>
         )}
       </Box>
 
@@ -215,31 +220,32 @@ const UserDetail: React.FC = () => {
               <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
                 <UserAccountCard
                   user={user}
-                  canEdit={isAdmin && !isSelf}
+                  canEdit={isAdmin}
                   onEdit={() => setEditModalOpen(true)}
                   fromGroups={roleFromGroups(user, oidcQuery.data)}
-                  onUnlink={
-                    isAdmin && !isSelf
-                      ? () => setConfirming("unlink")
+                  onUnlink={isAdmin ? () => setConfirming("unlink") : undefined}
+                  lockedReason={
+                    isSelf
+                      ? "You can't change your own account here"
                       : undefined
                   }
                 />
               </Box>
               <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
                 <UserPasswordCard
-                  description={
-                    user.password_set
-                      ? undefined
-                      : "This user has no password and signs in only with single sign-on."
-                  }
                   changeLabel={
                     user.password_set ? "Change Password" : "Set Password"
                   }
                   onChangePassword={() => setEditPasswordModalOpen(true)}
                   onRemovePassword={
-                    isAdmin && !isSelf && user.password_set
-                      ? () => setConfirming("removePassword")
-                      : undefined
+                    isAdmin ? () => setConfirming("removePassword") : undefined
+                  }
+                  removeDisabledReason={
+                    isSelf
+                      ? "You can't remove your own password"
+                      : user.password_set
+                        ? undefined
+                        : "This user has no password"
                   }
                   disabled={!isAdmin}
                 />

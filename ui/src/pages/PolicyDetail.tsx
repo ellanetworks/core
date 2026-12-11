@@ -411,11 +411,11 @@ const PolicyDetail: React.FC = () => {
                       <TableRow>
                         <TableCell sx={labelCellSx}>
                           <Tooltip
-                            title={`Maximum uplink bitrate for a single session (Session-AMBR / APN-AMBR). Enforced by ${PRODUCT.name}.`}
+                            title={`Maximum uplink and downlink bitrates for a single session (Session-AMBR / APN-AMBR). Enforced by ${PRODUCT.name}.`}
                             arrow
                             placement="top"
                           >
-                            <span>Session Bitrate Uplink</span>
+                            <span>Session Bitrate</span>
                           </Tooltip>
                         </TableCell>
                         <TableCell sx={valueCellSx}>
@@ -424,49 +424,43 @@ const PolicyDetail: React.FC = () => {
                               display: "flex",
                               alignItems: "center",
                               justifyContent: "flex-end",
-                              gap: 0.5,
+                              gap: 2,
                             }}
                           >
-                            <NorthIcon
+                            <Box
                               sx={{
-                                fontSize: 16,
-                                color: (t) => t.palette.chart.uplink,
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 0.5,
                               }}
-                            />
-                            <Typography variant="body2">
-                              {policy.session_ambr_uplink}
-                            </Typography>
-                          </Box>
-                        </TableCell>
-                      </TableRow>
-                      <TableRow>
-                        <TableCell sx={labelCellSx}>
-                          <Tooltip
-                            title={`Maximum downlink bitrate for a single session (Session-AMBR / APN-AMBR). Enforced by ${PRODUCT.name}.`}
-                            arrow
-                            placement="top"
-                          >
-                            <span>Session Bitrate Downlink</span>
-                          </Tooltip>
-                        </TableCell>
-                        <TableCell sx={valueCellSx}>
-                          <Box
-                            sx={{
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "flex-end",
-                              gap: 0.5,
-                            }}
-                          >
-                            <SouthIcon
+                            >
+                              <NorthIcon
+                                sx={{
+                                  fontSize: 16,
+                                  color: (t) => t.palette.chart.uplink,
+                                }}
+                              />
+                              <Typography variant="body2">
+                                {policy.session_ambr_uplink}
+                              </Typography>
+                            </Box>
+                            <Box
                               sx={{
-                                fontSize: 16,
-                                color: (t) => t.palette.chart.downlink,
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 0.5,
                               }}
-                            />
-                            <Typography variant="body2">
-                              {policy.session_ambr_downlink}
-                            </Typography>
+                            >
+                              <SouthIcon
+                                sx={{
+                                  fontSize: 16,
+                                  color: (t) => t.palette.chart.downlink,
+                                }}
+                              />
+                              <Typography variant="body2">
+                                {policy.session_ambr_downlink}
+                              </Typography>
+                            </Box>
                           </Box>
                         </TableCell>
                       </TableRow>
@@ -495,15 +489,58 @@ const PolicyDetail: React.FC = () => {
                         <TableCell sx={valueCellSx}>{policy.arp}</TableCell>
                       </TableRow>
                       <TableRow>
-                        <TableCell sx={labelCellSx}>Pre-emption</TableCell>
+                        <TableCell sx={labelCellSx}>
+                          <Tooltip
+                            title="Capability: whether sessions on this policy may take resources from lower-priority sessions. Vulnerability: whether higher-priority sessions may take resources from them."
+                            arrow
+                            placement="top"
+                          >
+                            <span>Pre-emption</span>
+                          </Tooltip>
+                        </TableCell>
                         <TableCell sx={valueCellSx}>
-                          {policy.preemption_capability === "may_preempt"
-                            ? "May pre-empt"
-                            : "Shall not pre-empt"}
-                          {", "}
-                          {policy.preemption_vulnerability === "preemptable"
-                            ? "pre-emptable"
-                            : "not pre-emptable"}
+                          <Box
+                            sx={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "flex-end",
+                              flexWrap: "wrap",
+                              columnGap: 3,
+                            }}
+                          >
+                            {[
+                              [
+                                "Capability",
+                                policy.preemption_capability === "may_preempt"
+                                  ? "May pre-empt"
+                                  : "Shall not pre-empt",
+                              ],
+                              [
+                                "Vulnerability",
+                                policy.preemption_vulnerability ===
+                                "preemptable"
+                                  ? "Pre-emptable"
+                                  : "Not pre-emptable",
+                              ],
+                            ].map(([key, value]) => (
+                              <Box
+                                key={key}
+                                sx={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 1,
+                                }}
+                              >
+                                <Typography
+                                  variant="body2"
+                                  color="textSecondary"
+                                >
+                                  {key}
+                                </Typography>
+                                <Typography variant="body2">{value}</Typography>
+                              </Box>
+                            ))}
+                          </Box>
                         </TableCell>
                       </TableRow>
                     </TableBody>
@@ -521,7 +558,7 @@ const PolicyDetail: React.FC = () => {
                   sx={{ mb: 2 }}
                 >
                   Control which traffic is allowed or denied for subscribers
-                  using this policy. Rules are evaluated in order — the first
+                  using this policy. Rules are evaluated in order, the first
                   match wins.
                 </Typography>
               </Box>
