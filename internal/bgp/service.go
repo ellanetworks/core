@@ -355,6 +355,12 @@ func (b *BGPService) startLocked(ctx context.Context, settings BGPSettings, peer
 		return fmt.Errorf("failed to start BGP speaker: %w", err)
 	}
 
+	if err := configureExportPolicy(ctx, s); err != nil {
+		s.Stop()
+
+		return err
+	}
+
 	for _, peer := range peers {
 		if err := b.addPeer(ctx, s, peer); err != nil {
 			s.Stop()
