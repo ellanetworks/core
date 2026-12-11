@@ -236,6 +236,10 @@ func (r *SettingsReconciler) Reconcile(ctx context.Context) (err error) {
 
 		if settingsChanged || peersChanged {
 			if err := r.service.Reconfigure(ctx, desiredSettings, desiredPeers); err != nil {
+				r.stateMu.Lock()
+				r.hasApplied = false
+				r.stateMu.Unlock()
+
 				return fmt.Errorf("reconfigure: %w", err)
 			}
 

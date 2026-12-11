@@ -528,6 +528,11 @@ func CreateBGPPeer(dbInstance *db.Database, bgpService *bgp.BGPService) http.Han
 			return
 		}
 
+		if err := bgp.ValidatePassword(params.Password); err != nil {
+			writeError(r.Context(), w, http.StatusBadRequest, err.Error(), nil, logger.APILog)
+			return
+		}
+
 		numPeers, err := dbInstance.CountBGPPeers(r.Context())
 		if err != nil {
 			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to count BGP peers", err, logger.APILog)
@@ -629,6 +634,11 @@ func UpdateBGPPeer(dbInstance *db.Database, bgpService *bgp.BGPService) http.Han
 		password := prevPeer.Password
 		if params.Password != nil {
 			password = *params.Password
+		}
+
+		if err := bgp.ValidatePassword(password); err != nil {
+			writeError(r.Context(), w, http.StatusBadRequest, err.Error(), nil, logger.APILog)
+			return
 		}
 
 		dbPeer := &db.BGPPeer{
