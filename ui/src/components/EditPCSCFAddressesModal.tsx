@@ -115,7 +115,6 @@ const EditPCSCFAddressesModal: React.FC<EditPCSCFAddressesModalProps> = ({
       errorPrefix="Failed to update P-CSCF addresses"
       submitLabel="Update"
       submittingLabel="Updating..."
-      fullWidth={false}
     >
       <TextControl<FormValues>
         name="pcscfAddresses"

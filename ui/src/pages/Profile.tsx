@@ -182,15 +182,16 @@ export default function Profile() {
           </QueryState>
         </Box>
         <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          {userQuery.data?.password_set === false ? (
-            <UserPasswordCard description="You sign in with single sign-on, and have no password." />
-          ) : (
-            <UserPasswordCard
-              description="Changing your password ends your other sessions."
-              onChangePassword={() => setEditPasswordModalOpen(true)}
-              disabled={userQuery.data === undefined}
-            />
-          )}
+          <UserPasswordCard
+            description="Changing your password ends your other sessions."
+            onChangePassword={() => setEditPasswordModalOpen(true)}
+            disabled={userQuery.data === undefined}
+            changeDisabledReason={
+              userQuery.data?.password_set === false
+                ? "You have no password"
+                : undefined
+            }
+          />
         </Box>
       </Box>
 

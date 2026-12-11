@@ -77,7 +77,7 @@ describe("InterfacesTab N32", () => {
     expect(n32.getByText("443")).toBeInTheDocument();
   });
 
-  it("omits the interface name when N32 is bound to an address", async () => {
+  it("shows no interface name when N32 is bound to an address", async () => {
     api.get(INTERFACES, () => ({
       ...baseInterfaces,
       n32: { addresses: ["10.0.0.32"], port: 8443 },
@@ -88,7 +88,9 @@ describe("InterfacesTab N32", () => {
     const n32 = within(await card("N32 (SEPP)"));
     expect(n32.getByText("10.0.0.32")).toBeInTheDocument();
     expect(n32.getByText("8443")).toBeInTheDocument();
-    expect(n32.queryByText(/Interface name/)).not.toBeInTheDocument();
+    expect(n32.getByText(/Interface name/)).toHaveTextContent(
+      "Interface name: —",
+    );
   });
 
   it("shows a not-configured hint when N32 is absent", async () => {

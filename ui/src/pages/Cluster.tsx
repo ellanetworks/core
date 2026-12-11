@@ -430,33 +430,28 @@ const ClusterPage: React.FC = () => {
             />,
           ];
 
-          if (p.row.suffrage === "nonvoter") {
-            actions.push(
-              <GridActionsCellItem
-                key="promote"
-                showInMenu
-                label="Promote to Voter"
-                onClick={() => handlePromote(p.row)}
-              />,
-            );
-          }
-
           actions.push(
-            state === "active" ? (
-              <GridActionsCellItem
-                key="drain"
-                showInMenu
-                label="Drain this node"
-                onClick={() => setDrainTarget(p.row)}
-              />
-            ) : (
-              <GridActionsCellItem
-                key="resume"
-                showInMenu
-                label="Resume this node"
-                onClick={() => setResumeTarget(p.row)}
-              />
-            ),
+            <GridActionsCellItem
+              key="promote"
+              showInMenu
+              label="Promote to Voter"
+              disabled={p.row.suffrage !== "nonvoter"}
+              onClick={() => handlePromote(p.row)}
+            />,
+            <GridActionsCellItem
+              key="drain"
+              showInMenu
+              label="Drain this node"
+              disabled={state !== "active"}
+              onClick={() => setDrainTarget(p.row)}
+            />,
+            <GridActionsCellItem
+              key="resume"
+              showInMenu
+              label="Resume this node"
+              disabled={state === "active"}
+              onClick={() => setResumeTarget(p.row)}
+            />,
             <GridActionsCellItem
               key="remove"
               showInMenu

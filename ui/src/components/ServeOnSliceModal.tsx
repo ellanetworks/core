@@ -136,7 +136,6 @@ const ServeOnSliceModal: React.FC<ServeOnSliceModalProps> = ({
       }
       submitLabel={initial ? "Update" : "Serve"}
       submittingLabel={initial ? "Updating..." : "Serving..."}
-      fullWidth={false}
     >
       <SelectControl<FormValues, string>
         name="slice"

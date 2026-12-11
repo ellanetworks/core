@@ -319,10 +319,10 @@ describe("Integrations roaming tab", () => {
           .filter((r) => r.method === "POST"),
       ).toHaveLength(1);
       expect(
-        screen.queryByRole("button", {
+        screen.getByRole("button", {
           name: "Restart N32 handshake with SFR",
         }),
-      ).not.toBeInTheDocument();
+      ).toBeDisabled();
     });
 
     it("shows the handshake refusal", async () => {
@@ -720,6 +720,8 @@ describe("Integrations roaming tab", () => {
       ).not.toBeInTheDocument();
       expect(await rowLabels()).toEqual([
         "N32 Address",
+        "Certificate",
+        "Trust anchor",
         "Diameter Realm",
         "Origin-Host",
       ]);
@@ -729,14 +731,24 @@ describe("Integrations roaming tab", () => {
         ),
       ).toBeInTheDocument();
       expect(
-        screen.queryByRole("button", { name: /Import certificate/ }),
-      ).not.toBeInTheDocument();
+        screen.getByRole("button", { name: "Import certificate" }),
+      ).toBeDisabled();
       expect(
-        screen.queryByRole("button", { name: /Regenerate/ }),
-      ).not.toBeInTheDocument();
+        screen.getByRole("button", { name: "Regenerate certificate" }),
+      ).toBeDisabled();
       expect(
-        screen.queryByRole("button", { name: /Download trust anchor/ }),
-      ).not.toBeInTheDocument();
+        screen.getByRole("button", { name: "Regenerate trust anchor" }),
+      ).toBeDisabled();
+      expect(
+        screen.getByRole("button", { name: "Download trust anchor" }),
+      ).toBeDisabled();
+      await user.hover(
+        screen.getByRole("button", { name: "Import certificate" })
+          .parentElement!,
+      );
+      expect(
+        await screen.findByText("N32 is not configured on this node"),
+      ).toBeInTheDocument();
     });
 
     it("warns about an expiring certificate", async () => {

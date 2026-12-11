@@ -6,7 +6,6 @@ import {
   deregisterRoamer,
   listRoamerPartners,
   listRoamers,
-  listRoamersByDataNetwork,
   listRoamersByRadio,
 } from "./roamers";
 
@@ -79,19 +78,6 @@ describe("listRoamersByRadio", () => {
     expect(url.searchParams.get("radio")).toBe("gnb 01");
     expect(url.searchParams.get("page")).toBe("2");
     expect(url.searchParams.get("per_page")).toBe("10");
-  });
-});
-
-describe("listRoamersByDataNetwork", () => {
-  it("filters by data network", async () => {
-    stubRoster(0);
-
-    await listRoamersByDataNetwork("t0k", "internet", 1, 10);
-
-    const url = requestedURL();
-    expect(url.pathname).toBe("/api/v1/roamers");
-    expect(url.searchParams.get("data_network")).toBe("internet");
-    expect(url.searchParams.has("radio")).toBe(false);
   });
 });
 

@@ -634,7 +634,7 @@ describe("RadioEvents storage setting", () => {
     await renderEvents();
 
     expect(
-      await screen.findByText(/Radio events are not being stored/),
+      await screen.findByText(/Storage is off, so new signalling/),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("switch", { name: "store radio events" }),
@@ -650,7 +650,7 @@ describe("RadioEvents storage setting", () => {
       ).toBeChecked(),
     );
     expect(
-      screen.queryByText(/Radio events are not being stored/),
+      screen.queryByText(/Storage is off, so new signalling/),
     ).not.toBeInTheDocument();
   });
 
@@ -674,7 +674,7 @@ describe("RadioEvents storage setting", () => {
       ).toEqual({ enabled: false }),
     );
     expect(
-      await screen.findByText(/Radio events are not being stored/),
+      await screen.findByText(/Storage is off, so new signalling/),
     ).toBeInTheDocument();
   });
 

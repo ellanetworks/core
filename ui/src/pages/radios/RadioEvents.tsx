@@ -3,7 +3,6 @@
 
 import React, { useState, useMemo, useEffect, useCallback } from "react";
 import {
-  Alert,
   Autocomplete,
   Box,
   Button,
@@ -840,11 +839,9 @@ export default function RadioEvents() {
         </Box>
 
         {!storingEvents && (
-          <Alert severity="info">
-            Radio events are not being stored. Signalling with radios is not
-            recorded until storage is turned back on. Events already stored are
-            kept until the retention period removes them.
-          </Alert>
+          <Typography variant="body2" color="textSecondary">
+            Storage is off, so new signalling with radios is not recorded.
+          </Typography>
         )}
 
         <QueryState

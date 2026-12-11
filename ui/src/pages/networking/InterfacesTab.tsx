@@ -170,17 +170,15 @@ export default function InterfacesTab() {
                 External address:{" "}
                 <strong>{interfacesInfo.n3?.external_address || "—"}</strong>
               </Typography>
-              {interfacesInfo.n3?.vlan && (
-                <Typography variant="body2" color="textSecondary">
-                  VLAN:{" "}
-                  <strong>
-                    {interfacesInfo.n3.vlan.vlan_id ?? "—"}
-                    {interfacesInfo.n3.vlan.master_interface
-                      ? ` on ${interfacesInfo.n3.vlan.master_interface}`
-                      : ""}
-                  </strong>
-                </Typography>
-              )}
+              <Typography variant="body2" color="textSecondary">
+                VLAN:{" "}
+                <strong>
+                  {interfacesInfo.n3?.vlan?.vlan_id ?? "—"}
+                  {interfacesInfo.n3?.vlan?.master_interface
+                    ? ` on ${interfacesInfo.n3.vlan.master_interface}`
+                    : ""}
+                </strong>
+              </Typography>
             </Box>
 
             {(
@@ -225,27 +223,28 @@ export default function InterfacesTab() {
                     </Typography>
                   ))
                 ) : (
-                  <Alert severity="warning" sx={{ mt: 1 }}>
-                    No IP address on this interface. Its user plane is degraded
-                    until the interface has an address.
-                  </Alert>
+                  <>
+                    <Typography variant="body2" color="textSecondary">
+                      Address: <strong>—</strong>
+                    </Typography>
+                    <Alert severity="warning" sx={{ my: 1 }}>
+                      No IP address on this interface. Its user plane is
+                      degraded until the interface has an address.
+                    </Alert>
+                  </>
                 )}
-                {ni.n6?.vlan && (
-                  <Typography variant="body2" color="textSecondary">
-                    VLAN:{" "}
-                    <strong>
-                      {ni.n6.vlan.vlan_id ?? "—"}
-                      {ni.n6.vlan.master_interface
-                        ? ` on ${ni.n6.vlan.master_interface}`
-                        : ""}
-                    </strong>
-                  </Typography>
-                )}
-                {ni.n6?.vrf && (
-                  <Typography variant="body2" color="textSecondary">
-                    VRF: <strong>{ni.n6.vrf}</strong>
-                  </Typography>
-                )}
+                <Typography variant="body2" color="textSecondary">
+                  VLAN:{" "}
+                  <strong>
+                    {ni.n6?.vlan?.vlan_id ?? "—"}
+                    {ni.n6?.vlan?.master_interface
+                      ? ` on ${ni.n6.vlan.master_interface}`
+                      : ""}
+                  </strong>
+                </Typography>
+                <Typography variant="body2" color="textSecondary">
+                  VRF: <strong>{ni.n6?.vrf || "—"}</strong>
+                </Typography>
                 <Typography variant="body2" color="textSecondary">
                   Used by:{" "}
                   <strong>
@@ -368,12 +367,10 @@ export default function InterfacesTab() {
               </Stack>
               {interfacesInfo.n32 ? (
                 <>
-                  {interfacesInfo.n32.interface && (
-                    <Typography variant="body2" color="textSecondary">
-                      Interface name:{" "}
-                      <strong>{interfacesInfo.n32.interface}</strong>
-                    </Typography>
-                  )}
+                  <Typography variant="body2" color="textSecondary">
+                    Interface name:{" "}
+                    <strong>{interfacesInfo.n32.interface || "—"}</strong>
+                  </Typography>
                   {interfacesInfo.n32.addresses &&
                   interfacesInfo.n32.addresses.length > 0 ? (
                     interfacesInfo.n32.addresses.map((addr) => (

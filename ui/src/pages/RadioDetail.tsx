@@ -242,7 +242,7 @@ const RadioDetail: React.FC = () => {
               }}
             >
               <Typography variant="body2">
-                {ts ? formatDateTime(ts, { seconds: true }) : ""}
+                {ts ? formatDateTime(ts, { seconds: true }) : "—"}
               </Typography>
             </Box>
           );
@@ -262,7 +262,7 @@ const RadioDetail: React.FC = () => {
         sortable: false,
         renderCell: (p) => {
           const val = p.row.direction;
-          if (!val) return null;
+          if (!val) return "—";
           const Icon = val === "outbound" ? EastIcon : WestIcon;
           const title =
             val === "inbound" ? "Receive (inbound)" : "Send (outbound)";
@@ -441,12 +441,12 @@ const RadioDetail: React.FC = () => {
                               : "—"}
                           </TableCell>
                         </TableRow>
-                        {tais.length > 0 && (
-                          <TableRow sx={{ "& td": { borderBottom: "none" } }}>
-                            <TableCell sx={labelCellSx}>
-                              Supported TAIs
-                            </TableCell>
-                            <TableCell sx={valueCellSx}>
+                        <TableRow sx={{ "& td": { borderBottom: "none" } }}>
+                          <TableCell sx={labelCellSx}>Supported TAIs</TableCell>
+                          <TableCell sx={valueCellSx}>
+                            {tais.length === 0 ? (
+                              "—"
+                            ) : (
                               <Table size="small" sx={{ m: -1 }}>
                                 <TableHead>
                                   <TableRow
@@ -523,9 +523,9 @@ const RadioDetail: React.FC = () => {
                                   ))}
                                 </TableBody>
                               </Table>
-                            </TableCell>
-                          </TableRow>
-                        )}
+                            )}
+                          </TableCell>
+                        </TableRow>
                       </TableBody>
                     </Table>
                   </TableContainer>

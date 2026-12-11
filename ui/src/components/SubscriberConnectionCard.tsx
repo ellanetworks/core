@@ -4,10 +4,10 @@
 import React from "react";
 import {
   Box,
-  Button,
   Card,
   CardContent,
   Chip,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
@@ -15,30 +15,23 @@ import { Link as RouterLink } from "react-router-dom";
 import AccessChip from "@/components/AccessChip";
 import type {
   ConnectionState,
-  IMSSubscription,
-  IMSUserState,
-  IPSMGW,
   SubscriberDetailStatus,
 } from "@/queries/subscribers";
-import type { IMSSettings, IMSVoiceStatus } from "@/queries/integrations";
 import { formatRelativeTime } from "@/utils/formatters";
-import { IMS_DATA_NETWORK } from "@/utils/voice";
 import { radioDisplayName, radioPath } from "@/queries/radios";
 
 interface SubscriberConnectionCardProps {
   status: SubscriberDetailStatus;
-  ims?: IMSSubscription;
-  ipSMGW?: IPSMGW;
-  network?: IMSSettings;
-  onDeregisterIMS?: () => void;
 }
 
-const InfoRow: React.FC<{
+export const InfoRow: React.FC<{
   label: string;
   value?: React.ReactNode;
   linkTo?: string;
-}> = ({ label, value, linkTo }) => {
-  const isEmpty = value === undefined || value === "" || value === null;
+  help?: string;
+}> = ({ label, value, linkTo, help }) => {
+  const isEmpty =
+    value === undefined || value === "" || value === null || value === false;
   const display = isEmpty ? "—" : value;
 
   return (
@@ -58,7 +51,13 @@ const InfoRow: React.FC<{
         variant="body2"
         sx={{ color: "text.secondary", minWidth: 180, flexShrink: 0, mr: 2 }}
       >
-        {label}
+        {help ? (
+          <Tooltip title={help} arrow placement="top">
+            <span>{label}</span>
+          </Tooltip>
+        ) : (
+          label
+        )}
       </Typography>
       {linkTo && !isEmpty ? (
         <Typography
@@ -151,116 +150,6 @@ const ConnectionChip: React.FC<{ state?: ConnectionState }> = ({ state }) => {
   );
 };
 
-type ChipColor = "success" | "default" | "warning";
-
-interface VoiceState {
-  label: string;
-  color: ChipColor;
-  detail?: string;
-}
-
-const imsUserStates: Record<IMSUserState, VoiceState> = {
-  registered: { label: "Registered", color: "success" },
-  registered_unreg_services: { label: "Not registered", color: "default" },
-  authentication_pending: { label: "Authenticating", color: "default" },
-  not_registered: { label: "Not registered", color: "default" },
-};
-
-const networkReasons: Record<Exclude<IMSVoiceStatus, "enabled">, string> = {
-  no_pcscf: "No P-CSCF address is set in Integrations › IMS",
-  no_ims_data_network: `There is no IMS data network named ${IMS_DATA_NETWORK}`,
-  ip_family_mismatch: `No P-CSCF address matches the ${IMS_DATA_NETWORK} data network's IP family`,
-};
-
-export const voiceState = (
-  status: SubscriberDetailStatus,
-  ims?: IMSSubscription,
-  network?: IMSSettings,
-): VoiceState | undefined => {
-  if (!ims) {
-    if (!network?.pcscfAddresses.length) return undefined;
-
-    return {
-      label: "Not subscribed",
-      color: "default",
-      detail: `The profile has no policy on the ${IMS_DATA_NETWORK} data network`,
-    };
-  }
-
-  if (ims.public_identities.every((identity) => identity.barred)) {
-    return {
-      label: "No phone number",
-      color: "warning",
-      detail: "Set an MSISDN to give the subscriber voice",
-    };
-  }
-
-  if (network?.voiceStatus && network.voiceStatus !== "enabled") {
-    return {
-      label: "Off",
-      color: "warning",
-      detail: networkReasons[network.voiceStatus],
-    };
-  }
-
-  if (network?.advertiseVoice === false) {
-    return {
-      label: "Not offered to the phone",
-      color: "warning",
-      detail: "Advertise IMS Voice is off in Integrations › IMS",
-    };
-  }
-
-  if (status.registered && status.ims_voice_over_ps === false) {
-    return {
-      label: "Not offered to the phone",
-      color: "warning",
-      detail: "Changes reach the phone at its next registration",
-    };
-  }
-
-  const state =
-    ims.public_identities.find((i) => i.registration_set === "mmtel")
-      ?.user_state ?? "not_registered";
-
-  return imsUserStates[state] ?? { label: state, color: "default" };
-};
-
-export const hasIMSRegistration = (
-  ims?: IMSSubscription,
-  ipSMGW?: IPSMGW,
-): boolean =>
-  !!ipSMGW ||
-  !!ims?.public_identities.some(
-    (identity) => identity.user_state !== "not_registered",
-  );
-
-export const mcpttState = (ims?: IMSSubscription): VoiceState | undefined => {
-  const state = ims?.public_identities.find(
-    (i) => i.registration_set === "mcptt",
-  )?.user_state;
-
-  if (!state) return undefined;
-
-  return imsUserStates[state] ?? { label: state, color: "default" };
-};
-
-const VoiceValue: React.FC<{ state: VoiceState }> = ({ state }) => (
-  <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-    <Chip
-      label={state.label}
-      color={state.color}
-      size="small"
-      variant="filled"
-    />
-    {state.detail && (
-      <Typography variant="body2" sx={{ color: "text.secondary" }}>
-        {state.detail}
-      </Typography>
-    )}
-  </Box>
-);
-
 const SystemChips: React.FC<{ systems: string[] }> = ({ systems }) => (
   <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
     {systems.map((system) => (
@@ -287,14 +176,8 @@ const SecurityAlgorithmsValue: React.FC<{
 
 const SubscriberConnectionCard: React.FC<SubscriberConnectionCardProps> = ({
   status,
-  ims,
-  ipSMGW,
-  network,
-  onDeregisterIMS,
 }) => {
   const systems = status.systems ?? [];
-  const voice = voiceState(status, ims, network);
-  const mcptt = mcpttState(ims);
 
   return (
     <Card
@@ -302,41 +185,25 @@ const SubscriberConnectionCard: React.FC<SubscriberConnectionCardProps> = ({
       sx={{ height: "100%", display: "flex", flexDirection: "column" }}
     >
       <CardContent sx={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            mb: 1.5,
-          }}
-        >
-          <Typography variant="h6">Status</Typography>
-          {onDeregisterIMS && hasIMSRegistration(ims, ipSMGW) && (
-            <Button variant="text" size="small" onClick={onDeregisterIMS}>
-              Deregister from IMS
-            </Button>
-          )}
-        </Box>
+        <Typography variant="h6" sx={{ mb: 1.5 }}>
+          Status
+        </Typography>
         <InfoRow
           label="Registration"
           value={<StateChip registered={status.registered} />}
         />
         <InfoRow
           label="Connection"
-          value={<ConnectionChip state={status.connection_state} />}
+          value={
+            status.connection_state && (
+              <ConnectionChip state={status.connection_state} />
+            )
+          }
         />
-        {voice && (
-          <InfoRow label="Voice" value={<VoiceValue state={voice} />} />
-        )}
-        {mcptt && (
-          <InfoRow label="MCPTT" value={<VoiceValue state={mcptt} />} />
-        )}
-        {systems.length > 0 && (
-          <InfoRow
-            label={systems.length > 1 ? "Systems" : "System"}
-            value={<SystemChips systems={systems} />}
-          />
-        )}
+        <InfoRow
+          label="Systems"
+          value={systems.length > 0 && <SystemChips systems={systems} />}
+        />
         <InfoRow label="IMEI" value={status.imei} />
         <InfoRow
           label="Last Seen"

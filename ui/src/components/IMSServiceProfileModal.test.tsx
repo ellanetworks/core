@@ -413,7 +413,9 @@ describe("IMS service profile filter criteria", () => {
     await choose(user, condition, "Field", "Session case");
     await choose(user, condition, "Operator", "is not");
     expect(
-      form.getByText(/also matches session cases that later 3GPP releases add/),
+      form.getByText(
+        /also matches session cases added in later versions of the standard/,
+      ),
     ).toBeInTheDocument();
   });
 

@@ -38,7 +38,7 @@ export { formatEndpoint };
 export const shortNodeId = (nodeId: string) =>
   nodeId.split("-").pop() ?? nodeId;
 
-export const CopyButton: React.FC<{ value: string; what: string }> = ({
+export const CopyButton: React.FC<{ value?: string; what: string }> = ({
   value,
   what,
 }) => {
@@ -46,13 +46,16 @@ export const CopyButton: React.FC<{ value: string; what: string }> = ({
 
   return (
     <Tooltip title={`Copy ${what}`} arrow>
-      <IconButton
-        size="small"
-        onClick={() => copy(value, what)}
-        aria-label={`Copy ${what}`}
-      >
-        <CopyIcon fontSize="small" color="primary" />
-      </IconButton>
+      <span>
+        <IconButton
+          size="small"
+          disabled={!value}
+          onClick={() => value && copy(value, what)}
+          aria-label={`Copy ${what}`}
+        >
+          <CopyIcon fontSize="small" color={value ? "primary" : "disabled"} />
+        </IconButton>
+      </span>
     </Tooltip>
   );
 };
@@ -79,7 +82,7 @@ export const IdentityRow: React.FC<{
       )}
     </TableCell>
     <TableCell sx={ACTION_CELL_SX}>
-      {!loading && value && <CopyButton value={value} what={copyAs ?? label} />}
+      <CopyButton value={loading ? undefined : value} what={copyAs ?? label} />
     </TableCell>
   </TableRow>
 );
@@ -124,7 +127,8 @@ export const RealmRow: React.FC<{
 };
 
 const LINE_SX = {
-  minHeight: 30,
+  minHeight: 20,
+  "&:not(:last-child)": { mb: 0.75 },
   display: "flex",
   alignItems: "center",
   justifyContent: "flex-end",

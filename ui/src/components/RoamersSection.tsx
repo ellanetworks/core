@@ -142,8 +142,6 @@ const RoamersSection: React.FC<RoamersSectionProps> = ({
 
   const total = roamersQuery.data?.total_count ?? 0;
 
-  if (total === 0 && !roamersQuery.isLoadingError) return null;
-
   return (
     <Box sx={{ mt: 3 }}>
       <Typography variant="h6" sx={{ mb: 1 }}>
@@ -160,7 +158,7 @@ const RoamersSection: React.FC<RoamersSectionProps> = ({
             paginationModel={paginationModel}
             onPaginationModelChange={setPaginationModel}
             variant="embedded"
-            height={EMBEDDED_GRID_HEIGHT}
+            height={total === 0 ? undefined : EMBEDDED_GRID_HEIGHT}
           />
         )}
       </QueryState>

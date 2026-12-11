@@ -106,19 +106,13 @@ export type IMSRegistrationSet = "mmtel" | "mcptt";
 export const imsRegistrationSets: IMSRegistrationSet[] = ["mmtel", "mcptt"];
 
 export const imsRegistrationSetLabels: Record<IMSRegistrationSet, string> = {
-  mmtel: "MMTel (voice, SMS)",
+  mmtel: "MMTel",
   mcptt: "MCPTT",
 };
 
-export const imsRegistrationSetIdentities: Record<IMSRegistrationSet, string> =
-  {
-    mmtel: "sip:+MSISDN, tel:+MSISDN, barred IMSI",
-    mcptt: "sip:mcptt-MSISDN",
-  };
-
-export const imsUnassignedLabels: Record<IMSRegistrationSet, string> = {
-  mmtel: "None (basic calls only)",
-  mcptt: "Off",
+export const imsUnassignedHelp: Record<IMSRegistrationSet, string> = {
+  mmtel: "Basic calls only, without an application server",
+  mcptt: "MCPTT is off for subscribers on this profile",
 };
 
 export type ProfileIMSServiceProfiles = Partial<

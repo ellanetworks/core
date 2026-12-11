@@ -19,7 +19,7 @@ export const dataNetworkNameRegex =
   /^(?=.{1,100}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
 export const ipv6PoolHelperText = () =>
-  `Prefix length between /48 and /60 — ${PRODUCT.name} delegates /64s from within the pool.`;
+  `Prefix length between /48 and /60. ${PRODUCT.name} delegates /64s from within the pool.`;
 
 export const poolAndDnsSchema = {
   ipv4_pool: yup

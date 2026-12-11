@@ -82,14 +82,6 @@ export const listRoamersByRadio = (
 ): Promise<ListRoamersResponse> =>
   listRoamersBy(authToken, "radio", radioRef, page, perPage);
 
-export const listRoamersByDataNetwork = (
-  authToken: string,
-  dataNetwork: string,
-  page: number,
-  perPage: number,
-): Promise<ListRoamersResponse> =>
-  listRoamersBy(authToken, "data_network", dataNetwork, page, perPage);
-
 const ROSTER_PER_PAGE = 100;
 
 const ROAMER_ROSTER_CAP = 1000;

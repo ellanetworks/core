@@ -12,10 +12,11 @@ import {
   type GridPaginationModel,
 } from "@mui/x-data-grid";
 import EntityGrid from "@/components/grid/EntityGrid";
+import BitratePair from "@/components/BitratePair";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   listProfiles,
-  type APIProfile,
+  type APIProfileListItem,
   type ListProfilesResponse,
 } from "@/queries/profiles";
 import CreateProfileModal from "@/components/CreateProfileModal";
@@ -54,14 +55,14 @@ const ProfilesPage: React.FC = () => {
 
   const knownCount = profilesQuery.data?.total_count;
 
-  const columns: GridColDef<APIProfile>[] = useMemo(() => {
+  const columns: GridColDef<APIProfileListItem>[] = useMemo(() => {
     return [
       {
         field: "name",
         headerName: "Name",
         flex: 1,
         minWidth: 180,
-        renderCell: (params: GridRenderCellParams<APIProfile>) => (
+        renderCell: (params: GridRenderCellParams<APIProfileListItem>) => (
           <Box
             sx={{
               display: "flex",
@@ -91,19 +92,38 @@ const ProfilesPage: React.FC = () => {
       },
       {
         field: "ue_ambr_uplink",
-        headerName: "Bitrate Uplink",
+        headerName: "Bitrate",
         description:
-          "Aggregate uplink cap across all of a subscriber's sessions (enforced by the radio)",
-        flex: 1,
-        minWidth: 160,
+          "Aggregate uplink and downlink caps across all of a subscriber's sessions (enforced by the radio)",
+        flex: 1.4,
+        minWidth: 200,
+        sortable: false,
+        renderCell: (params: GridRenderCellParams<APIProfileListItem>) => (
+          <BitratePair
+            uplink={params.row.ue_ambr_uplink}
+            downlink={params.row.ue_ambr_downlink}
+          />
+        ),
       },
       {
-        field: "ue_ambr_downlink",
-        headerName: "Bitrate Downlink",
-        description:
-          "Aggregate downlink cap across all of a subscriber's sessions (enforced by the radio)",
-        flex: 1,
-        minWidth: 160,
+        field: "subscriber_count",
+        headerName: "Subscribers",
+        description: "Subscribers using this profile",
+        type: "number",
+        align: "left",
+        headerAlign: "left",
+        flex: 0.6,
+        minWidth: 110,
+      },
+      {
+        field: "policy_count",
+        headerName: "Policies",
+        description: "Policies in this profile",
+        type: "number",
+        align: "left",
+        headerAlign: "left",
+        flex: 0.6,
+        minWidth: 100,
       },
       {
         field: "systems",
@@ -112,7 +132,7 @@ const ProfilesPage: React.FC = () => {
           "Systems this profile permits subscribers to use (4G / 5G)",
         flex: 0.6,
         minWidth: 110,
-        renderCell: (params: GridRenderCellParams<APIProfile>) => (
+        renderCell: (params: GridRenderCellParams<APIProfileListItem>) => (
           <Box
             sx={{
               display: "flex",
@@ -166,7 +186,7 @@ const ProfilesPage: React.FC = () => {
         }
       >
         {(data) => (
-          <EntityGrid<APIProfile>
+          <EntityGrid<APIProfileListItem>
             rows={data.items ?? []}
             columns={columns}
             getRowId={(row) => row.name}

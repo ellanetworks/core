@@ -117,7 +117,6 @@ const CreatePolicyModal: React.FC<CreatePolicyModalProps> = ({
       errorPrefix="Failed to create policy"
       submitLabel="Create"
       submittingLabel="Creating..."
-      fullWidth={false}
     >
       {isError && (
         <Alert severity="error" sx={{ mb: 2 }}>

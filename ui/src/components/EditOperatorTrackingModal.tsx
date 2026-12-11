@@ -108,7 +108,6 @@ const EditOperatorTrackingModal: React.FC<EditOperatorTrackingModalProps> = ({
       errorPrefix="Failed to update supported TACs"
       submitLabel="Update"
       submittingLabel="Updating..."
-      fullWidth={false}
     >
       <Autocomplete
         multiple

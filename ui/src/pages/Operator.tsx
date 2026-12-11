@@ -252,7 +252,7 @@ const Operator = () => {
               <TableRow>
                 <TableCell sx={SETTING_CELL_SX}>
                   <Tooltip
-                    title="Mobile Country Code / Mobile Network Code — uniquely identifies your network"
+                    title="Mobile Country Code / Mobile Network Code, uniquely identifies your network"
                     arrow
                   >
                     <span>Operator ID (MCC/MNC)</span>
@@ -264,7 +264,7 @@ const Operator = () => {
                   ) : operator ? (
                     `${operator.id.mcc} / ${operator.id.mnc}`
                   ) : (
-                    "N/A"
+                    "—"
                   )}
                 </TableCell>
                 <TableCell sx={ACTION_CELL_SX}>
@@ -284,7 +284,7 @@ const Operator = () => {
               <TableRow>
                 <TableCell sx={SETTING_CELL_SX}>
                   <Tooltip
-                    title="Service Provider Name — the network name displayed on connected devices"
+                    title="Service Provider Name, the network name displayed on connected devices"
                     arrow
                   >
                     <span>Network Name (SPN)</span>
@@ -305,7 +305,7 @@ const Operator = () => {
                             Full
                           </TableCell>
                           <TableCell sx={{ pl: 0 }}>
-                            {operator.spn?.fullName || "N/A"}
+                            {operator.spn?.fullName || "—"}
                           </TableCell>
                         </TableRow>
                         <TableRow
@@ -317,13 +317,13 @@ const Operator = () => {
                             Short
                           </TableCell>
                           <TableCell sx={{ pl: 0 }}>
-                            {operator.spn?.shortName || "N/A"}
+                            {operator.spn?.shortName || "—"}
                           </TableCell>
                         </TableRow>
                       </TableBody>
                     </Table>
                   ) : (
-                    "N/A"
+                    "—"
                   )}
                 </TableCell>
                 <TableCell sx={ACTION_CELL_SX}>
@@ -343,7 +343,7 @@ const Operator = () => {
               <TableRow>
                 <TableCell sx={SETTING_CELL_SX}>
                   <Tooltip
-                    title="Operator variant algorithm configuration key — used for authentication"
+                    title="Operator variant algorithm configuration key, used for authentication"
                     arrow
                   >
                     <span>Operator Code (OP)</span>
@@ -373,7 +373,7 @@ const Operator = () => {
               <TableRow>
                 <TableCell sx={SETTING_CELL_SX}>
                   <Tooltip
-                    title="Tracking Area Codes — used by UEs to register in specific geographic areas. Shown as hex with the decimal in brackets, since many radios ask for the decimal."
+                    title="Tracking Area Codes, used by UEs to register in specific geographic areas. Shown as hex with the decimal in brackets, since many radios ask for the decimal."
                     arrow
                   >
                     <span>Supported TACs</span>
@@ -394,7 +394,7 @@ const Operator = () => {
                               size="small"
                             />
                           ))
-                        : "N/A"}
+                        : "—"}
                     </Box>
                   )}
                 </TableCell>
@@ -460,7 +460,7 @@ const Operator = () => {
                                       </Tooltip>
                                     ),
                                   )
-                                : "N/A"}
+                                : "—"}
                             </Box>
                           )}
                         </TableCell>
@@ -501,7 +501,7 @@ const Operator = () => {
                                       </Tooltip>
                                     ),
                                   )
-                                : "N/A"}
+                                : "—"}
                             </Box>
                           )}
                         </TableCell>
@@ -576,12 +576,12 @@ const Operator = () => {
                   </TableCell>
                 </TableRow>
                 <TableRow>
-                  <TableCell colSpan={5} sx={{ p: 0, borderBottom: "none" }}>
-                    <Alert severity="warning" sx={{ borderRadius: 0 }}>
+                  <TableCell colSpan={5} sx={{ borderBottom: "none" }}>
+                    <Typography variant="body2" color="textSecondary">
                       No home network keys configured. UEs attempting to
                       register with a concealed identity (SUCI) will be
                       rejected.
-                    </Alert>
+                    </Typography>
                   </TableCell>
                 </TableRow>
               </TableBody>

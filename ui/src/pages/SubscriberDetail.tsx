@@ -29,6 +29,7 @@ import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import ConfirmDialog from "@/components/form/ConfirmDialog";
 import SubscriberProvisioningCard from "@/components/SubscriberProvisioningCard";
 import SubscriberConnectionCard from "@/components/SubscriberConnectionCard";
+import SubscriberIMSCard from "@/components/SubscriberIMSCard";
 import SubscriberSessionsCard from "@/components/SubscriberSessionsCard";
 import SubscriberUsageChart from "@/components/SubscriberUsageChart";
 import SubscriberProtocolChart from "@/components/SubscriberProtocolChart";
@@ -197,14 +198,20 @@ const SubscriberDetail: React.FC = () => {
               >
                 <SubscriberConnectionCard
                   status={mergeRegistrations(subscriber.registrations)}
-                  ims={subscriber.ims}
-                  ipSMGW={subscriber.ip_sm_gw}
-                  network={imsSettingsQuery.data}
-                  onDeregisterIMS={
-                    canEdit ? () => setDeregisterIMSOpen(true) : undefined
-                  }
                 />
               </Box>
+            </Box>
+
+            <Box sx={{ mt: 3 }}>
+              <SubscriberIMSCard
+                status={mergeRegistrations(subscriber.registrations)}
+                ims={subscriber.ims}
+                ipSMGW={subscriber.ip_sm_gw}
+                network={imsSettingsQuery.data}
+                onDeregister={
+                  canEdit ? () => setDeregisterIMSOpen(true) : undefined
+                }
+              />
             </Box>
 
             <SubscriberSessionsCard
@@ -310,7 +317,7 @@ const SubscriberDetail: React.FC = () => {
           onClose={() => setDeregisterIMSOpen(false)}
           onConfirm={handleDeregisterIMSConfirm}
           title="Deregister from IMS"
-          description={`Clear the IMS registration of subscriber "${imsi}"? Ongoing calls end and the phone registers again with the IMS. Use this when the IMS stopped without deregistering the subscriber, for example if text messages are no longer delivered.`}
+          description={`Clear the IMS registration of subscriber "${imsi}"? Ongoing calls end and the phone registers again with the IMS.`}
           confirmLabel="Deregister"
           confirmingLabel="Deregistering…"
           confirmColor="warning"

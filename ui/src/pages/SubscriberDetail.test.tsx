@@ -118,13 +118,41 @@ const registered = (voiceOverPS: boolean) => [
   },
 ];
 
-const voiceRow = async () => {
-  const label = await screen.findByText("Voice");
-  return label.parentElement!;
+const row = async (label: string) => {
+  const key = await screen.findByText(label);
+  return key.closest(".MuiTypography-root")!.parentElement!;
 };
 
-describe("Subscriber voice", () => {
-  it("shows the IMS registration once voice is offered", async () => {
+const imsCard = async () =>
+  within(
+    (await screen.findByRole("heading", { name: "IMS" })).closest(
+      ".MuiCard-root",
+    ) as HTMLElement,
+  );
+
+const setRow = async (set: string) =>
+  within(
+    (await imsCard()).getByText("Registration").closest(".MuiTypography-root")!
+      .parentElement!,
+  ).getByText(set).parentElement!;
+
+const hoverHelp = async (set: string, chip: string) => {
+  await userEvent.hover(within(await setRow(set)).getByText(chip));
+  return screen.findByRole("tooltip");
+};
+
+describe("Subscriber status", () => {
+  it("keeps the Systems and Connection rows while the subscriber is away", async () => {
+    seedSubscriber();
+    renderDetail();
+
+    expect(await row("Systems")).toHaveTextContent("—");
+    expect(await row("Connection")).toHaveTextContent("—");
+  });
+});
+
+describe("Subscriber IMS", () => {
+  it("shows the MMTel registration once voice is offered", async () => {
     seedSubscriber(
       "+15551230001",
       { ims: identities("registered"), registrations: registered(true) },
@@ -132,10 +160,10 @@ describe("Subscriber voice", () => {
     );
     renderDetail();
 
-    expect(await voiceRow()).toHaveTextContent("Registered");
+    expect(await setRow("MMTel")).toHaveTextContent("Registered");
   });
 
-  it("shows the MCPTT registration apart from voice", async () => {
+  it("shows the MCPTT registration apart from MMTel", async () => {
     seedSubscriber(
       "+15551230001",
       {
@@ -146,10 +174,9 @@ describe("Subscriber voice", () => {
     );
     renderDetail();
 
-    expect(await voiceRow()).toHaveTextContent("Not registered");
-    expect((await screen.findByText("MCPTT")).parentElement!).toHaveTextContent(
-      "Registered",
-    );
+    expect(await setRow("MMTel")).toHaveTextContent("Not registered");
+    expect(await setRow("MCPTT")).toHaveTextContent("Registered");
+    expect(await setRow("MCPTT")).not.toHaveTextContent("Not registered");
   });
 
   it("shows MCPTT as not registered while its client is not registered", async () => {
@@ -163,13 +190,11 @@ describe("Subscriber voice", () => {
     );
     renderDetail();
 
-    expect(await voiceRow()).toHaveTextContent("Registered");
-    expect((await screen.findByText("MCPTT")).parentElement!).toHaveTextContent(
-      "Not registered",
-    );
+    expect(await setRow("MMTel")).toHaveTextContent("Registered");
+    expect(await setRow("MCPTT")).toHaveTextContent("Not registered");
   });
 
-  it("hides MCPTT without an MCPTT identity", async () => {
+  it("shows MCPTT as off without an MCPTT identity", async () => {
     seedSubscriber(
       "+15551230001",
       { ims: identities("registered"), registrations: registered(true) },
@@ -177,15 +202,40 @@ describe("Subscriber voice", () => {
     );
     renderDetail();
 
-    expect(await voiceRow()).toHaveTextContent("Registered");
-    expect(screen.queryByText("MCPTT")).not.toBeInTheDocument();
+    expect(await setRow("MCPTT")).toHaveTextContent("Off");
+    expect(await hoverHelp("MCPTT", "Off")).toHaveTextContent(
+      "The profile has no MCPTT service profile",
+    );
+  });
+
+  it("shows the identities of the subscription", async () => {
+    seedSubscriber(
+      "+15551230001",
+      { ims: identities("registered"), registrations: registered(true) },
+      voiceOn,
+    );
+    renderDetail();
+
+    const identity = within(await row("User Identity"));
+    expect(identity.getByText("Private").nextElementSibling).toHaveTextContent(
+      `${IMSI}@ims.mnc001.mcc001.3gppnetwork.org`,
+    );
+    const publicIdentities = identity.getByText("Public").nextElementSibling;
+    expect(publicIdentities).toHaveTextContent("tel:+15551230001");
+    expect(publicIdentities).not.toHaveTextContent(
+      `sip:${IMSI}@ims.mnc001.mcc001.3gppnetwork.org`,
+    );
   });
 
   it("says the phone has no number when every identity is barred", async () => {
     seedSubscriber("", { ims: identities("not_registered", false) }, voiceOn);
     renderDetail();
 
-    expect(await voiceRow()).toHaveTextContent("No phone number");
+    expect(await setRow("MMTel")).toHaveTextContent("Off");
+    expect(await setRow("MCPTT")).toHaveTextContent("Off");
+    expect(await hoverHelp("MMTel", "Off")).toHaveTextContent(
+      "The subscriber has no MSISDN",
+    );
   });
 
   it("explains a network-side cause", async () => {
@@ -196,9 +246,10 @@ describe("Subscriber voice", () => {
     );
     renderDetail();
 
-    const row = await voiceRow();
-    expect(row).toHaveTextContent("Off");
-    expect(row).toHaveTextContent(
+    expect(await setRow("MMTel")).toHaveTextContent("Off");
+    expect(await setRow("MMTel")).not.toHaveTextContent("P-CSCF");
+    expect(await setRow("MCPTT")).toHaveTextContent("Off");
+    expect(await hoverHelp("MMTel", "Off")).toHaveTextContent(
       "No P-CSCF address matches the ims data network's IP family",
     );
   });
@@ -211,9 +262,11 @@ describe("Subscriber voice", () => {
     );
     renderDetail();
 
-    const row = await voiceRow();
-    expect(row).toHaveTextContent("Not offered to the phone");
-    expect(row).toHaveTextContent("next registration");
+    expect(await setRow("MMTel")).toHaveTextContent("Off");
+    expect(await setRow("MCPTT")).toHaveTextContent("Off");
+    expect(await hoverHelp("MMTel", "Off")).toHaveTextContent(
+      "next registration",
+    );
   });
 
   it("says voice is not offered while its advertisement is off", async () => {
@@ -224,26 +277,77 @@ describe("Subscriber voice", () => {
     );
     renderDetail();
 
-    const row = await voiceRow();
-    expect(row).toHaveTextContent("Not offered to the phone");
-    expect(row).toHaveTextContent(
+    expect(await setRow("MMTel")).toHaveTextContent("Off");
+    expect(await hoverHelp("MMTel", "Off")).toHaveTextContent(
       "Advertise IMS Voice is off in Integrations › IMS",
     );
   });
 
-  it("says a subscriber is not subscribed when voice is set up", async () => {
+  it("says a subscriber is not subscribed when IMS is set up", async () => {
     seedSubscriber("+15551230001", {}, voiceOn);
     renderDetail();
 
-    expect(await voiceRow()).toHaveTextContent("Not subscribed");
+    expect(await setRow("MMTel")).toHaveTextContent("Off");
+    expect(await setRow("MCPTT")).toHaveTextContent("Off");
+    expect(await hoverHelp("MCPTT", "Off")).toHaveTextContent(
+      "The profile has no policy on the ims data network",
+    );
+    expect(await row("User Identity")).toHaveTextContent("—");
   });
 
-  it("shows no voice line on a network without voice", async () => {
+  it("shows IMS as off on a network without a P-CSCF", async () => {
     seedSubscriber();
     renderDetail();
 
-    expect(await screen.findByText("+15551230001")).toBeInTheDocument();
-    expect(screen.queryByText("Voice")).not.toBeInTheDocument();
+    expect(await setRow("MMTel")).toHaveTextContent("Off");
+    expect(await hoverHelp("MMTel", "Off")).toHaveTextContent(
+      "No P-CSCF address is set in Integrations › IMS",
+    );
+  });
+
+  it("shows SMS over IMS through the registered IP-SM-GW", async () => {
+    seedSubscriber(
+      "+15551230001",
+      { ims: identities("registered"), ip_sm_gw: ipSMGW },
+      voiceOn,
+    );
+    renderDetail();
+
+    expect(await hoverHelp("SMS", "Registered")).toHaveTextContent(
+      "Through the IP-SM-GW +15550000100 (ims.ims.mnc001.mcc001.3gppnetwork.org)",
+    );
+  });
+
+  it("shows SMS over IMS as not registered without an IP-SM-GW", async () => {
+    seedSubscriber("+15551230001", { ims: identities("registered") }, voiceOn);
+    renderDetail();
+
+    expect(await setRow("SMS")).toHaveTextContent("Not registered");
+  });
+
+  it("shows SMS over IMS as off with the rest of the IMS", async () => {
+    seedSubscriber("+15551230001", {}, voiceOn);
+    renderDetail();
+
+    expect(await setRow("SMS")).toHaveTextContent("Off");
+  });
+
+  it("shows the S-CSCF serving the subscriber", async () => {
+    seedSubscriber(
+      "+15551230001",
+      {
+        ims: {
+          ...identities("registered"),
+          scscf_name: "sip:scscf-ims-a1.ims.mnc001.mcc001.3gppnetwork.org:6060",
+        },
+      },
+      voiceOn,
+    );
+    renderDetail();
+
+    expect(await row("Serving IMS")).toHaveTextContent(
+      "sip:scscf-ims-a1.ims.mnc001.mcc001.3gppnetwork.org:6060",
+    );
   });
 });
 
@@ -254,7 +358,7 @@ const ipSMGW = {
 };
 
 const deregisterButton = () =>
-  screen.queryByRole("button", { name: "Deregister from IMS" });
+  screen.queryByRole("button", { name: "Deregister" });
 
 describe("Subscriber IMS deregistration", () => {
   it("offers it while the subscriber is registered with the IMS", async () => {
@@ -266,8 +370,8 @@ describe("Subscriber IMS deregistration", () => {
     renderDetail();
 
     expect(
-      await screen.findByRole("button", { name: "Deregister from IMS" }),
-    ).toBeInTheDocument();
+      await screen.findByRole("button", { name: "Deregister" }),
+    ).toBeEnabled();
   });
 
   it("offers it while only an IP-SM-GW is registered", async () => {
@@ -279,11 +383,11 @@ describe("Subscriber IMS deregistration", () => {
     renderDetail();
 
     expect(
-      await screen.findByRole("button", { name: "Deregister from IMS" }),
-    ).toBeInTheDocument();
+      await screen.findByRole("button", { name: "Deregister" }),
+    ).toBeEnabled();
   });
 
-  it("hides it when there is nothing to clear", async () => {
+  it("disables it when there is nothing to clear", async () => {
     seedSubscriber(
       "+15551230001",
       { ims: identities("not_registered") },
@@ -291,11 +395,11 @@ describe("Subscriber IMS deregistration", () => {
     );
     renderDetail();
 
-    expect(await voiceRow()).toBeInTheDocument();
-    expect(deregisterButton()).not.toBeInTheDocument();
+    expect(await setRow("MMTel")).toBeInTheDocument();
+    expect(deregisterButton()).toBeDisabled();
   });
 
-  it("hides it from a read-only user", async () => {
+  it("disables it for a read-only user", async () => {
     seedSubscriber(
       "+15551230001",
       { ims: identities("registered"), ip_sm_gw: ipSMGW },
@@ -303,8 +407,8 @@ describe("Subscriber IMS deregistration", () => {
     );
     renderDetail("Read Only");
 
-    expect(await voiceRow()).toHaveTextContent("Registered");
-    expect(deregisterButton()).not.toBeInTheDocument();
+    expect(await setRow("MMTel")).toHaveTextContent("Registered");
+    expect(deregisterButton()).toBeDisabled();
   });
 
   it.each([
@@ -325,7 +429,7 @@ describe("Subscriber IMS deregistration", () => {
       renderDetail();
 
       await userEvent.click(
-        await screen.findByRole("button", { name: "Deregister from IMS" }),
+        await screen.findByRole("button", { name: "Deregister" }),
       );
       const dialog = await screen.findByRole("dialog");
       await userEvent.click(
