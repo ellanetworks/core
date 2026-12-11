@@ -21,12 +21,20 @@ type ImportPrefix struct {
 	MaxLength int
 }
 
+func validRoutePrefix(prefix netip.Prefix) bool {
+	return prefix.IsValid() && !prefix.Addr().Is4In6()
+}
+
 // overlapsAny returns true if route is the same as, or more specific than,
 // any entry in the reject list. A broad route (e.g. 0.0.0.0/0) is NOT
 // rejected just because it contains a reject prefix — the kernel's
 // longest-prefix-match ensures traffic for reject prefixes still uses
 // more-specific local routes.
 func (f *RouteFilter) overlapsAny(route netip.Prefix) bool {
+	if !validRoutePrefix(route) {
+		return true
+	}
+
 	routeBits := route.Bits()
 
 	for _, reject := range f.RejectPrefixes {
@@ -51,9 +59,17 @@ func (f *RouteFilter) overlapsAny(route netip.Prefix) bool {
 //
 // An empty entries list means "accept nothing".
 func matchesPrefixList(route netip.Prefix, entries []ImportPrefix) bool {
+	if !validRoutePrefix(route) {
+		return false
+	}
+
 	routeBits := route.Bits()
 
 	for _, e := range entries {
+		if !validRoutePrefix(e.Prefix) {
+			continue
+		}
+
 		entryBits := e.Prefix.Bits()
 
 		if e.Prefix.Contains(route.Addr()) && routeBits >= entryBits && routeBits <= e.MaxLength {

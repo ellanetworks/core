@@ -85,9 +85,9 @@ func (b *BGPService) syncRoutes(ctx context.Context) {
 					continue
 				}
 
-				prefix, ok := extractPrefix(path)
+				prefix, ok := extractPrefix(path, family)
 				if !ok {
-					b.logger.Debug("skipping route: no prefix in NLRI",
+					b.logger.Debug("skipping route: invalid destination or address family",
 						zap.String("peer", path.PeerAddress.String()))
 
 					continue
@@ -456,9 +456,9 @@ func (b *BGPService) replayGlobalRIB(ctx context.Context, peers []BGPPeer) {
 					continue
 				}
 
-				prefix, ok := extractPrefix(path)
+				prefix, ok := extractPrefix(path, family)
 				if !ok {
-					b.logger.Debug("skipping route during replay: no prefix in NLRI",
+					b.logger.Debug("skipping route during replay: invalid destination or address family",
 						zap.String("peer", path.PeerAddress.String()))
 
 					continue
@@ -613,8 +613,15 @@ func (b *BGPService) loadImportPrefixes(ctx context.Context, peerID int) ([]Impo
 			continue
 		}
 
+		if !validRoutePrefix(network) {
+			b.logger.Warn("skipping IPv4-mapped IPv6 import prefix",
+				zap.String("prefix", raw.Prefix))
+
+			continue
+		}
+
 		entries = append(entries, ImportPrefix{
-			Prefix:    network,
+			Prefix:    network.Masked(),
 			MaxLength: raw.MaxLength,
 		})
 	}
@@ -634,17 +641,32 @@ func findPeerID(peers []BGPPeer, address string) int {
 }
 
 // extractPrefix returns the route destination from a path's NLRI.
-func extractPrefix(path *apiutil.Path) (netip.Prefix, bool) {
-	if path.Nlri == nil {
+func extractPrefix(path *apiutil.Path, family bgppacket.Family) (netip.Prefix, bool) {
+	if path == nil || path.Family != family {
 		return netip.Prefix{}, false
 	}
 
 	ipPrefix, ok := path.Nlri.(*bgppacket.IPAddrPrefix)
-	if !ok {
+	if !ok || ipPrefix == nil || !validRoutePrefix(ipPrefix.Prefix) {
 		return netip.Prefix{}, false
 	}
 
-	return ipPrefix.Prefix, true
+	prefix := ipPrefix.Prefix
+
+	switch family {
+	case bgppacket.RF_IPv4_UC:
+		if !prefix.Addr().Is4() {
+			return netip.Prefix{}, false
+		}
+	case bgppacket.RF_IPv6_UC:
+		if !prefix.Addr().Is6() {
+			return netip.Prefix{}, false
+		}
+	default:
+		return netip.Prefix{}, false
+	}
+
+	return prefix.Masked(), true
 }
 
 // extractNextHop returns the next-hop address from a path's attributes.
