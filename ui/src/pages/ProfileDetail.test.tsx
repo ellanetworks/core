@@ -29,8 +29,18 @@ beforeEach(() => {
   }));
   api.get("/api/v1/integrations/ims/service-profiles", () => ({
     items: [
-      { name: "mcptt", initialFilterCriteria: [] },
-      { name: "volte", initialFilterCriteria: [] },
+      {
+        name: "mcptt",
+        initialFilterCriteria: "",
+        applicationServers: [],
+        services: {},
+      },
+      {
+        name: "volte",
+        initialFilterCriteria: "",
+        applicationServers: [],
+        services: {},
+      },
     ],
   }));
   api.get("/api/v1/networking/data-networks", () => ({

@@ -6859,111 +6859,37 @@ components:
             type: string
           description: "SIP or tel URIs the application server hosts. Replaces the current list."
 
-    IMSInitialFilterCriterion:
+    IMSServices:
       type: object
-      description: "An initial filter criterion (TS 29.228 Annex B.2.2). Without trigger it matches every request."
-      required: [applicationServerName]
+      description: "The application server of each built-in service the criteria consist of."
       properties:
-        priority:
-          type: integer
-          readOnly: true
-          description: "Index of the criterion in the profile's list. Ignored on writes."
-        applicationServerName:
+        mcptt:
           type: string
-          description: "Name of the IMS application server matching requests are sent to."
-        trigger:
-          $ref: "#/components/schemas/IMSTrigger"
-        profilePart:
+          description: "Name of the MCPTT application server."
+        smsOverIP:
           type: string
-          enum: [REGISTERED, UNREGISTERED]
-          description: "The part of the user profile the criterion belongs to. Omitted for both."
-        defaultHandling:
-          type: string
-          enum: [SESSION_CONTINUED, SESSION_TERMINATED]
-          description: "What the S-CSCF does when the application server cannot be reached."
-        serviceInfo:
-          type: string
-          description: "Passed transparently to the application server."
-        includeRegisterRequest:
-          type: boolean
-        includeRegisterResponse:
-          type: boolean
-
-    IMSTrigger:
-      type: object
-      required: [conditionsMatch, groups]
-      description: "Matches when any group matches if conditionsMatch is all, or when every group matches if conditionsMatch is any."
-      properties:
-        conditionsMatch:
-          type: string
-          enum: [all, any]
-          description: "Whether a group matches when all of its conditions match, or when any of them does."
-        groups:
-          type: array
-          minItems: 1
-          items:
-            $ref: "#/components/schemas/IMSConditionGroup"
-
-    IMSConditionGroup:
-      type: object
-      required: [conditions]
-      properties:
-        conditions:
-          type: array
-          minItems: 1
-          items:
-            $ref: "#/components/schemas/IMSCondition"
-
-    IMSCondition:
-      type: object
-      description: "Exactly one of requestURI, method, sipHeader, sessionCase and sessionDescription is set."
-      properties:
-        negated:
-          type: boolean
-        requestURI:
-          type: string
-          description: "Extended regular expression matched against the Request-URI."
-        method:
-          type: string
-        sipHeader:
-          type: object
-          required: [header]
-          properties:
-            header:
-              type: string
-            content:
-              type: string
-        sessionCase:
-          type: string
-          enum: [ORIGINATING_REGISTERED, TERMINATING_REGISTERED, TERMINATING_UNREGISTERED, ORIGINATING_UNREGISTERED, ORIGINATING_CDIV]
-        sessionDescription:
-          type: object
-          required: [line]
-          properties:
-            line:
-              type: string
-            content:
-              type: string
-        registrationTypes:
-          type: array
-          maxItems: 2
-          items:
-            type: string
-            enum: [INITIAL_REGISTRATION, RE-REGISTRATION, DE-REGISTRATION]
-          description: "Only with the REGISTER method."
+          description: "Name of the IP-SM-GW application server."
 
     IMSServiceProfile:
       type: object
       description: "An IMS service profile (TS 29.228 Annex B.2)."
-      required: [name, initialFilterCriteria]
+      required: [name, initialFilterCriteria, applicationServers, services]
       properties:
         name:
           type: string
         initialFilterCriteria:
+          type: string
+          description: "The initial filter criteria in the TS 29.228 user data XML format, in priority order, without Priority elements."
+        applicationServers:
           type: array
           items:
-            $ref: "#/components/schemas/IMSInitialFilterCriterion"
-          description: "In priority order."
+            type: string
+          description: "Names of the application servers the criteria use, in order of first use."
+        services:
+          oneOf:
+            - $ref: "#/components/schemas/IMSServices"
+            - type: "null"
+          description: "Set when the criteria are exactly those of the built-in MCPTT service, SMS over IP service, both (MCPTT first) or none. Null otherwise."
 
     ListIMSServiceProfilesResponseEnvelope:
       type: object
@@ -6994,20 +6920,15 @@ components:
           type: string
           minLength: 1
         initialFilterCriteria:
-          type: array
-          items:
-            $ref: "#/components/schemas/IMSInitialFilterCriterion"
-          description: "In priority order."
+          type: string
+          description: "Zero or more InitialFilterCriteria elements in the TS 29.228 user data XML format. Each ApplicationServer/ServerName must be the server name of an IMS application server. Priority may be omitted: criteria then apply in document order. Unknown, repeated or out-of-order elements are rejected."
 
     UpdateIMSServiceProfileParams:
       type: object
-      required: [initialFilterCriteria]
       properties:
         initialFilterCriteria:
-          type: array
-          items:
-            $ref: "#/components/schemas/IMSInitialFilterCriterion"
-          description: "In priority order. Replaces the current list."
+          type: string
+          description: "Zero or more InitialFilterCriteria elements in the TS 29.228 user data XML format. Each ApplicationServer/ServerName must be the server name of an IMS application server. Priority may be omitted: criteria then apply in document order. Unknown, repeated or out-of-order elements are rejected. Replaces the current criteria."
 
     ProfileIMSServiceProfiles:
       type: object

@@ -41,13 +41,11 @@ Also add the policies the MCPTT users have on their current profile, e.g. on `in
 
 ## 3. Add the MCPTT application server
 
-Go to **Integrations › IMS**. Under **Application Servers**, click **Add Application Server**, click **Fill for Ella IMS MCPTT**, and click **Add**.
-
-With another MCPTT server, enter `mcptt` as the **Name**, its SIP URI as the **Server Name**, and an **Identity** matching its identities, e.g. `sip:!.*!@mcptt.example.org`.
+Go to **Integrations › IMS**. Under **Application Servers**, click **Add Application Server**. Enter `mcptt` as the **Name** and the MCPTT server's SIP URI as the **Server Name**. For Ella IMS, that is `sip:mcptt.` followed by the IMS home domain, e.g. `sip:mcptt.ims.mnc001.mcc001.3gppnetwork.org`. With another MCPTT server, also enter in **Public Service Identities** an identity matching its identities, e.g. `sip:!.*!@mcptt.example.org`. Click **Add**.
 
 ## 4. Create the MCPTT service profile
 
-In **Integrations › IMS**, under **Service Profiles**, click **Add Service Profile**. Enter `mcptt` as the **Name**. Under **Add from preset**, select the `MCPTT` **Preset** and the `mcptt` **Application Server**, and click **Add Criteria**. Click **Add**.
+In **Integrations › IMS**, under **Service Profiles**, click **Add Service Profile**. Enter `mcptt` as the **Name**, select **MCPTT** as the **Service** and `mcptt` as the **Application Server**, and click **Add**.
 
 ## 5. Give the MC profile the MCPTT service profile
 

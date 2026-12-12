@@ -568,25 +568,21 @@ None
     "result": {
         "items": [
             {
-                "name": "mcptt",
-                "initialFilterCriteria": [
-                    {
-                        "priority": 0,
-                        "applicationServerName": "mcptt",
-                        "trigger": {
-                            "conditionsMatch": "all",
-                            "groups": [{"conditions": [{"method": "REGISTER"}]}]
-                        },
-                        "defaultHandling": "SESSION_CONTINUED",
-                        "includeRegisterRequest": true,
-                        "includeRegisterResponse": true
-                    }
-                ]
+                "name": "conference",
+                "initialFilterCriteria": "<InitialFilterCriteria>\n  <TriggerPoint>\n    <ConditionTypeCNF>0</ConditionTypeCNF>\n    <SPT>\n      <ConditionNegated>0</ConditionNegated>\n      <Group>0</Group>\n      <RequestURI>^sip:conference@.*$</RequestURI>\n    </SPT>\n  </TriggerPoint>\n  <ApplicationServer>\n    <ServerName>sip:conf.example.org</ServerName>\n    <DefaultHandling>1</DefaultHandling>\n  </ApplicationServer>\n</InitialFilterCriteria>\n",
+                "applicationServers": ["conference"],
+                "services": null
             }
         ]
     }
 }
 ```
+
+Each service profile has:
+
+- `initialFilterCriteria` (string): Its initial filter criteria in priority order, as XML in the [TS 29.228](https://www.3gpp.org/DynaReport/29228.htm) user data format, without `Priority`.
+- `applicationServers` (array): The names of the application servers the criteria use, in order of first use.
+- `services` (object or null): Set when the criteria are exactly those of the built-in services, with `mcptt` and `smsOverIP` naming their application servers. Built-in criteria are the MCPTT service, the SMS over IP service, both with MCPTT first, or none. `null` otherwise.
 
 ## Get an IMS Service Profile
 
@@ -611,34 +607,14 @@ This path creates an IMS service profile.
 ### Parameters
 
 - `name` (string): The name of the service profile.
-- `initialFilterCriteria` (optional array): In priority order ([TS 29.228 Annex B.2.2](https://www.3gpp.org/DynaReport/29228.htm)). Each criterion has:
-    - `applicationServerName` (string): The name of the [IMS application server](#create-an-ims-application-server) matching requests are sent to.
-    - `trigger` (optional object): Without it, the criterion matches every request.
-        - `conditionsMatch` (string): `all` if a group matches when all of its conditions match, and the trigger matches when any group matches. `any` if a group matches when any of its conditions matches, and the trigger matches when every group matches.
-        - `groups` (array): Groups of `conditions`. Each condition has an optional `negated` (boolean) and exactly one of `requestURI` (string), `method` (string), `sipHeader` (`{header, content}`), `sessionCase` (`ORIGINATING_REGISTERED`, `TERMINATING_REGISTERED`, `TERMINATING_UNREGISTERED`, `ORIGINATING_UNREGISTERED` or `ORIGINATING_CDIV`) and `sessionDescription` (`{line, content}`). With the `REGISTER` method, `registrationTypes` lists up to two of `INITIAL_REGISTRATION`, `RE-REGISTRATION` and `DE-REGISTRATION`. Request URIs, headers, lines and contents are extended regular expressions.
-    - `profilePart` (optional string): `REGISTERED` or `UNREGISTERED`, the part of the user profile the criterion belongs to. Omitted for both.
-    - `defaultHandling` (optional string): `SESSION_CONTINUED` or `SESSION_TERMINATED`, what the S-CSCF does when the application server can't be reached.
-    - `serviceInfo` (optional string): Passed transparently to the application server.
-    - `includeRegisterRequest` (optional boolean)
-    - `includeRegisterResponse` (optional boolean)
-
-The `priority` of a criterion is its position in the list. It is returned on reads and ignored on writes.
+- `initialFilterCriteria` (optional string): Zero or more `InitialFilterCriteria` elements in the [TS 29.228](https://www.3gpp.org/DynaReport/29228.htm) user data format (Annex B.2.2). Each `ApplicationServer/ServerName` must be the **Server Name** of an [IMS application server](#create-an-ims-application-server). Without `Priority`, criteria apply in the order they appear; with it, `Priority` must be set on every criterion. Unknown, repeated or out-of-order elements are rejected.
 
 ### Sample Request
 
 ```json
 {
     "name": "conference",
-    "initialFilterCriteria": [
-        {
-            "applicationServerName": "conference",
-            "trigger": {
-                "conditionsMatch": "all",
-                "groups": [{"conditions": [{"requestURI": "^sip:conference@.*$"}]}]
-            },
-            "defaultHandling": "SESSION_TERMINATED"
-        }
-    ]
+    "initialFilterCriteria": "<InitialFilterCriteria><TriggerPoint><ConditionTypeCNF>0</ConditionTypeCNF><SPT><Group>0</Group><RequestURI>^sip:conference@.*$</RequestURI></SPT></TriggerPoint><ApplicationServer><ServerName>sip:conf.example.org</ServerName><DefaultHandling>1</DefaultHandling></ApplicationServer></InitialFilterCriteria>"
 }
 ```
 
@@ -648,19 +624,9 @@ The `priority` of a criterion is its position in the list. It is returned on rea
 {
     "result": {
         "name": "conference",
-        "initialFilterCriteria": [
-            {
-                "priority": 0,
-                "applicationServerName": "conference",
-                "trigger": {
-                    "conditionsMatch": "all",
-                    "groups": [{"conditions": [{"requestURI": "^sip:conference@.*$"}]}]
-                },
-                "defaultHandling": "SESSION_TERMINATED",
-                "includeRegisterRequest": false,
-                "includeRegisterResponse": false
-            }
-        ]
+        "initialFilterCriteria": "<InitialFilterCriteria>\n  <TriggerPoint>\n    <ConditionTypeCNF>0</ConditionTypeCNF>\n    <SPT>\n      <ConditionNegated>0</ConditionNegated>\n      <Group>0</Group>\n      <RequestURI>^sip:conference@.*$</RequestURI>\n    </SPT>\n  </TriggerPoint>\n  <ApplicationServer>\n    <ServerName>sip:conf.example.org</ServerName>\n    <DefaultHandling>1</DefaultHandling>\n  </ApplicationServer>\n</InitialFilterCriteria>\n",
+        "applicationServers": ["conference"],
+        "services": null
     }
 }
 ```
@@ -675,7 +641,7 @@ This path replaces the initial filter criteria of an IMS service profile. Regist
 
 ### Parameters
 
-- `initialFilterCriteria` (array): In priority order, as in [Create an IMS Service Profile](#create-an-ims-service-profile). An empty list removes all of them.
+- `initialFilterCriteria` (string): As in [Create an IMS Service Profile](#create-an-ims-service-profile). An empty string removes all of them.
 
 ### Sample Response
 
