@@ -310,6 +310,10 @@ func (b *BGPService) vrfContext(settings BGPSettings) string {
 // The RIB starts empty (or replays the existing in-memory paths map on a
 // reconfigure-restart). Subscriber routes are populated by the Reconciler.
 func (b *BGPService) startLocked(ctx context.Context, settings BGPSettings, peers []BGPPeer) error {
+	if err := validatePeerPasswords(peers); err != nil {
+		return err
+	}
+
 	routerID := settings.RouterID
 	if routerID == "" {
 		return fmt.Errorf("no router ID configured")
@@ -351,10 +355,17 @@ func (b *BGPService) startLocked(ctx context.Context, settings BGPSettings, peer
 		return fmt.Errorf("failed to start BGP speaker: %w", err)
 	}
 
+	if err := configureExportPolicy(ctx, s); err != nil {
+		s.Stop()
+
+		return err
+	}
+
 	for _, peer := range peers {
 		if err := b.addPeer(ctx, s, peer); err != nil {
-			b.logger.Warn("failed to add BGP peer",
-				zap.String("address", peer.Address), zap.Error(err))
+			s.Stop()
+
+			return fmt.Errorf("failed to add BGP peer %s: %w", peer.Address, err)
 		}
 	}
 
@@ -382,7 +393,7 @@ func (b *BGPService) startLocked(ctx context.Context, settings BGPSettings, peer
 	b.server = s
 	b.running = true
 	b.settings = settings
-	b.peers = peers
+	b.peers = clonePeers(peers)
 
 	// Start RIB polling for route learning. This replaces the event-driven
 	// WatchEvent approach which has an unavoidable shutdown deadlock.
@@ -542,6 +553,10 @@ func (b *BGPService) Reconfigure(ctx context.Context, settings BGPSettings, peer
 
 	peers = b.withAvailablePasswords(peers)
 
+	if err := validatePeerPasswords(peers); err != nil {
+		return err
+	}
+
 	needsRestart := settings.LocalAS != b.settings.LocalAS ||
 		settings.RouterID != b.settings.RouterID ||
 		settings.ListenAddress != b.settings.ListenAddress
@@ -566,16 +581,18 @@ func (b *BGPService) Reconfigure(ctx context.Context, settings BGPSettings, peer
 			return fmt.Errorf("reconfigure failed, rolled back to previous config: %w", err)
 		}
 	} else {
-		// Hot reconfigure: add/remove peers as needed
-		b.reconcilePeers(ctx, peers)
-		b.settings = settings
-		b.peers = peers
+		err := b.reconcilePeers(ctx, peers)
 
-		// Re-evaluate learned routes against the (possibly changed) import prefix lists.
 		if b.routeLearningEnabled() {
-			b.reEvaluateLearnedRoutes(ctx, peers)
-			b.replayGlobalRIB(ctx, peers)
+			b.reEvaluateLearnedRoutes(ctx, b.peers)
+			b.replayGlobalRIB(ctx, b.peers)
 		}
+
+		if err != nil {
+			return err
+		}
+
+		b.settings = settings
 	}
 
 	return nil
@@ -833,6 +850,10 @@ func (b *BGPService) Paths() map[string]string {
 
 // addPeer adds a single peer to the GoBGP server.
 func (b *BGPService) addPeer(ctx context.Context, s *gobgp.BgpServer, peer BGPPeer) error {
+	if err := ValidatePassword(peer.Password); err != nil {
+		return err
+	}
+
 	var transport *api.Transport
 
 	if device := b.bindDevice; device != "" {
@@ -1083,8 +1104,7 @@ func peerPropertiesMatch(a, b BGPPeer) bool {
 		a.Description == b.Description
 }
 
-// reconcilePeers adds/removes/updates peers to match the desired set. Must be called with mu held.
-func (b *BGPService) reconcilePeers(ctx context.Context, desired []BGPPeer) {
+func (b *BGPService) reconcilePeers(ctx context.Context, desired []BGPPeer) error {
 	desiredMap := make(map[string]BGPPeer)
 	for _, p := range desired {
 		desiredMap[p.Address] = p
@@ -1095,41 +1115,58 @@ func (b *BGPService) reconcilePeers(ctx context.Context, desired []BGPPeer) {
 		currentMap[p.Address] = p
 	}
 
-	// Remove peers no longer in the desired set
-	for addr := range currentMap {
+	defer func() {
+		b.peers = make([]BGPPeer, 0, len(currentMap))
+		for _, peer := range currentMap {
+			b.peers = append(b.peers, peer)
+		}
+
+		sort.Slice(b.peers, func(i, j int) bool { return b.peers[i].Address < b.peers[j].Address })
+	}()
+
+	for _, peer := range b.peers {
+		addr := peer.Address
 		if _, ok := desiredMap[addr]; !ok {
 			err := b.server.DeletePeer(ctx, &api.DeletePeerRequest{
 				Address: addr,
 			})
 			if err != nil {
-				b.logger.Warn("failed to delete BGP peer", zap.String("address", addr), zap.Error(err))
+				return fmt.Errorf("failed to delete BGP peer %s: %w", addr, err)
 			}
 
+			delete(currentMap, addr)
 			b.removeLearnedRoutesForPeer(ctx, addr)
 		}
 	}
 
-	for addr, peer := range desiredMap {
+	for _, peer := range desired {
+		addr := peer.Address
 		current, exists := currentMap[addr]
-		if !exists {
-			// Add new peer
-			if err := b.addPeer(ctx, b.server, peer); err != nil {
-				b.logger.Warn("failed to add BGP peer", zap.String("address", addr), zap.Error(err))
-			}
-		} else if !peerPropertiesMatch(current, peer) {
-			// Properties changed: delete and re-add
+
+		if exists && peerPropertiesMatch(current, peer) {
+			currentMap[addr] = peer
+
+			continue
+		}
+
+		if exists {
 			err := b.server.DeletePeer(ctx, &api.DeletePeerRequest{Address: addr})
 			if err != nil {
-				b.logger.Warn("failed to delete BGP peer for update", zap.String("address", addr), zap.Error(err))
-
-				continue
+				return fmt.Errorf("failed to delete BGP peer %s for update: %w", addr, err)
 			}
 
-			if err := b.addPeer(ctx, b.server, peer); err != nil {
-				b.logger.Warn("failed to re-add BGP peer after update", zap.String("address", addr), zap.Error(err))
-			}
+			delete(currentMap, addr)
+			b.removeLearnedRoutesForPeer(ctx, addr)
 		}
+
+		if err := b.addPeer(ctx, b.server, peer); err != nil {
+			return fmt.Errorf("failed to add BGP peer %s: %w", addr, err)
+		}
+
+		currentMap[addr] = peer
 	}
+
+	return nil
 }
 
 func sessionStateString(state api.PeerState_SessionState) string {

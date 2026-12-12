@@ -180,8 +180,20 @@ func gwOrVia(destination netip.Prefix, gateway netip.Addr) (net.IP, *netlink.Via
 	}
 }
 
+func validateRouteDestination(destination netip.Prefix) error {
+	if !destination.IsValid() || destination.Addr().Is4In6() {
+		return fmt.Errorf("route destination must be a native IPv4 or IPv6 prefix: %s", destination)
+	}
+
+	return nil
+}
+
 // CreateRoute adds a route to the kernel for the interface defined by ifKey.
 func (rk *RealKernel) CreateRoute(ctx context.Context, destination netip.Prefix, gateway netip.Addr, priority int, ifKey NetworkInterface) error {
+	if err := validateRouteDestination(destination); err != nil {
+		return err
+	}
+
 	_, span := tracer.Start(ctx, "kernel/create_route",
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(semconv.NetworkInterfaceName(rk.ifMapping[ifKey])),
@@ -286,6 +298,10 @@ func (rk *RealKernel) DeleteRoute(ctx context.Context, destination netip.Prefix,
 // Unlike CreateRoute, this is idempotent — it will update an existing route with the same
 // destination and priority rather than returning an error.
 func (rk *RealKernel) ReplaceRoute(ctx context.Context, destination netip.Prefix, gateway netip.Addr, priority int, ifKey NetworkInterface) error {
+	if err := validateRouteDestination(destination); err != nil {
+		return err
+	}
+
 	_, span := tracer.Start(ctx, "kernel/replace_route",
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(semconv.NetworkInterfaceName(rk.ifMapping[ifKey])),

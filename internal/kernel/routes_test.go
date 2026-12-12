@@ -368,3 +368,163 @@ func TestRouteOperationsUseVRFTable(t *testing.T) {
 		}
 	}
 }
+
+type routeOperationRecorder struct {
+	routes      []netlink.Route
+	linkLookups int
+}
+
+func recordRouteOperations(t *testing.T) *routeOperationRecorder {
+	t.Helper()
+
+	oldLink, oldAdd, oldReplace, oldDelete := kernelLinkByName, kernelRouteAdd, kernelRouteReplace, kernelRouteDel
+	oldNeighGet, oldNeighSet := neighGet, neighSet
+
+	t.Cleanup(func() {
+		kernelLinkByName, kernelRouteAdd, kernelRouteReplace, kernelRouteDel = oldLink, oldAdd, oldReplace, oldDelete
+		neighGet, neighSet = oldNeighGet, oldNeighSet
+	})
+
+	recorder := &routeOperationRecorder{}
+	kernelLinkByName = func(name string) (netlink.Link, error) {
+		recorder.linkLookups++
+
+		return &netlink.Device{LinkAttrs: netlink.LinkAttrs{Name: name, Index: 6}}, nil
+	}
+	record := func(route *netlink.Route) error {
+		recorder.routes = append(recorder.routes, *route)
+
+		return nil
+	}
+	kernelRouteAdd = record
+	kernelRouteReplace = record
+	kernelRouteDel = record
+	neighGet = func(int, net.IP) (*netlink.Neigh, error) { return nil, nil }
+	neighSet = func(*netlink.Neigh) error { return nil }
+
+	return recorder
+}
+
+func TestRouteWrites_RejectMappedDestinations(t *testing.T) {
+	recorder := recordRouteOperations(t)
+	rk := NewRealKernel("n3", "n6")
+
+	for _, operation := range []struct {
+		name string
+		call func(context.Context, netip.Prefix, netip.Addr, int, NetworkInterface) error
+	}{
+		{"create", rk.CreateRoute},
+		{"replace", rk.ReplaceRoute},
+	} {
+		for _, prefix := range []netip.Prefix{
+			{},
+			netip.MustParsePrefix("::ffff:192.0.2.99/128"),
+			netip.MustParsePrefix("::ffff:c000:263/128"),
+			netip.MustParsePrefix("::ffff:192.0.2.0/120"),
+			netip.MustParsePrefix("::ffff:128.0.0.0/97"),
+			netip.MustParsePrefix("::ffff:0:0/96"),
+			netip.MustParsePrefix("::ffff:192.0.2.99/95"),
+			netip.MustParsePrefix("::ffff:192.0.2.99/32"),
+			netip.MustParsePrefix("::ffff:192.0.2.99/0"),
+		} {
+			for _, gateway := range []string{"192.0.2.2", "2001:db8::2"} {
+				t.Run(operation.name+"/"+prefix.String()+"/"+gateway, func(t *testing.T) {
+					if err := operation.call(t.Context(), prefix, netip.MustParseAddr(gateway), 200, N6); err == nil {
+						t.Error("expected invalid route destination to be rejected")
+					}
+
+					if len(recorder.routes) != 0 || recorder.linkLookups != 0 {
+						t.Fatalf("invalid destination reached netlink: routes=%v lookups=%d", recorder.routes, recorder.linkLookups)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestRouteWrites_PreserveDestinationFamily(t *testing.T) {
+	recorder := recordRouteOperations(t)
+	rk := NewRealKernel("n3", "n6")
+
+	for _, operation := range []struct {
+		name string
+		call func(context.Context, netip.Prefix, netip.Addr, int, NetworkInterface) error
+	}{
+		{"create", rk.CreateRoute},
+		{"replace", rk.ReplaceRoute},
+	} {
+		for _, cidr := range []string{"192.0.2.99/24", "0.0.0.0/0", "2001:db8::99/64", "::/0", "64:ff9b::192.0.2.99/128"} {
+			for _, gateway := range []string{"192.0.2.2", "::ffff:192.0.2.2", "2001:db8::2"} {
+				t.Run(operation.name+"/"+cidr+"/"+gateway, func(t *testing.T) {
+					recorder.routes = nil
+					prefix := netip.MustParsePrefix(cidr)
+					nextHop := netip.MustParseAddr(gateway)
+
+					if err := operation.call(t.Context(), prefix, nextHop, 200, N6); err != nil {
+						t.Fatal(err)
+					}
+
+					if len(recorder.routes) != 1 {
+						t.Fatalf("expected one netlink write, got %d", len(recorder.routes))
+					}
+
+					route := recorder.routes[0]
+
+					bits, width := route.Dst.Mask.Size()
+					if route.Dst.String() != prefix.Masked().String() || bits != prefix.Bits() || width != prefix.Addr().BitLen() || len(route.Dst.IP)*8 != width {
+						t.Fatalf("destination family or prefix changed: input=%s output=%v", prefix, route.Dst)
+					}
+
+					if route.Priority != 200 || route.Protocol != rtProtoElla || route.LinkIndex != 6 {
+						t.Fatalf("unexpected route ownership: %+v", route)
+					}
+
+					if prefix.Addr().Is4() == nextHop.Unmap().Is4() {
+						if route.Via != nil || !route.Gw.Equal(net.IP(nextHop.Unmap().AsSlice())) {
+							t.Fatalf("unexpected same-family gateway: %+v", route)
+						}
+					} else {
+						via, ok := route.Via.(*netlink.Via)
+						if !ok || route.Gw != nil || !via.Addr.Equal(net.IP(nextHop.Unmap().AsSlice())) {
+							t.Fatalf("unexpected cross-family gateway: %+v", route)
+						}
+
+						family := netlink.FAMILY_V6
+						if nextHop.Unmap().Is4() {
+							family = netlink.FAMILY_V4
+						}
+
+						if via.AddrFamily != family {
+							t.Fatalf("gateway family = %d, want %d", via.AddrFamily, family)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestDeleteRoute_PreviouslyMappedDestination(t *testing.T) {
+	recorder := recordRouteOperations(t)
+	rk := NewRealKernel("n3", "n6")
+
+	for _, cidr := range []string{"::ffff:192.0.2.99/128", "::ffff:0:0/96"} {
+		t.Run(cidr, func(t *testing.T) {
+			recorder.routes = nil
+			prefix := netip.MustParsePrefix(cidr)
+
+			if err := rk.DeleteRoute(t.Context(), prefix, netip.MustParseAddr("192.0.2.2"), 200, N6); err != nil {
+				t.Fatal(err)
+			}
+
+			if len(recorder.routes) != 1 {
+				t.Fatalf("expected one netlink deletion, got %d", len(recorder.routes))
+			}
+
+			route := recorder.routes[0]
+			if route.Dst.String() != UnmapPrefix(prefix).String() || len(route.Dst.IP) != net.IPv4len || route.Protocol != rtProtoElla || route.Priority != 200 {
+				t.Fatalf("could not clean up previously mapped IPv4 route: %+v", route)
+			}
+		})
+	}
+}
