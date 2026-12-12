@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/ellanetworks/core/diameter/cx"
 	"github.com/ellanetworks/core/internal/db"
 	"github.com/ellanetworks/core/internal/hss/psi"
 	"github.com/ellanetworks/core/internal/logger"
@@ -45,49 +47,16 @@ type UpdateIMSApplicationServerParams struct {
 	PublicServiceIdentities []string `json:"publicServiceIdentities"`
 }
 
-type IMSInitialFilterCriterion struct {
-	Priority                int         `json:"priority"`
-	ApplicationServerName   string      `json:"applicationServerName"`
-	Trigger                 *IMSTrigger `json:"trigger,omitempty"`
-	ProfilePart             *string     `json:"profilePart,omitempty"`
-	DefaultHandling         *string     `json:"defaultHandling,omitempty"`
-	ServiceInfo             *string     `json:"serviceInfo,omitempty"`
-	IncludeRegisterRequest  bool        `json:"includeRegisterRequest"`
-	IncludeRegisterResponse bool        `json:"includeRegisterResponse"`
-}
-
-type IMSTrigger struct {
-	ConditionsMatch string              `json:"conditionsMatch"`
-	Groups          []IMSConditionGroup `json:"groups"`
-}
-
-type IMSConditionGroup struct {
-	Conditions []IMSCondition `json:"conditions"`
-}
-
-type IMSCondition struct {
-	Negated            bool                   `json:"negated,omitempty"`
-	RequestURI         *string                `json:"requestURI,omitempty"`
-	Method             *string                `json:"method,omitempty"`
-	RegistrationTypes  []string               `json:"registrationTypes,omitempty"`
-	SIPHeader          *IMSHeaderMatch        `json:"sipHeader,omitempty"`
-	SessionCase        *string                `json:"sessionCase,omitempty"`
-	SessionDescription *IMSSessionDescription `json:"sessionDescription,omitempty"`
-}
-
-type IMSHeaderMatch struct {
-	Header  string  `json:"header"`
-	Content *string `json:"content,omitempty"`
-}
-
-type IMSSessionDescription struct {
-	Line    string  `json:"line"`
-	Content *string `json:"content,omitempty"`
+type IMSServices struct {
+	MCPTT     *string `json:"mcptt,omitempty"`
+	SMSOverIP *string `json:"smsOverIP,omitempty"`
 }
 
 type IMSServiceProfile struct {
-	Name                  string                      `json:"name"`
-	InitialFilterCriteria []IMSInitialFilterCriterion `json:"initialFilterCriteria"`
+	Name                  string       `json:"name"`
+	InitialFilterCriteria string       `json:"initialFilterCriteria"`
+	ApplicationServers    []string     `json:"applicationServers"`
+	Services              *IMSServices `json:"services"`
 }
 
 type ListIMSServiceProfilesResponse struct {
@@ -95,12 +64,12 @@ type ListIMSServiceProfilesResponse struct {
 }
 
 type CreateIMSServiceProfileParams struct {
-	Name                  string                      `json:"name"`
-	InitialFilterCriteria []IMSInitialFilterCriterion `json:"initialFilterCriteria"`
+	Name                  string `json:"name"`
+	InitialFilterCriteria string `json:"initialFilterCriteria"`
 }
 
 type UpdateIMSServiceProfileParams struct {
-	InitialFilterCriteria []IMSInitialFilterCriterion `json:"initialFilterCriteria"`
+	InitialFilterCriteria string `json:"initialFilterCriteria"`
 }
 
 type ProfileIMSServiceProfiles struct {
@@ -129,135 +98,6 @@ func imsApplicationServerResponse(as db.IMSApplicationServer) IMSApplicationServ
 
 func imsApplicationServerSummary(as db.IMSApplicationServer) string {
 	return fmt.Sprintf("server name %s, public service identities [%s]", as.ServerName, strings.Join(as.PublicServiceIdentities, " "))
-}
-
-func imsFilterCriteriaResponse(criteria []db.IMSInitialFilterCriterion, applicationServerNames map[string]string) []IMSInitialFilterCriterion {
-	out := make([]IMSInitialFilterCriterion, 0, len(criteria))
-
-	for i, c := range criteria {
-		ifc := IMSInitialFilterCriterion{
-			Priority:                i,
-			ApplicationServerName:   applicationServerNames[c.ApplicationServerID],
-			Trigger:                 imsTriggerResponse(c.Trigger),
-			ServiceInfo:             c.ServiceInfo,
-			IncludeRegisterRequest:  c.IncludeRegisterRequest,
-			IncludeRegisterResponse: c.IncludeRegisterResponse,
-		}
-
-		if c.ProfilePart != nil {
-			ifc.ProfilePart = new(string(*c.ProfilePart))
-		}
-
-		if c.DefaultHandling != nil {
-			ifc.DefaultHandling = new(string(*c.DefaultHandling))
-		}
-
-		out = append(out, ifc)
-	}
-
-	return out
-}
-
-func imsFilterCriteriaFromParams(criteria []IMSInitialFilterCriterion, applicationServerIDs map[string]string) []db.IMSInitialFilterCriterion {
-	out := make([]db.IMSInitialFilterCriterion, 0, len(criteria))
-
-	for _, c := range criteria {
-		ifc := db.IMSInitialFilterCriterion{
-			ApplicationServerID:     applicationServerIDs[c.ApplicationServerName],
-			Trigger:                 imsTriggerFromParams(c.Trigger),
-			ServiceInfo:             c.ServiceInfo,
-			IncludeRegisterRequest:  c.IncludeRegisterRequest,
-			IncludeRegisterResponse: c.IncludeRegisterResponse,
-		}
-
-		if c.ProfilePart != nil {
-			ifc.ProfilePart = new(db.IMSProfilePart(*c.ProfilePart))
-		}
-
-		if c.DefaultHandling != nil {
-			ifc.DefaultHandling = new(db.IMSDefaultHandling(*c.DefaultHandling))
-		}
-
-		out = append(out, ifc)
-	}
-
-	return out
-}
-
-func imsTriggerResponse(t *db.IMSTrigger) *IMSTrigger {
-	if t == nil {
-		return nil
-	}
-
-	out := &IMSTrigger{ConditionsMatch: string(t.ConditionsMatch), Groups: make([]IMSConditionGroup, 0, len(t.Groups))}
-
-	for _, g := range t.Groups {
-		group := IMSConditionGroup{Conditions: make([]IMSCondition, 0, len(g.Conditions))}
-
-		for _, c := range g.Conditions {
-			condition := IMSCondition{Negated: c.Negated, RequestURI: c.RequestURI, Method: c.Method}
-
-			for _, r := range c.RegistrationTypes {
-				condition.RegistrationTypes = append(condition.RegistrationTypes, string(r))
-			}
-
-			if c.SIPHeader != nil {
-				condition.SIPHeader = &IMSHeaderMatch{Header: c.SIPHeader.Header, Content: c.SIPHeader.Content}
-			}
-
-			if c.SessionCase != nil {
-				condition.SessionCase = new(string(*c.SessionCase))
-			}
-
-			if c.SessionDescription != nil {
-				condition.SessionDescription = &IMSSessionDescription{Line: c.SessionDescription.Line, Content: c.SessionDescription.Content}
-			}
-
-			group.Conditions = append(group.Conditions, condition)
-		}
-
-		out.Groups = append(out.Groups, group)
-	}
-
-	return out
-}
-
-func imsTriggerFromParams(t *IMSTrigger) *db.IMSTrigger {
-	if t == nil {
-		return nil
-	}
-
-	out := &db.IMSTrigger{ConditionsMatch: db.IMSConditionsMatch(t.ConditionsMatch), Groups: make([]db.IMSConditionGroup, 0, len(t.Groups))}
-
-	for _, g := range t.Groups {
-		group := db.IMSConditionGroup{Conditions: make([]db.IMSCondition, 0, len(g.Conditions))}
-
-		for _, c := range g.Conditions {
-			condition := db.IMSCondition{Negated: c.Negated, RequestURI: c.RequestURI, Method: c.Method}
-
-			for _, r := range c.RegistrationTypes {
-				condition.RegistrationTypes = append(condition.RegistrationTypes, db.IMSRegistrationType(r))
-			}
-
-			if c.SIPHeader != nil {
-				condition.SIPHeader = &db.IMSHeaderMatch{Header: c.SIPHeader.Header, Content: c.SIPHeader.Content}
-			}
-
-			if c.SessionCase != nil {
-				condition.SessionCase = new(db.IMSSessionCase(*c.SessionCase))
-			}
-
-			if c.SessionDescription != nil {
-				condition.SessionDescription = &db.IMSSessionDescription{Line: c.SessionDescription.Line, Content: c.SessionDescription.Content}
-			}
-
-			group.Conditions = append(group.Conditions, condition)
-		}
-
-		out.Groups = append(out.Groups, group)
-	}
-
-	return out
 }
 
 func psiConflictReason(err error) string {
@@ -423,22 +263,70 @@ func lookupProfile(w http.ResponseWriter, r *http.Request, dbInstance *db.Databa
 	return profile, true
 }
 
-func imsApplicationServerNames(r *http.Request, dbInstance *db.Database) (map[string]string, error) {
+func imsApplicationServersByID(r *http.Request, dbInstance *db.Database) (map[string]db.IMSApplicationServer, error) {
 	servers, err := dbInstance.ListIMSApplicationServers(r.Context())
 	if err != nil {
 		return nil, err
 	}
 
-	names := make(map[string]string, len(servers))
+	byID := make(map[string]db.IMSApplicationServer, len(servers))
 	for _, as := range servers {
-		names[as.ID] = as.Name
+		byID[as.ID] = as
 	}
 
-	return names, nil
+	return byID, nil
 }
 
-func imsServiceProfileResponse(sp db.IMSServiceProfile, applicationServerNames map[string]string) IMSServiceProfile {
-	return IMSServiceProfile{Name: sp.Name, InitialFilterCriteria: imsFilterCriteriaResponse(sp.InitialFilterCriteria, applicationServerNames)}
+func imsServiceProfileResponse(sp db.IMSServiceProfile, servers map[string]db.IMSApplicationServer) (IMSServiceProfile, error) {
+	criteria := make([]cx.InitialFilterCriteria, 0, len(sp.InitialFilterCriteria))
+	names := []string{}
+
+	for i, c := range sp.InitialFilterCriteria {
+		as := servers[c.ApplicationServerID]
+
+		if !slices.Contains(names, as.Name) {
+			names = append(names, as.Name)
+		}
+
+		criteria = append(criteria, c.CX(int32(i), as.ServerName))
+	}
+
+	xmlText, err := cx.MarshalInitialFilterCriteria(criteria)
+	if err != nil {
+		return IMSServiceProfile{}, fmt.Errorf("encode the initial filter criteria of service profile %s: %w", sp.Name, err)
+	}
+
+	resp := IMSServiceProfile{Name: sp.Name, InitialFilterCriteria: string(xmlText), ApplicationServers: names}
+
+	if services, ok := imsServicesOf(sp.InitialFilterCriteria); ok {
+		resp.Services = &IMSServices{}
+
+		if services.mcptt != "" {
+			resp.Services.MCPTT = new(servers[services.mcptt].Name)
+		}
+
+		if services.smsOverIP != "" {
+			resp.Services.SMSOverIP = new(servers[services.smsOverIP].Name)
+		}
+	}
+
+	return resp, nil
+}
+
+func writeIMSServiceProfile(w http.ResponseWriter, r *http.Request, dbInstance *db.Database, sp db.IMSServiceProfile, status int) {
+	servers, err := imsApplicationServersByID(r, dbInstance)
+	if err != nil {
+		writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list application servers", err, logger.APILog)
+		return
+	}
+
+	resp, err := imsServiceProfileResponse(sp, servers)
+	if err != nil {
+		writeError(r.Context(), w, http.StatusInternalServerError, "Failed to encode service profile", err, logger.APILog)
+		return
+	}
+
+	writeResponse(r.Context(), w, resp, status, logger.APILog)
 }
 
 func writeIMSServiceProfileError(w http.ResponseWriter, r *http.Request, action string, err error) {
@@ -454,38 +342,53 @@ func writeIMSServiceProfileError(w http.ResponseWriter, r *http.Request, action 
 	}
 }
 
-func imsFilterCriteriaOfParams(w http.ResponseWriter, r *http.Request, dbInstance *db.Database, params []IMSInitialFilterCriterion) ([]db.IMSInitialFilterCriterion, bool) {
-	ids := make(map[string]string)
+func imsFilterCriteriaOfXML(w http.ResponseWriter, r *http.Request, dbInstance *db.Database, text string) ([]db.IMSInitialFilterCriterion, bool) {
+	invalid := func(err error) ([]db.IMSInitialFilterCriterion, bool) {
+		msg := strings.ReplaceAll(err.Error(), cx.ErrInvalidUserData.Error()+": ", "")
+		writeError(r.Context(), w, http.StatusBadRequest, "Invalid initial filter criteria: "+msg, nil, logger.APILog)
 
-	for _, c := range params {
-		if _, known := ids[c.ApplicationServerName]; known {
-			continue
-		}
-
-		if c.ApplicationServerName == "" {
-			writeError(r.Context(), w, http.StatusBadRequest, "Each initial filter criterion needs an application server", nil, logger.APILog)
-			return nil, false
-		}
-
-		as, err := dbInstance.GetIMSApplicationServer(r.Context(), c.ApplicationServerName)
-		if errors.Is(err, db.ErrNotFound) {
-			writeError(r.Context(), w, http.StatusBadRequest, "Application server not found: "+c.ApplicationServerName, nil, logger.APILog)
-			return nil, false
-		}
-
-		if err != nil {
-			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to get application server", err, logger.APILog)
-			return nil, false
-		}
-
-		ids[c.ApplicationServerName] = as.ID
+		return nil, false
 	}
 
-	ifcs := imsFilterCriteriaFromParams(params, ids)
+	criteria, err := cx.ParseInitialFilterCriteria([]byte(text))
+	if err != nil {
+		return invalid(err)
+	}
+
+	servers, err := dbInstance.ListIMSApplicationServers(r.Context())
+	if err != nil {
+		writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list application servers", err, logger.APILog)
+		return nil, false
+	}
+
+	ids := make(map[string]string, len(servers))
+	for _, as := range servers {
+		ids[as.ServerName] = as.ID
+	}
+
+	ifcs := make([]db.IMSInitialFilterCriterion, 0, len(criteria))
+
+	for i, c := range criteria {
+		serverName, err := psi.CanonicalServerName(c.ApplicationServer.ServerName)
+		if err != nil {
+			return invalid(fmt.Errorf("criterion %d: %w", i+1, err))
+		}
+
+		id, ok := ids[serverName]
+		if !ok {
+			return invalid(fmt.Errorf("criterion %d: no application server has the Server Name %s", i+1, c.ApplicationServer.ServerName))
+		}
+
+		ifc, err := db.IMSInitialFilterCriterionOfCX(c, id)
+		if err != nil {
+			return invalid(fmt.Errorf("criterion %d: %w", i+1, err))
+		}
+
+		ifcs = append(ifcs, ifc)
+	}
 
 	if err := db.ValidateIMSFilterCriteria(ifcs); err != nil {
-		writeError(r.Context(), w, http.StatusBadRequest, "Invalid initial filter criteria: "+err.Error(), nil, logger.APILog)
-		return nil, false
+		return invalid(err)
 	}
 
 	return ifcs, true
@@ -499,15 +402,22 @@ func ListIMSServiceProfiles(dbInstance *db.Database) http.Handler {
 			return
 		}
 
-		names, err := imsApplicationServerNames(r, dbInstance)
+		servers, err := imsApplicationServersByID(r, dbInstance)
 		if err != nil {
 			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list application servers", err, logger.APILog)
 			return
 		}
 
 		resp := ListIMSServiceProfilesResponse{Items: make([]IMSServiceProfile, 0, len(profiles))}
+
 		for _, sp := range profiles {
-			resp.Items = append(resp.Items, imsServiceProfileResponse(sp, names))
+			item, err := imsServiceProfileResponse(sp, servers)
+			if err != nil {
+				writeError(r.Context(), w, http.StatusInternalServerError, "Failed to encode service profiles", err, logger.APILog)
+				return
+			}
+
+			resp.Items = append(resp.Items, item)
 		}
 
 		writeResponse(r.Context(), w, resp, http.StatusOK, logger.APILog)
@@ -522,13 +432,7 @@ func GetIMSServiceProfile(dbInstance *db.Database) http.Handler {
 			return
 		}
 
-		names, err := imsApplicationServerNames(r, dbInstance)
-		if err != nil {
-			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list application servers", err, logger.APILog)
-			return
-		}
-
-		writeResponse(r.Context(), w, imsServiceProfileResponse(*sp, names), http.StatusOK, logger.APILog)
+		writeIMSServiceProfile(w, r, dbInstance, *sp, http.StatusOK)
 	})
 }
 
@@ -547,7 +451,7 @@ func CreateIMSServiceProfile(dbInstance *db.Database) http.Handler {
 			return
 		}
 
-		ifcs, ok := imsFilterCriteriaOfParams(w, r, dbInstance, params.InitialFilterCriteria)
+		ifcs, ok := imsFilterCriteriaOfXML(w, r, dbInstance, params.InitialFilterCriteria)
 		if !ok {
 			return
 		}
@@ -559,13 +463,7 @@ func CreateIMSServiceProfile(dbInstance *db.Database) http.Handler {
 			return
 		}
 
-		names, err := imsApplicationServerNames(r, dbInstance)
-		if err != nil {
-			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list application servers", err, logger.APILog)
-			return
-		}
-
-		writeResponse(r.Context(), w, imsServiceProfileResponse(sp, names), http.StatusCreated, logger.APILog)
+		writeIMSServiceProfile(w, r, dbInstance, sp, http.StatusCreated)
 
 		logger.LogAuditEvent(r.Context(), CreateIMSServiceProfileAction, email, getClientIP(r),
 			fmt.Sprintf("Created service profile %s (%d initial filter criteria)", sp.Name, len(ifcs)))
@@ -582,18 +480,13 @@ func UpdateIMSServiceProfile(dbInstance *db.Database, notifier IMSProfileNotifie
 			return
 		}
 
-		if params.InitialFilterCriteria == nil {
-			writeError(r.Context(), w, http.StatusBadRequest, "initialFilterCriteria is required", nil, logger.APILog)
-			return
-		}
-
 		existing, err := dbInstance.GetIMSServiceProfile(r.Context(), r.PathValue("name"))
 		if err != nil {
 			writeIMSServiceProfileError(w, r, "update", err)
 			return
 		}
 
-		ifcs, ok := imsFilterCriteriaOfParams(w, r, dbInstance, params.InitialFilterCriteria)
+		ifcs, ok := imsFilterCriteriaOfXML(w, r, dbInstance, params.InitialFilterCriteria)
 		if !ok {
 			return
 		}

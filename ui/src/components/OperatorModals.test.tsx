@@ -578,59 +578,6 @@ describe("IMSApplicationServerModal", () => {
     return { onClose };
   };
 
-  const fillButton = () =>
-    within(dialog()).queryByRole("button", {
-      name: "Fill for Ella IMS MCPTT",
-    });
-
-  it("fills in the Ella IMS MCPTT without a PSI", async () => {
-    const user = userEvent.setup();
-    api.post(AS_PATH, () => ({}));
-    const { onClose } = render({
-      homeDomain: "ims.mnc001.mcc001.3gppnetwork.org",
-    });
-
-    await retype(user, /^Name/, "other");
-    await user.click(
-      within(dialog()).getByRole("button", { name: "Add Identity" }),
-    );
-    await user.type(field(/Identity 1/), "sip:!.*!@other.example.org");
-    await user.click(fillButton()!);
-
-    expect(field(/^Name/)).toHaveValue("mcptt");
-    expect(field(/Server Name/)).toHaveValue(
-      "sip:mcptt.ims.mnc001.mcc001.3gppnetwork.org",
-    );
-    expect(screen.queryByLabelText(/Identity 1/)).not.toBeInTheDocument();
-    const addButton = within(dialog()).getByRole("button", { name: /^Add$/ });
-    await waitFor(() => expect(addButton).toBeEnabled());
-    await user.click(addButton);
-
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(api.lastRequest(AS_PATH)?.body).toEqual({
-      name: "mcptt",
-      serverName: "sip:mcptt.ims.mnc001.mcc001.3gppnetwork.org",
-      publicServiceIdentities: [],
-    });
-  });
-
-  it("offers the fill only when adding, with a home domain", () => {
-    render({
-      homeDomain: "ims.mnc001.mcc001.3gppnetwork.org",
-      applicationServer: {
-        name: "mcptt",
-        serverName: "sip:mcptt.example.org",
-        publicServiceIdentities: [],
-      },
-    });
-    expect(fillButton()).not.toBeInTheDocument();
-  });
-
-  it("hides the fill without a home domain", () => {
-    render({});
-    expect(fillButton()).not.toBeInTheDocument();
-  });
-
   it("rejects an identity listed twice", async () => {
     const user = userEvent.setup();
     api.post(AS_PATH, () => ({}));
@@ -638,21 +585,70 @@ describe("IMSApplicationServerModal", () => {
 
     await retype(user, /^Name/, "conf");
     await retype(user, /Server Name/, "sip:conf.example.org");
-    for (const n of [1, 2]) {
-      await user.click(
-        within(dialog()).getByRole("button", { name: "Add Identity" }),
-      );
-      await user.type(field(new RegExp(`Identity ${n}`)), "sip:a@example.org");
-    }
+    await user.type(
+      field(/Public Service Identities/),
+      "sip:a@example.org, sip:a@example.org",
+    );
     await user.tab();
 
     expect(
       within(dialog()).getByRole("button", { name: /^Add$/ }),
     ).toBeDisabled();
     expect(
-      await within(dialog()).findByText("An identity is listed twice"),
+      await within(dialog()).findByText("sip:a@example.org is listed twice"),
     ).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
     expect(api.lastRequest(AS_PATH)).toBeUndefined();
+  });
+
+  it("rejects an identity that is not a SIP URI", async () => {
+    const user = userEvent.setup();
+    render({});
+
+    await user.type(field(/Public Service Identities/), "conference");
+    await user.tab();
+
+    expect(
+      await within(dialog()).findByText(
+        "conference is not a SIP URI, for example sip:conference@ims.example.org",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("sends identities split on commas outside wildcards", async () => {
+    const user = userEvent.setup();
+    api.post(AS_PATH, () => ({}));
+    const { onClose } = render({});
+
+    await retype(user, /^Name/, "conf");
+    await retype(user, /Server Name/, "sip:conf.example.org");
+    await user.click(field(/Public Service Identities/));
+    await user.paste("sip:conf@example.org,sip:!user[0-9]{2,4}!@example.org");
+    const addButton = within(dialog()).getByRole("button", { name: /^Add$/ });
+    await waitFor(() => expect(addButton).toBeEnabled());
+    await user.click(addButton);
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(api.lastRequest(AS_PATH)?.body).toEqual({
+      name: "conf",
+      serverName: "sip:conf.example.org",
+      publicServiceIdentities: [
+        "sip:conf@example.org",
+        "sip:!user[0-9]{2,4}!@example.org",
+      ],
+    });
+  });
+
+  it("shows the identities of a server being edited", () => {
+    render({
+      applicationServer: {
+        name: "conf",
+        serverName: "sip:conf.example.org",
+        publicServiceIdentities: ["sip:a@example.org", "sip:b@example.org"],
+      },
+    });
+    expect(field(/Public Service Identities/)).toHaveValue(
+      "sip:a@example.org, sip:b@example.org",
+    );
   });
 });

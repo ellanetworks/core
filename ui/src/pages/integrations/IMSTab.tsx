@@ -30,7 +30,6 @@ import {
   deleteIMSPeer,
   getIMSSettings,
   listIMSPeers,
-  primaryHomeDomain,
   type IMSPeer,
   type IMSSettings,
 } from "@/queries/integrations";
@@ -184,7 +183,6 @@ export default function IMSTab() {
     serviceProfilesQuery.isLoading && !serviceProfilesQuery.data;
 
   const addresses = ims?.pcscfAddresses ?? [];
-  const homeDomain = primaryHomeDomain(ims);
 
   const refreshPeers = () => {
     queryClient.invalidateQueries({ queryKey: ["ims-peers"] });
@@ -746,15 +744,9 @@ export default function IMSTab() {
                   <OneLine text={sp.name} />
                 </TableCell>
                 <TableCell sx={{ wordBreak: "break-word" }}>
-                  {sp.initialFilterCriteria.length === 0
+                  {sp.applicationServers.length === 0
                     ? "None"
-                    : [
-                        ...new Set(
-                          [...sp.initialFilterCriteria]
-                            .sort((a, b) => a.priority - b.priority)
-                            .map((ifc) => ifc.applicationServerName),
-                        ),
-                      ].join(", ")}
+                    : sp.applicationServers.join(", ")}
                 </TableCell>
                 <TableCell align="right">
                   {canEdit && (
@@ -904,7 +896,6 @@ export default function IMSTab() {
             );
           }}
           applicationServer={asModal.applicationServer}
-          homeDomain={homeDomain || undefined}
         />
       )}
       {spModal && (

@@ -8,6 +8,7 @@ import { Outlet, Route, Routes } from "react-router-dom";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { httpError, setupApiServer } from "@/test/apiServer";
 import { diameterStatus, stubDiameterStatus } from "@/test/diameter";
+import { mcpttCriteriaXML } from "@/utils/imsServiceTemplates";
 import IMSTab from "./IMSTab";
 
 const api = setupApiServer();
@@ -168,9 +169,8 @@ describe("Integrations IMS application servers", () => {
       screen.getByLabelText(/^Server Name/),
       "sip:mcptt.ims.example.org",
     );
-    await user.click(screen.getByRole("button", { name: "Add Identity" }));
     await user.type(
-      screen.getByLabelText(/^Identity 1/),
+      screen.getByLabelText(/^Public Service Identities/),
       "sip:!.*!@mcptt.ims.example.org",
     );
     await user.click(screen.getByRole("button", { name: /^Add$/ }));
@@ -236,7 +236,7 @@ describe("Integrations IMS application servers", () => {
     const server = screen.getByLabelText(/^Server Name/);
     await user.clear(server);
     await user.type(server, "sip:as.ims.example.org");
-    await user.click(screen.getByRole("button", { name: "Remove identity 1" }));
+    await user.clear(screen.getByLabelText(/^Public Service Identities/));
     await user.click(screen.getByRole("button", { name: /^Update$/ }));
 
     await screen.findByText("Application server updated successfully.");
@@ -296,29 +296,23 @@ describe("Integrations IMS application servers", () => {
 
 const mcpttSP = {
   name: "mcptt",
-  initialFilterCriteria: [
-    {
-      priority: 1,
-      applicationServerName: "mcptt",
-      defaultHandling: "SESSION_TERMINATED",
-    },
-    {
-      priority: 0,
-      applicationServerName: "ip-sm-gw",
-      defaultHandling: "SESSION_CONTINUED",
-    },
-    {
-      priority: 2,
-      applicationServerName: "mcptt",
-      defaultHandling: "SESSION_CONTINUED",
-    },
-  ],
+  initialFilterCriteria: "",
+  applicationServers: ["ip-sm-gw", "mcptt"],
+  services: null,
 };
 
 describe("Integrations IMS service profiles", () => {
   it("lists each service profile with its application servers", async () => {
     api.get(SP_PATH, () => ({
-      items: [mcpttSP, { name: "empty", initialFilterCriteria: [] }],
+      items: [
+        mcpttSP,
+        {
+          name: "empty",
+          initialFilterCriteria: "",
+          applicationServers: [],
+          services: {},
+        },
+      ],
     }));
     renderIMS();
 
@@ -332,6 +326,7 @@ describe("Integrations IMS service profiles", () => {
   it("adds a service profile", async () => {
     const user = userEvent.setup();
     api.post(SP_PATH, () => ({}));
+    api.get(AS_PATH, () => ({ items: [mcpttAS] }));
     renderIMS();
 
     await user.click(
@@ -340,13 +335,25 @@ describe("Integrations IMS service profiles", () => {
     const dialog = within(
       await screen.findByRole("dialog", { name: "Add Service Profile" }),
     );
-    await user.type(dialog.getByRole("textbox", { name: "Name" }), "volte");
+    await user.type(dialog.getByRole("textbox", { name: "Name" }), "lab");
+    await waitFor(() =>
+      expect(
+        dialog.getByRole("combobox", { name: "Application Server" }),
+      ).not.toHaveAttribute("aria-disabled"),
+    );
+    await user.click(
+      dialog.getByRole("combobox", { name: "Application Server" }),
+    );
+    await user.click(await screen.findByRole("option", { name: "mcptt" }));
     await user.click(dialog.getByRole("button", { name: "Add" }));
 
     await screen.findByText("Service profile added successfully.");
     expect(
       api.requests(SP_PATH).find((r) => r.method === "POST")?.body,
-    ).toEqual({ name: "volte", initialFilterCriteria: [] });
+    ).toEqual({
+      name: "lab",
+      initialFilterCriteria: mcpttCriteriaXML(mcpttAS.serverName),
+    });
   });
 
   it("reports a service profile still assigned", async () => {

@@ -34,53 +34,31 @@ type ListIMSApplicationServersResponse struct {
 	Error string `json:"error,omitempty"`
 }
 
-type IMSHeaderMatch struct {
-	Header  string  `json:"header"`
-	Content *string `json:"content,omitempty"`
-}
-
-type IMSCondition struct {
-	Negated           bool            `json:"negated,omitempty"`
-	RequestURI        *string         `json:"requestURI,omitempty"`
-	Method            *string         `json:"method,omitempty"`
-	RegistrationTypes []string        `json:"registrationTypes,omitempty"`
-	SIPHeader         *IMSHeaderMatch `json:"sipHeader,omitempty"`
-	SessionCase       *string         `json:"sessionCase,omitempty"`
-}
-
-type IMSConditionGroup struct {
-	Conditions []IMSCondition `json:"conditions"`
-}
-
-type IMSTrigger struct {
-	ConditionsMatch string              `json:"conditionsMatch"`
-	Groups          []IMSConditionGroup `json:"groups"`
-}
-
-type IMSInitialFilterCriterion struct {
-	Priority                int         `json:"priority"`
-	ApplicationServerName   string      `json:"applicationServerName"`
-	Trigger                 *IMSTrigger `json:"trigger,omitempty"`
-	ProfilePart             *string     `json:"profilePart,omitempty"`
-	DefaultHandling         *string     `json:"defaultHandling,omitempty"`
-	ServiceInfo             *string     `json:"serviceInfo,omitempty"`
-	IncludeRegisterRequest  bool        `json:"includeRegisterRequest"`
-	IncludeRegisterResponse bool        `json:"includeRegisterResponse"`
+type IMSServicesBody struct {
+	MCPTT     *string `json:"mcptt,omitempty"`
+	SMSOverIP *string `json:"smsOverIP,omitempty"`
 }
 
 type IMSServiceProfileBody struct {
-	Name                  string                      `json:"name,omitempty"`
-	InitialFilterCriteria []IMSInitialFilterCriterion `json:"initialFilterCriteria"`
+	Name                  string `json:"name,omitempty"`
+	InitialFilterCriteria string `json:"initialFilterCriteria"`
+}
+
+type IMSServiceProfileItem struct {
+	Name                  string           `json:"name"`
+	InitialFilterCriteria string           `json:"initialFilterCriteria"`
+	ApplicationServers    []string         `json:"applicationServers"`
+	Services              *IMSServicesBody `json:"services"`
 }
 
 type IMSServiceProfileResponse struct {
-	Result IMSServiceProfileBody `json:"result"`
+	Result IMSServiceProfileItem `json:"result"`
 	Error  string                `json:"error,omitempty"`
 }
 
 type ListIMSServiceProfilesResponse struct {
 	Result struct {
-		Items []IMSServiceProfileBody `json:"items"`
+		Items []IMSServiceProfileItem `json:"items"`
 	} `json:"result"`
 	Error string `json:"error,omitempty"`
 }
@@ -184,29 +162,121 @@ func createIMSSP(url string, client *http.Client, token string, sp IMSServicePro
 	return apiDo[IMSServiceProfileResponse](client, "POST", url+imsSPPath, token, sp)
 }
 
-func mcpttFilterCriteria(as string) []IMSInitialFilterCriterion {
-	register, originating, header, icsi := "REGISTER", "ORIGINATING_REGISTERED", "^P-Asserted-Service$", `^urn:urn-7:3gpp-service\.ims\.icsi\.mcptt$`
-
-	return []IMSInitialFilterCriterion{
-		{
-			Priority:                0,
-			ApplicationServerName:   as,
-			Trigger:                 &IMSTrigger{ConditionsMatch: "all", Groups: []IMSConditionGroup{{Conditions: []IMSCondition{{Method: &register}}}}},
-			DefaultHandling:         strPtr("SESSION_CONTINUED"),
-			IncludeRegisterRequest:  true,
-			IncludeRegisterResponse: true,
-		},
-		{
-			Priority:              1,
-			ApplicationServerName: as,
-			Trigger: &IMSTrigger{ConditionsMatch: "all", Groups: []IMSConditionGroup{{Conditions: []IMSCondition{
-				{SessionCase: &originating},
-				{SIPHeader: &IMSHeaderMatch{Header: header, Content: &icsi}},
-			}}}},
-			DefaultHandling: strPtr("SESSION_TERMINATED"),
-		},
-	}
+func mcpttFilterCriteria(serverName string) string {
+	return `<InitialFilterCriteria>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT>
+      <ConditionNegated>0</ConditionNegated>
+      <Group>0</Group>
+      <Method>REGISTER</Method>
+    </SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>` + serverName + `</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+    <Extension>
+      <IncludeRegisterRequest></IncludeRegisterRequest>
+      <IncludeRegisterResponse></IncludeRegisterResponse>
+    </Extension>
+  </ApplicationServer>
+</InitialFilterCriteria>
+<InitialFilterCriteria>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT>
+      <ConditionNegated>0</ConditionNegated>
+      <Group>0</Group>
+      <SessionCase>0</SessionCase>
+    </SPT>
+    <SPT>
+      <ConditionNegated>0</ConditionNegated>
+      <Group>0</Group>
+      <SIPHeader>
+        <Header>^P-Asserted-Service$</Header>
+        <Content>^urn:urn-7:3gpp-service\.ims\.icsi\.mcptt$</Content>
+      </SIPHeader>
+    </SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>` + serverName + `</ServerName>
+    <DefaultHandling>1</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+`
 }
+
+func smsOverIPFilterCriteria(serverName string) string {
+	return `<InitialFilterCriteria>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT>
+      <ConditionNegated>0</ConditionNegated>
+      <Group>0</Group>
+      <Method>REGISTER</Method>
+    </SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>` + serverName + `</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+    <Extension>
+      <IncludeRegisterRequest></IncludeRegisterRequest>
+      <IncludeRegisterResponse></IncludeRegisterResponse>
+    </Extension>
+  </ApplicationServer>
+</InitialFilterCriteria>
+<InitialFilterCriteria>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT>
+      <ConditionNegated>0</ConditionNegated>
+      <Group>0</Group>
+      <Method>MESSAGE</Method>
+    </SPT>
+    <SPT>
+      <ConditionNegated>0</ConditionNegated>
+      <Group>0</Group>
+      <SessionCase>0</SessionCase>
+    </SPT>
+    <SPT>
+      <ConditionNegated>0</ConditionNegated>
+      <Group>0</Group>
+      <SIPHeader>
+        <Header>^Content-Type$</Header>
+        <Content>^application/vnd\.3gpp\.sms$</Content>
+      </SIPHeader>
+    </SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>` + serverName + `</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+`
+}
+
+const conferenceFilterCriteria = `<InitialFilterCriteria>
+  <TriggerPoint>
+    <ConditionTypeCNF>1</ConditionTypeCNF>
+    <SPT>
+      <ConditionNegated>0</ConditionNegated>
+      <Group>0</Group>
+      <RequestURI>^sip:conference@.*$</RequestURI>
+    </SPT>
+    <SPT>
+      <ConditionNegated>1</ConditionNegated>
+      <Group>1</Group>
+      <Method>INVITE</Method>
+    </SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:conf.ims.example.org</ServerName>
+    <DefaultHandling>1</DefaultHandling>
+    <ServiceInfo>conference</ServiceInfo>
+  </ApplicationServer>
+  <ProfilePartIndicator>0</ProfilePartIndicator>
+</InitialFilterCriteria>
+`
 
 func TestIMSApplicationServers(t *testing.T) {
 	env, client, token, notifier := newIMSServicesTestEnv(t)
@@ -312,7 +382,7 @@ func TestIMSApplicationServers(t *testing.T) {
 		t.Fatalf("failed updates and a PSI-only update notified %v", got)
 	}
 
-	if status, resp, err := createIMSSP(url, client, token, IMSServiceProfileBody{Name: "mcptt", InitialFilterCriteria: mcpttFilterCriteria("mcptt")}); err != nil || status != http.StatusCreated {
+	if status, resp, err := createIMSSP(url, client, token, IMSServiceProfileBody{Name: "mcptt", InitialFilterCriteria: mcpttFilterCriteria("sip:mcptt.ims.example.org")}); err != nil || status != http.StatusCreated {
 		t.Fatalf("create a service profile using mcptt: status %d, response %+v, err %v", status, resp, err)
 	}
 
@@ -351,7 +421,7 @@ func TestIMSServiceProfiles_TS29228_B2(t *testing.T) {
 	url := env.Server.URL
 	path := url + imsSPPath + "/mc"
 
-	for _, as := range []IMSApplicationServerItem{{Name: "mcptt", ServerName: "sip:mcptt.ims.example.org"}, {Name: "conf", ServerName: "sip:conf.ims.example.org"}} {
+	for _, as := range []IMSApplicationServerItem{{Name: "mcptt", ServerName: "sip:mcptt.ims.example.org"}, {Name: "conf", ServerName: "sip:conf.ims.example.org"}, {Name: "ip-sm-gw", ServerName: "sip:ipsmgw.ims.example.org"}} {
 		if status, resp, err := createIMSAS(url, client, token, as); err != nil || status != http.StatusCreated {
 			t.Fatalf("create %s: status %d, response %+v, err %v", as.Name, status, resp, err)
 		}
@@ -362,12 +432,12 @@ func TestIMSServiceProfiles_TS29228_B2(t *testing.T) {
 		t.Fatalf("get a missing service profile: status %d, response %+v, err %v", status, resp, err)
 	}
 
-	if status, _, err := apiDo[IMSMessageResponse](client, "PUT", path, token, IMSServiceProfileBody{InitialFilterCriteria: mcpttFilterCriteria("mcptt")}); err != nil || status != http.StatusNotFound {
+	if status, _, err := apiDo[IMSMessageResponse](client, "PUT", path, token, IMSServiceProfileBody{InitialFilterCriteria: mcpttFilterCriteria("sip:mcptt.ims.example.org")}); err != nil || status != http.StatusNotFound {
 		t.Fatalf("update a missing service profile: status %d, err %v", status, err)
 	}
 
-	status, resp, err = createIMSSP(url, client, token, IMSServiceProfileBody{Name: "mc", InitialFilterCriteria: []IMSInitialFilterCriterion{}})
-	if err != nil || status != http.StatusCreated || resp.Result.Name != "mc" || resp.Result.InitialFilterCriteria == nil || len(resp.Result.InitialFilterCriteria) != 0 {
+	status, resp, err = createIMSSP(url, client, token, IMSServiceProfileBody{Name: "mc"})
+	if err != nil || status != http.StatusCreated || !reflect.DeepEqual(resp.Result, IMSServiceProfileItem{Name: "mc", ApplicationServers: []string{}, Services: &IMSServicesBody{}}) {
 		t.Fatalf("create: status %d, response %+v, err %v", status, resp, err)
 	}
 
@@ -378,7 +448,7 @@ func TestIMSServiceProfiles_TS29228_B2(t *testing.T) {
 	}{
 		"no name":                    {IMSServiceProfileBody{}, http.StatusBadRequest, ""},
 		"existing name":              {IMSServiceProfileBody{Name: "mc"}, http.StatusConflict, "Service profile already exists"},
-		"unknown application server": {IMSServiceProfileBody{Name: "x", InitialFilterCriteria: []IMSInitialFilterCriterion{{ApplicationServerName: "missing"}}}, http.StatusBadRequest, "Application server not found: missing"},
+		"unknown application server": {IMSServiceProfileBody{Name: "x", InitialFilterCriteria: mcpttFilterCriteria("sip:missing.ims.example.org")}, http.StatusBadRequest, "Invalid initial filter criteria: criterion 1: no application server has the Server Name sip:missing.ims.example.org"},
 	} {
 		status, resp, err := createIMSSP(url, client, token, tc.sp)
 		if err != nil || status != tc.status || resp.Error == "" || (tc.reason != "" && resp.Error != tc.reason) {
@@ -391,7 +461,7 @@ func TestIMSServiceProfiles_TS29228_B2(t *testing.T) {
 		t.Fatalf("get service profile: %v", err)
 	}
 
-	get := func(t *testing.T) []IMSInitialFilterCriterion {
+	get := func(t *testing.T) IMSServiceProfileItem {
 		t.Helper()
 
 		status, resp, err := apiDo[IMSServiceProfileResponse](client, "GET", path, token, nil)
@@ -399,41 +469,31 @@ func TestIMSServiceProfiles_TS29228_B2(t *testing.T) {
 			t.Fatalf("get: status %d, response %+v, err %v", status, resp, err)
 		}
 
-		return resp.Result.InitialFilterCriteria
+		return resp.Result
 	}
 
-	uri, invite := "^sip:conference@.*$", "INVITE"
-	conf := []IMSInitialFilterCriterion{
-		{
-			Priority:              7,
-			ApplicationServerName: "conf",
-			Trigger:               &IMSTrigger{ConditionsMatch: "any", Groups: []IMSConditionGroup{{Conditions: []IMSCondition{{RequestURI: &uri}}}, {Conditions: []IMSCondition{{Method: &invite, Negated: true}}}}},
-			ProfilePart:           strPtr("REGISTERED"),
-			DefaultHandling:       strPtr("SESSION_TERMINATED"),
-		},
-		{
-			ApplicationServerName:   "conf",
-			Trigger:                 &IMSTrigger{ConditionsMatch: "all", Groups: []IMSConditionGroup{{Conditions: []IMSCondition{{Method: strPtr("REGISTER"), RegistrationTypes: []string{"INITIAL_REGISTRATION"}}}}}},
-			DefaultHandling:         strPtr("SESSION_CONTINUED"),
-			ServiceInfo:             strPtr("conference"),
-			IncludeRegisterResponse: true,
-		},
-		{ApplicationServerName: "conf", ProfilePart: strPtr("UNREGISTERED")},
-	}
+	mcptt, sms := mcpttFilterCriteria("sip:mcptt.ims.example.org"), smsOverIPFilterCriteria("sip:ipsmgw.ims.example.org")
 
-	for _, ifcs := range [][]IMSInitialFilterCriterion{append(slices.Clone(conf), mcpttFilterCriteria("mcptt")...), mcpttFilterCriteria("mcptt"), {}} {
-		status, resp, err := apiDo[IMSMessageResponse](client, "PUT", path, token, IMSServiceProfileBody{InitialFilterCriteria: ifcs})
+	for _, tc := range []struct {
+		ifcs     string
+		servers  []string
+		services *IMSServicesBody
+	}{
+		{mcptt, []string{"mcptt"}, &IMSServicesBody{MCPTT: strPtr("mcptt")}},
+		{sms, []string{"ip-sm-gw"}, &IMSServicesBody{SMSOverIP: strPtr("ip-sm-gw")}},
+		{mcptt + sms, []string{"mcptt", "ip-sm-gw"}, &IMSServicesBody{MCPTT: strPtr("mcptt"), SMSOverIP: strPtr("ip-sm-gw")}},
+		{sms + mcptt, []string{"ip-sm-gw", "mcptt"}, nil},
+		{conferenceFilterCriteria + mcptt, []string{"conf", "mcptt"}, nil},
+		{"", []string{}, &IMSServicesBody{}},
+	} {
+		status, resp, err := apiDo[IMSMessageResponse](client, "PUT", path, token, IMSServiceProfileBody{InitialFilterCriteria: tc.ifcs})
 		if err != nil || status != http.StatusOK {
-			t.Fatalf("set %d iFCs: status %d, response %+v, err %v", len(ifcs), status, resp, err)
+			t.Fatalf("set %q: status %d, response %+v, err %v", tc.ifcs, status, resp, err)
 		}
 
-		want := slices.Clone(ifcs)
-		for i := range want {
-			want[i].Priority = i
-		}
-
+		want := IMSServiceProfileItem{Name: "mc", InitialFilterCriteria: tc.ifcs, ApplicationServers: tc.servers, Services: tc.services}
 		if got := get(t); !reflect.DeepEqual(got, want) {
-			t.Fatalf("iFCs = %+v, want %+v", got, want)
+			t.Fatalf("service profile = %+v, want %+v", got, want)
 		}
 
 		if got := notifier.take(); !slices.Equal(got, []string{"service-profile:" + sp.ID}) {
@@ -441,40 +501,45 @@ func TestIMSServiceProfiles_TS29228_B2(t *testing.T) {
 		}
 	}
 
+	prioritized := `<InitialFilterCriteria><Priority>9</Priority><ApplicationServer><ServerName>SIP:conf.ims.example.org</ServerName></ApplicationServer></InitialFilterCriteria>
+<InitialFilterCriteria><Priority>2</Priority><ApplicationServer><ServerName>sip:mcptt.ims.example.org</ServerName></ApplicationServer></InitialFilterCriteria>`
+
+	if status, resp, err := apiDo[IMSMessageResponse](client, "PUT", path, token, IMSServiceProfileBody{InitialFilterCriteria: prioritized}); err != nil || status != http.StatusOK {
+		t.Fatalf("set prioritized criteria: status %d, response %+v, err %v", status, resp, err)
+	}
+
+	if got := get(t); !slices.Equal(got.ApplicationServers, []string{"mcptt", "conf"}) || strings.Contains(got.InitialFilterCriteria, "Priority") {
+		t.Fatalf("prioritized criteria read back as %+v", got)
+	}
+
+	notifier.take()
+
 	for name, tc := range map[string]struct {
-		ifcs   []IMSInitialFilterCriterion
+		ifcs   string
 		reason string
 	}{
-		"no application server":      {[]IMSInitialFilterCriterion{{}}, "Each initial filter criterion needs an application server"},
-		"unknown application server": {[]IMSInitialFilterCriterion{{ApplicationServerName: "missing"}}, "Application server not found: missing"},
-		"two conditions":             {[]IMSInitialFilterCriterion{{ApplicationServerName: "conf", Trigger: &IMSTrigger{ConditionsMatch: "all", Groups: []IMSConditionGroup{{Conditions: []IMSCondition{{Method: &invite, RequestURI: &uri}}}}}}}, ""},
-		"bad handling":               {[]IMSInitialFilterCriterion{{ApplicationServerName: "conf", DefaultHandling: strPtr("MAYBE")}}, `unknown default handling "MAYBE"`},
-		"empty group":                {[]IMSInitialFilterCriterion{{ApplicationServerName: "conf", Trigger: &IMSTrigger{ConditionsMatch: "all", Groups: []IMSConditionGroup{{}}}}}, "criterion 1: group 1 needs at least one condition"},
-		"bad conditions match":       {[]IMSInitialFilterCriterion{{ApplicationServerName: "conf", Trigger: &IMSTrigger{ConditionsMatch: "both", Groups: []IMSConditionGroup{{Conditions: []IMSCondition{{Method: &invite}}}}}}}, `conditions match must be "all" or "any", got "both"`},
-		"bad profile part":           {[]IMSInitialFilterCriterion{{ApplicationServerName: "conf", ProfilePart: strPtr("BOTH")}}, `unknown profile part "BOTH"`},
-		"registration type":          {[]IMSInitialFilterCriterion{{ApplicationServerName: "conf", Trigger: &IMSTrigger{ConditionsMatch: "all", Groups: []IMSConditionGroup{{Conditions: []IMSCondition{{Method: &invite, RegistrationTypes: []string{"INITIAL_REGISTRATION"}}}}}}}}, ""},
+		"unknown application server": {mcpttFilterCriteria("sip:missing.ims.example.org"), "criterion 1: no application server has the Server Name sip:missing.ims.example.org"},
+		"misspelled element":         {"<InitialFilterCriteria><ApplicationServer><ServerName>sip:conf.ims.example.org</ServerName><DefaultHandlng>1</DefaultHandlng></ApplicationServer></InitialFilterCriteria>", "unexpected <ApplicationServer/DefaultHandlng>, or it is out of order or repeated"},
+		"not a regular expression":   {"<InitialFilterCriteria><TriggerPoint><ConditionTypeCNF>0</ConditionTypeCNF><SPT><Group>0</Group><RequestURI>(</RequestURI></SPT></TriggerPoint><ApplicationServer><ServerName>sip:conf.ims.example.org</ServerName></ApplicationServer></InitialFilterCriteria>", ""},
+		"registration type":          {"<InitialFilterCriteria><TriggerPoint><ConditionTypeCNF>0</ConditionTypeCNF><SPT><Group>0</Group><Method>INVITE</Method><Extension><RegistrationType>0</RegistrationType></Extension></SPT></TriggerPoint><ApplicationServer><ServerName>sip:conf.ims.example.org</ServerName></ApplicationServer></InitialFilterCriteria>", "registration types only apply to the REGISTER method"},
+		"not XML":                    {"hello", "text outside InitialFilterCriteria"},
 	} {
 		status, resp, err := apiDo[IMSMessageResponse](client, "PUT", path, token, IMSServiceProfileBody{InitialFilterCriteria: tc.ifcs})
-		if err != nil || status != http.StatusBadRequest || resp.Error == "" || (tc.reason != "" && !strings.HasSuffix(resp.Error, tc.reason)) {
+		if err != nil || status != http.StatusBadRequest || !strings.HasPrefix(resp.Error, "Invalid initial filter criteria: ") || (tc.reason != "" && !strings.HasSuffix(resp.Error, tc.reason)) {
 			t.Fatalf("%s: status %d, response %+v, err %v; want 400 %q", name, status, resp, err, tc.reason)
 		}
 	}
 
-	for name, body := range map[string]map[string]any{
-		"no initial filter criteria": {},
-		"an unknown field":           {"initialFilterCriteria": []any{}, "initialFilterCriterion": []any{}},
-	} {
-		if status, resp, err := apiDo[IMSMessageResponse](client, "PUT", path, token, body); err != nil || status != http.StatusBadRequest {
-			t.Fatalf("%s: status %d, response %+v, err %v; want 400", name, status, resp, err)
-		}
+	if status, resp, err := apiDo[IMSMessageResponse](client, "PUT", path, token, map[string]any{"initialFilterCriteria": "", "initialFilterCriterion": ""}); err != nil || status != http.StatusBadRequest {
+		t.Fatalf("an unknown field: status %d, response %+v, err %v; want 400", status, resp, err)
 	}
 
 	if got := notifier.take(); len(got) != 0 {
 		t.Fatalf("failed updates notified %v", got)
 	}
 
-	if got := get(t); len(got) != 0 {
-		t.Fatalf("rejected updates changed the iFCs to %v", got)
+	if got := get(t); !slices.Equal(got.ApplicationServers, []string{"mcptt", "conf"}) {
+		t.Fatalf("rejected updates changed the service profile to %+v", got)
 	}
 
 	status, list, err := apiDo[ListIMSServiceProfilesResponse](client, "GET", url+imsSPPath, token, nil)
@@ -525,7 +590,7 @@ func TestProfileIMSServiceProfiles_TS23228_4_3_3_4(t *testing.T) {
 	}
 
 	for _, name := range []string{"volte", "mcptt"} {
-		if status, resp, err := createIMSSP(url, client, token, IMSServiceProfileBody{Name: name, InitialFilterCriteria: []IMSInitialFilterCriterion{}}); err != nil || status != http.StatusCreated {
+		if status, resp, err := createIMSSP(url, client, token, IMSServiceProfileBody{Name: name}); err != nil || status != http.StatusCreated {
 			t.Fatalf("create service profile %s: status %d, response %+v, err %v", name, status, resp, err)
 		}
 	}
@@ -696,7 +761,7 @@ func TestIMSServicesPermissions(t *testing.T) {
 		t.Fatalf("create network manager: %s", err)
 	}
 
-	if status, resp, err := createIMSSP(url, admin, adminToken, IMSServiceProfileBody{Name: "sp", InitialFilterCriteria: mcpttFilterCriteria("as")}); err != nil || status != http.StatusCreated {
+	if status, resp, err := createIMSSP(url, admin, adminToken, IMSServiceProfileBody{Name: "sp", InitialFilterCriteria: mcpttFilterCriteria("sip:as.ims.example.org")}); err != nil || status != http.StatusCreated {
 		t.Fatalf("create service profile: status %d, response %+v, err %v", status, resp, err)
 	}
 

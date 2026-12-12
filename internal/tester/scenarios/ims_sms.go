@@ -24,30 +24,32 @@ const (
 	imsSMSRegistrationDelay = 3 * time.Second
 )
 
-func IPSMGWFilterCriteria() []client.IMSInitialFilterCriterion {
-	register, message, originating := "REGISTER", "MESSAGE", "ORIGINATING_REGISTERED"
-	header, content := "^Content-Type$", `^application/vnd\.3gpp\.sms$`
-
-	return []client.IMSInitialFilterCriterion{
-		{
-			Priority:                0,
-			ApplicationServerName:   IPSMGWApplicationServer,
-			Trigger:                 &client.IMSTrigger{ConditionsMatch: "all", Groups: []client.IMSConditionGroup{{Conditions: []client.IMSCondition{{Method: &register}}}}},
-			DefaultHandling:         new("SESSION_CONTINUED"),
-			IncludeRegisterRequest:  true,
-			IncludeRegisterResponse: true,
-		},
-		{
-			Priority:              1,
-			ApplicationServerName: IPSMGWApplicationServer,
-			Trigger: &client.IMSTrigger{ConditionsMatch: "all", Groups: []client.IMSConditionGroup{{Conditions: []client.IMSCondition{
-				{Method: &message},
-				{SessionCase: &originating},
-				{SIPHeader: &client.IMSHeaderMatch{Header: header, Content: &content}},
-			}}}},
-			DefaultHandling: new("SESSION_CONTINUED"),
-		},
-	}
+func IPSMGWFilterCriteria() string {
+	return ThirdPartyRegistrationFilterCriterion(IPSMGWServerName) + `<InitialFilterCriteria>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT>
+      <Group>0</Group>
+      <Method>MESSAGE</Method>
+    </SPT>
+    <SPT>
+      <Group>0</Group>
+      <SessionCase>0</SessionCase>
+    </SPT>
+    <SPT>
+      <Group>0</Group>
+      <SIPHeader>
+        <Header>^Content-Type$</Header>
+        <Content>^application/vnd\.3gpp\.sms$</Content>
+      </SIPHeader>
+    </SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>` + IPSMGWServerName + `</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+`
 }
 
 func ProvisionIPSMGWService(ctx context.Context, env Env, profile string) (func(), error) {
