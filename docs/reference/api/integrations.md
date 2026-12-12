@@ -481,7 +481,7 @@ This path creates an IMS application server.
 
 - `name` (string): The name of the application server.
 - `serverName` (string): The SIP URI of the application server.
-- `publicServiceIdentities` (optional array of strings): The SIP or tel URIs the application server hosts. A wildcarded identity uses the `!regex!` syntax, for example `sip:!.*!@mcptt.ims.example.org`. Identities are stored in canonical form: lowercase scheme and host, no URI parameters, and tel numbers without visual separators. An identity can't be hosted by, or overlap one of, another application server, be or cover a subscriber's public identity (`sip:+<msisdn>@<IMS home domain>`, `tel:+<msisdn>` or `sip:mcptt-<msisdn>@<IMS home domain>`), or take the form of a subscriber identity (`sip:<IMSI>@<IMS home domain>`).
+- `publicServiceIdentities` (optional array of strings): The SIP or tel URIs the application server hosts, distinct or wildcarded.
 
 ### Sample Request
 
@@ -507,7 +507,7 @@ This path creates an IMS application server.
 
 ## Update an IMS Application Server
 
-This path updates an IMS application server. The server name and the public service identities are replaced.
+This path updates an IMS application server.
 
 | Method | Path                                                  |
 | ------ | ----------------------------------------------------- |
@@ -529,7 +529,7 @@ Same as [Create an IMS Application Server](#create-an-ims-application-server), w
 
 ## Delete an IMS Application Server
 
-This path deletes an IMS application server. An application server used by the initial filter criteria of a service profile can't be deleted.
+This path deletes an IMS application server.
 
 | Method | Path                                                  |
 | ------ | ----------------------------------------------------- |
@@ -551,7 +551,7 @@ None
 
 ## List IMS Service Profiles
 
-This path returns the IMS service profiles, sorted by name.
+This path returns the IMS service profiles.
 
 | Method | Path                                        |
 | ------ | ------------------------------------------- |
@@ -568,21 +568,17 @@ None
     "result": {
         "items": [
             {
-                "name": "conference",
-                "initialFilterCriteria": "<InitialFilterCriteria>\n  <TriggerPoint>\n    <ConditionTypeCNF>0</ConditionTypeCNF>\n    <SPT>\n      <ConditionNegated>0</ConditionNegated>\n      <Group>0</Group>\n      <RequestURI>^sip:conference@.*$</RequestURI>\n    </SPT>\n  </TriggerPoint>\n  <ApplicationServer>\n    <ServerName>sip:conf.example.org</ServerName>\n    <DefaultHandling>1</DefaultHandling>\n  </ApplicationServer>\n</InitialFilterCriteria>\n",
-                "applicationServers": ["conference"],
-                "services": null
+                "name": "mcptt",
+                "initialFilterCriteria": "<InitialFilterCriteria>\n  <TriggerPoint>\n    <ConditionTypeCNF>0</ConditionTypeCNF>\n    <SPT>\n      <ConditionNegated>0</ConditionNegated>\n      <Group>0</Group>\n      <Method>REGISTER</Method>\n    </SPT>\n  </TriggerPoint>\n  <ApplicationServer>\n    <ServerName>sip:mcptt.ims.example.org</ServerName>\n    <DefaultHandling>0</DefaultHandling>\n    <Extension>\n      <IncludeRegisterRequest></IncludeRegisterRequest>\n      <IncludeRegisterResponse></IncludeRegisterResponse>\n    </Extension>\n  </ApplicationServer>\n</InitialFilterCriteria>\n<InitialFilterCriteria>\n  <TriggerPoint>\n    <ConditionTypeCNF>0</ConditionTypeCNF>\n    <SPT>\n      <ConditionNegated>0</ConditionNegated>\n      <Group>0</Group>\n      <SessionCase>0</SessionCase>\n    </SPT>\n    <SPT>\n      <ConditionNegated>0</ConditionNegated>\n      <Group>0</Group>\n      <SIPHeader>\n        <Header>^P-Asserted-Service$</Header>\n        <Content>^urn:urn-7:3gpp-service\\.ims\\.icsi\\.mcptt$</Content>\n      </SIPHeader>\n    </SPT>\n  </TriggerPoint>\n  <ApplicationServer>\n    <ServerName>sip:mcptt.ims.example.org</ServerName>\n    <DefaultHandling>1</DefaultHandling>\n  </ApplicationServer>\n</InitialFilterCriteria>\n",
+                "applicationServers": ["mcptt"],
+                "services": {
+                    "mcptt": "mcptt"
+                }
             }
         ]
     }
 }
 ```
-
-Each service profile has:
-
-- `initialFilterCriteria` (string): Its initial filter criteria in priority order, as XML in the [TS 29.228](https://www.3gpp.org/DynaReport/29228.htm) user data format, without `Priority`.
-- `applicationServers` (array): The names of the application servers the criteria use, in order of first use.
-- `services` (object or null): Set when the criteria are exactly those of the built-in services, with `mcptt` and `smsOverIP` naming their application servers. Built-in criteria are the MCPTT service, the SMS over IP service, both with MCPTT first, or none. `null` otherwise.
 
 ## Get an IMS Service Profile
 
@@ -607,7 +603,7 @@ This path creates an IMS service profile.
 ### Parameters
 
 - `name` (string): The name of the service profile.
-- `initialFilterCriteria` (optional string): Zero or more `InitialFilterCriteria` elements in the [TS 29.228](https://www.3gpp.org/DynaReport/29228.htm) user data format (Annex B.2.2). Each `ApplicationServer/ServerName` must be the **Server Name** of an [IMS application server](#create-an-ims-application-server). Without `Priority`, criteria apply in the order they appear; with it, `Priority` must be set on every criterion. Unknown, repeated or out-of-order elements are rejected.
+- `initialFilterCriteria` (optional string): The initial filter criteria, as [TS 29.228](https://www.3gpp.org/DynaReport/29228.htm) XML.
 
 ### Sample Request
 
@@ -633,7 +629,7 @@ This path creates an IMS service profile.
 
 ## Update an IMS Service Profile
 
-This path replaces the initial filter criteria of an IMS service profile. Registered subscribers whose profile assigns it get the new user profile.
+This path updates an IMS service profile.
 
 | Method | Path                                               |
 | ------ | -------------------------------------------------- |
@@ -641,7 +637,7 @@ This path replaces the initial filter criteria of an IMS service profile. Regist
 
 ### Parameters
 
-- `initialFilterCriteria` (string): As in [Create an IMS Service Profile](#create-an-ims-service-profile). An empty string removes all of them.
+- `initialFilterCriteria` (string): The initial filter criteria, as [TS 29.228](https://www.3gpp.org/DynaReport/29228.htm) XML.
 
 ### Sample Response
 
@@ -655,7 +651,7 @@ This path replaces the initial filter criteria of an IMS service profile. Regist
 
 ## Delete an IMS Service Profile
 
-This path deletes an IMS service profile. A service profile a profile assigns can't be deleted.
+This path deletes an IMS service profile.
 
 | Method | Path                                               |
 | ------ | -------------------------------------------------- |
