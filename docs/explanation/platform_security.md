@@ -47,6 +47,15 @@ Ella Core supports TLS `1.2` and `1.3`.
 
 In a [high-availability](high_availability.md) cluster, inter-node communication is secured with mutual TLS (TLS `1.3`).
 
+## Post-Quantum
+
+Ella Core supports post-quantum key exchanges:
+
+- **API and UI**: TLS 1.3 uses the hybrid X25519MLKEM768 key exchange when the client supports it.
+- **High availability**: inter-node TLS always uses the hybrid X25519MLKEM768 key exchange.
+- **Roaming (N32)**: TLS 1.3 uses the hybrid X25519MLKEM768 key exchange when the partner SEPP supports it.
+- **SUCI**: Profiles A and B use classical ECIES. 3GPP has not yet specified a post-quantum profile.
+
 ## Minimal Attack Surface
 
 Ella Core minimizes its attack surface through minimal packaging:
