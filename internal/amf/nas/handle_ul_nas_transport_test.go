@@ -1246,3 +1246,25 @@ func TestTransport5GSMMessage_EmergencyRequest_UsesTheEmergencyDataNetwork(t *te
 		t.Fatalf("CreateSmContext %+v, want the emergency data network and slice, whatever the UE asked for", call)
 	}
 }
+
+func TestTransport5GSMMessage_EmergencyRequestRefusedInNBN1Mode(t *testing.T) {
+	ue, _, err := buildUeAndRadio()
+	if err != nil {
+		t.Fatalf("could not build UE and radio: %v", err)
+	}
+
+	ue.SetNBIoTForTest(true)
+
+	sm := &fakeSmf{CreateSmContextRef: "imsi-001010000000001/5#1"}
+	amfInstance := amf.New(nil, nil, sm)
+	amfInstance.Emergency = fixedEmergency{}
+
+	msg := buildTestULNASTransport(fgs.PayloadContainerTypeN1SMInfo, []byte{0x2E, 0x05, 0x00, 0xC1, 0x00}, pduSessionIDPtr(5))
+	setRequestType(msg, fgs.RequestTypeInitialEmergencyRequest)
+
+	transport5GSMMessage(t.Context(), amfInstance, ue, fgsULNAS(t, msg))
+
+	if len(sm.CreateSmContextCalls) != 0 {
+		t.Fatalf("CreateSmContext calls = %d, want none: emergency services are not available in NB-N1 mode (TS 24.501 §5.3.21)", len(sm.CreateSmContextCalls))
+	}
+}

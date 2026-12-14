@@ -36,6 +36,7 @@ type PowerSavingRequest struct {
 	T3324                *nas.GPRSTimer3
 	RequestedT3512       *nas.GPRSTimer3
 	RequestedExtendedDRX *nas.ExtendedDRXParameters
+	RequestedNBN1DRX     *fgs.NBN1DRXParameter
 	UsageSetting         *fgs.UsageSetting
 }
 
@@ -86,6 +87,7 @@ func hasNonCleartextIEs(m *fgs.RegistrationRequest) bool {
 		m.T3324 != nil ||
 		m.RequestedT3512 != nil ||
 		m.RequestedExtendedDRX != nil ||
+		m.RequestedNBN1DRX != nil ||
 		m.UEUsageSetting != nil
 }
 
@@ -132,6 +134,7 @@ func registrationRequestMessage(opts *RegistrationRequestOpts) (*fgs.Registratio
 	m.T3324 = opts.PowerSaving.T3324
 	m.RequestedT3512 = opts.PowerSaving.RequestedT3512
 	m.RequestedExtendedDRX = opts.PowerSaving.RequestedExtendedDRX
+	m.RequestedNBN1DRX = opts.PowerSaving.RequestedNBN1DRX
 	m.UEUsageSetting = opts.PowerSaving.UsageSetting
 
 	m.UESecurityCapability = &opts.UESecurity.UeSecurityCapability

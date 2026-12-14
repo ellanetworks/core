@@ -229,7 +229,7 @@ func supportedTAIs(list ngap.SupportedTAList) ([]amf.SupportedTAI, error) {
 				return nil, fmt.Errorf("amf: broadcast PLMN of TAC %s: %w", tac, err)
 			}
 
-			tai := amf.SupportedTAI{Tai: models.Tai{Tac: tac, PlmnID: &plmnID}}
+			tai := amf.SupportedTAI{Tai: models.Tai{Tac: tac, PlmnID: &plmnID}, NBIoT: ta.RATInformation != nil && *ta.RATInformation == ngap.RATInformationNBIoT}
 			for _, s := range bp.TAISliceSupportList {
 				tai.SNssaiList = append(tai.SNssaiList, util.SNSSAIToModels(s.SNSSAI))
 			}

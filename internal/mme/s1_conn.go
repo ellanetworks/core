@@ -63,6 +63,8 @@ type UeConn struct {
 	PowerSavingRequest        PowerSavingRequest
 	CEModeBSupported          bool
 	CEModeBReported           bool
+	NBIoT                     bool
+	SMSOnlyRequested          bool
 	HashMMERequired           bool
 	esmInfoWait               atomic.Pointer[ESMInfoWait]
 	resyncTried               atomic.Bool

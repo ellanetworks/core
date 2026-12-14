@@ -42,6 +42,39 @@ func Start(
 	enbN2Address string,
 	enbN3Address string,
 ) (*NgeNB, error) {
+	return start(EnbID, MCC, MNC, SST, SD, DNN, TAC, Name, coreN2Address, enbN2Address, enbN3Address, false)
+}
+
+func StartNBIoT(
+	EnbID string,
+	MCC string,
+	MNC string,
+	SST int32,
+	SD string,
+	DNN string,
+	TAC string,
+	Name string,
+	coreN2Address string,
+	enbN2Address string,
+	enbN3Address string,
+) (*NgeNB, error) {
+	return start(EnbID, MCC, MNC, SST, SD, DNN, TAC, Name, coreN2Address, enbN2Address, enbN3Address, true)
+}
+
+func start(
+	EnbID string,
+	MCC string,
+	MNC string,
+	SST int32,
+	SD string,
+	DNN string,
+	TAC string,
+	Name string,
+	coreN2Address string,
+	enbN2Address string,
+	enbN3Address string,
+	nbIoT bool,
+) (*NgeNB, error) {
 	rem, err := sctp.ResolveSCTPAddr("sctp", coreN2Address)
 	if err != nil {
 		return nil, fmt.Errorf("could not resolve Ella Core SCTP address: %w", err)
@@ -122,6 +155,7 @@ func Start(
 		Sst:   ngeNB.SST,
 		Tac:   ngeNB.TAC,
 		Name:  ngeNB.Name,
+		NBIoT: nbIoT,
 	}
 
 	pdu, err := BuildNGSetupRequest(opts)

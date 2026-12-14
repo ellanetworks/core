@@ -32,7 +32,7 @@ func startENBOpts(env scenarios.Env, datapath bool) (*s1enb.ENB, error) {
 	return startENBOn(env, env.FirstCore(), 0, datapath)
 }
 
-func startENBOn(env scenarios.Env, core string, index int, datapath bool) (*s1enb.ENB, error) {
+func startENBOn(env scenarios.Env, core string, index int, datapath bool, configure ...func(*s1enb.StartOpts)) (*s1enb.ENB, error) {
 	s1mme, err := s1mmeAddress(core)
 	if err != nil {
 		return nil, err
@@ -50,7 +50,7 @@ func startENBOn(env scenarios.Env, core string, index int, datapath bool) (*s1en
 
 	g := env.FirstGNB()
 
-	return s1enb.Start(&s1enb.StartOpts{
+	opts := &s1enb.StartOpts{
 		ENBID:            uint32(enbID) + uint32(index), // #nosec G115 -- index is a small core position
 		MCC:              scenarios.DefaultMCC,
 		MNC:              scenarios.DefaultMNC,
@@ -60,7 +60,13 @@ func startENBOn(env scenarios.Env, core string, index int, datapath bool) (*s1en
 		ENBAddress:       g.N2Address,
 		ENBN3Address:     g.N3Address,
 		EnableDatapath:   datapath,
-	})
+	}
+
+	for _, c := range configure {
+		c(opts)
+	}
+
+	return s1enb.Start(opts)
 }
 
 func awaitDownlinkReady() {

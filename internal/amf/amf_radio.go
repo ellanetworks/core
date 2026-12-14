@@ -150,6 +150,7 @@ func (a *AMF) RadioConnectedAtForTest(r *Radio) time.Time {
 type SupportedTAI struct {
 	Tai        models.Tai
 	SNssaiList []models.Snssai
+	NBIoT      bool
 }
 
 // radioFor returns the Radio serving a connection, or nil when none is tracked.

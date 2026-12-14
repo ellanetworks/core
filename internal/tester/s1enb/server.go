@@ -93,6 +93,7 @@ type StartOpts struct {
 	// run a user-plane datapath. Off by default: signalling-only scenarios skip
 	// it, and several eNBs can then share one N3 address without a port clash.
 	EnableDatapath bool
+	NBIoT          bool
 	// SkipS1SetupWait sends the S1 Setup Request but returns without waiting for
 	// the response, so a scenario can assert an S1 Setup Failure (TS 36.413).
 	SkipS1SetupWait bool
@@ -141,6 +142,7 @@ type ENB struct {
 	capabilityReported map[int64]bool
 	CEModeB            bool
 	LTEM               bool
+	nbIoT              bool
 
 	// S1-MME peer management. Ordered list of MME endpoints; the eNB keeps
 	// exactly one active SCTP association at a time, starting with index 0
@@ -231,6 +233,7 @@ func Start(opts *StartOpts) (*ENB, error) {
 		bplmns:            bplmns,
 		selected:          make(map[int64]s1ap.PLMNIdentity),
 		tac:               tac,
+		nbIoT:             opts.NBIoT,
 		n3Addr:            n3IP,
 		tunnels:           make(map[uint32]*tunnel),
 		endMarkers:        make(map[uint32]int),

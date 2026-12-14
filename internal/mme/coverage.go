@@ -110,6 +110,13 @@ func (ue *UeContext) LTEM() bool {
 }
 
 func (m *MME) nasGuardCfgFor(ue *UeContext, name string) guard.TimerValue {
+	if ue.NBIoT() {
+		cfg := m.nasGuardCfg
+		cfg.ExpireTime += nbIoTEMMTimerExtension
+
+		return cfg
+	}
+
 	if !ue.extendedNASTimers.Load() {
 		return m.nasGuardCfg
 	}
@@ -126,6 +133,13 @@ func (m *MME) nasGuardCfgFor(ue *UeContext, name string) guard.TimerValue {
 }
 
 func (m *MME) esmGuardCfgFor(ue *UeContext) guard.TimerValue {
+	if ue.NBIoT() {
+		cfg := m.esmGuardCfg
+		cfg.ExpireTime += nbIoTESMTimerExtension
+
+		return cfg
+	}
+
 	if !ue.extendedNASTimers.Load() {
 		return m.esmGuardCfg
 	}
@@ -137,6 +151,13 @@ func (m *MME) esmGuardCfgFor(ue *UeContext) guard.TimerValue {
 }
 
 func (m *MME) t3489CfgFor(ue *UeContext) guard.TimerValue {
+	if ue.NBIoT() {
+		cfg := m.t3489Cfg
+		cfg.ExpireTime += nbIoTESMTimerExtension
+
+		return cfg
+	}
+
 	if !ue.extendedNASTimers.Load() {
 		return m.t3489Cfg
 	}
@@ -148,6 +169,10 @@ func (m *MME) t3489CfgFor(ue *UeContext) guard.TimerValue {
 }
 
 func (ue *UeContext) RATType() tgpp.RATType {
+	if ue.NBIoT() {
+		return tgpp.RATEUTRANNBIoT
+	}
+
 	if ue.LTEM() {
 		return tgpp.RATLTEM
 	}

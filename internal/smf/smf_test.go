@@ -556,6 +556,7 @@ type fakeAMF struct {
 	releaseCalls      []releaseCall
 	pageCalls         []pageCall
 	extendedNASTimers bool
+	nbIoT             bool
 	pageARPs          []*models.Arp
 
 	accessReleases   []uint8
@@ -608,6 +609,13 @@ func (f *fakeAMF) ExtendedNASTimers(_ etsi.SUPI) bool {
 	defer f.mu.Unlock()
 
 	return f.extendedNASTimers
+}
+
+func (f *fakeAMF) NBIoT(_ etsi.SUPI) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.nbIoT
 }
 
 func (f *fakeAMF) released() []uint8 {

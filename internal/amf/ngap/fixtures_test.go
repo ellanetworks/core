@@ -129,6 +129,8 @@ func (f *fakeSmfSbi) ActivateSmContext(_ context.Context, smContextRef string) (
 	return nil, nil
 }
 
+func (f *fakeSmfSbi) RATChanged(string) {}
+
 func (f *fakeSmfSbi) ClearPagingSuppression(_ context.Context, _ etsi.SUPI, _ uint8) error {
 	return nil
 }

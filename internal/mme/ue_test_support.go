@@ -107,6 +107,8 @@ func (ue *UeContext) SetSecuredForTest(v bool) {
 }
 func (ue *UeContext) SecuredForTest() bool { return ue.secured }
 
+func (ue *UeContext) SetNBIoTForTest(v bool) { ue.nbIoT.Store(v) }
+
 func (c *UeConn) SetSecureExchangeEstablishedForTest(v bool) { c.secureExchangeEstablished.Store(v) }
 
 func (ue *UeContext) KnasIntForTest() [16]byte { return ue.knasInt }

@@ -280,18 +280,30 @@ func (m *MME) buildPaging(ctx context.Context, ue *UeContext) (*s1ap.Paging, err
 		mtmsi = ue.OldTmsi().Uint32()
 	}
 
-	return &s1ap.Paging{
-		UEIdentityIndexValue: s1ap.Ptr(ueIdentityIndex(ue.imsiOrEmpty())),
-		UEPagingID:           &s1ap.UEPagingID{STMSI: &s1ap.STMSI{MMEC: s1ap.MMECode(mmeCode), MTMSI: s1ap.MTMSI(mtmsi)}},
-		CNDomain:             s1ap.Ptr(s1ap.CNDomainPS),
-		TAIList:              taiList,
+	nbIoT := ue.NBIoT()
+	edrx := ue.pagingExtendedDRX()
+
+	paging := &s1ap.Paging{
+		UEIdentityIndexValue:         s1ap.Ptr(ueIdentityIndex(ue.imsiOrEmpty())),
+		UEPagingID:                   &s1ap.UEPagingID{STMSI: &s1ap.STMSI{MMEC: s1ap.MMECode(mmeCode), MTMSI: s1ap.MTMSI(mtmsi)}},
+		CNDomain:                     s1ap.Ptr(s1ap.CNDomainPS),
+		TAIList:                      taiList,
+		ExtendedUEIdentityIndexValue: s1ap.Ptr(extendedUEIdentityIndex(ue.imsiOrEmpty())),
 		// Replay the eNB-reported paging capability so it can apply paging
 		// optimisations (TS 36.413 §9.1.6.1); omitted when none was reported.
-		UERadioCapabilityForPaging: ue.RadioCapabilityForPaging,
-		PagingeDRXInformation:      pagingEDRXInformation(ue.pagingExtendedDRX()),
+		UERadioCapabilityForPaging: ue.currentRadioCapabilityForPaging(),
+		PagingeDRXInformation:      pagingEDRXInformation(edrx, nbIoT),
+		NBIoTPagingeDRXInformation: nbIoTPagingEDRXInformation(edrx, nbIoT),
+		NBIoTPagingDRX:             nbIoTPagingDRX(ue.PowerSaving().NBS1DRX, nbIoT),
 		AssistanceDataForPaging:    ue.pagingAssistance(),
 		CEModeBRestricted:          ue.CEModeBRestricted(),
-	}, nil
+	}
+
+	if nbIoT {
+		paging.NBIoTUEIdentityIndexValue = s1ap.Ptr(nbIoTUEIdentityIndex(ue.imsiOrEmpty()))
+	}
+
+	return paging, nil
 }
 
 // ueIdentityIndex is the 10-bit UE Identity Index Value that selects the paging
@@ -494,4 +506,10 @@ func (m *MME) CancelBufferedLPPa(supi etsi.SUPI, measID int64) {
 	}
 
 	ue.ClearLPPaBufferedIf(measID)
+}
+
+func extendedUEIdentityIndex(imsi string) s1ap.ExtendedUEIdentityIndexValue {
+	n, _ := strconv.ParseUint(imsi, 10, 64)
+
+	return s1ap.ExtendedUEIdentityIndexValue(n % 16384)
 }

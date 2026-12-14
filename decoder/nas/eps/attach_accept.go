@@ -24,6 +24,7 @@ type AttachAccept struct {
 	T3324Value             *nasie.GPRSTimer2Value      `json:"t3324_value,omitempty"`
 	T3412ExtendedValue     *nasie.GPRSTimer3Value      `json:"t3412_extended_value,omitempty"`
 	ExtendedDRX            *nasie.ExtendedDRXValue     `json:"extended_drx_parameters,omitempty"`
+	NBS1DRX                *utils.EnumField            `json:"negotiated_drx_parameter_in_nb_s1_mode,omitempty"`
 
 	UnrecognizedIEs []utils.RawIE `json:"unrecognized_ies,omitempty"`
 }
@@ -49,6 +50,7 @@ func buildAttachAccept(msg *eps.AttachAccept) *AttachAccept {
 	out.T3324Value = nasie.GPRSTimer2(msg.T3324)
 	out.T3412ExtendedValue = nasie.GPRSTimer3(msg.T3412Extended)
 	out.ExtendedDRX = nasie.ExtendedDRX(msg.ExtendedDRX)
+	out.NBS1DRX = nasie.NBDRX(msg.NBS1DRX, "cell specific")
 	out.UnrecognizedIEs = utils.RawIEs(msg.Unrecognized)
 
 	return out

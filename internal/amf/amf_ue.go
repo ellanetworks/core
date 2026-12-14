@@ -110,6 +110,7 @@ type UeContext struct {
 	allowedNssai             []models.Snssai
 	registrationArea         []models.Tai
 	radioCapability          []byte
+	nbIoTRadioCapability     []byte
 	RadioCapabilityForPaging *models.UERadioCapabilityForPaging
 	DRXParameter             fgs.DRXValue // 5GS DRX cycle (TS 24.501 §9.11.3.2A)
 	SmContextList            map[uint8]*SmContext
@@ -136,6 +137,8 @@ type UeContext struct {
 	asleep            atomic.Bool
 	coverage          coverage
 	extendedNASTimers atomic.Bool
+	nbIoT             atomic.Bool
+	enteredNBIoT      atomic.Bool
 
 	radioMu           sync.RWMutex
 	radioMeasurements *lmfmodels.RadioMeasurements
@@ -293,6 +296,7 @@ func (a *AMF) attachUeConnLocked(ctx context.Context, ue *UeContext, ueConn *UeC
 	if ueConn.AccessReported {
 		ue.mu.Lock()
 		ue.setRadioAccessLocked(ueConn.CEModeBSupported, ueConn.LTEM)
+		ue.setNBIoT(ueConn.NBIoT)
 		ue.mu.Unlock()
 	}
 

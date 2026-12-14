@@ -6,6 +6,7 @@ package s1enb
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/ellanetworks/core/client"
@@ -21,6 +22,7 @@ import (
 const (
 	powerSavingIMSI = "001017271246640"
 	extendedDRXIMSI = "001017271246641"
+	nbIoTIMSI       = "001017271246642"
 )
 
 type cellularIoTParams struct {
@@ -36,6 +38,7 @@ func init() {
 	}{
 		{"s1enb/cellular_iot/power_saving", powerSavingIMSI, runS1ENBPowerSaving},
 		{"s1enb/cellular_iot/extended_drx", extendedDRXIMSI, runS1ENBExtendedDRX},
+		{"s1enb/cellular_iot/nb_iot", nbIoTIMSI, runS1ENBNBIoT},
 	} {
 		scenarios.Register(scenarios.Scenario{
 			Name: s.name,
@@ -180,6 +183,92 @@ func runS1ENBExtendedDRX(ctx context.Context, env scenarios.Env, cl *client.Clie
 
 	if paging.CEModeBRestricted == nil || *paging.CEModeBRestricted != s1ap.CEModeBRestrictedNotRestricted {
 		return fmt.Errorf("paging CE mode B restriction %v, want not restricted", paging.CEModeBRestricted)
+	}
+
+	if _, err := e.ServiceRequestAnsweringPage(ue, res.GUTI, releaseTimeout, nil); err != nil {
+		return fmt.Errorf("service request answering the page: %w", err)
+	}
+
+	if err := <-errCh; err != nil {
+		return fmt.Errorf("location request that triggered the page: %w", err)
+	}
+
+	return nil
+}
+
+func runS1ENBNBIoT(ctx context.Context, env scenarios.Env, cl *client.Client) error {
+	k, opc, err := defaultKeyAndOPc()
+	if err != nil {
+		return err
+	}
+
+	e, err := startENBOn(env, env.FirstCore(), 0, false, func(o *s1enb.StartOpts) { o.NBIoT = true })
+	if err != nil {
+		return fmt.Errorf("start NB-IoT S1 eNB: %w", err)
+	}
+
+	defer func() { _ = e.Close() }()
+
+	drx := eps.NBS1DRXParameter(4)
+	edrx := nas.ExtendedDRXParameters{PagingTimeWindow: 0, Value: 2}
+
+	ue := e.NewUE(nbIoTIMSI, k, opc)
+	ue.RequestPDNType(env.PDUSessionType())
+	ue.RequestPowerSaving(eps.PowerSavingRequest{NBS1DRX: &drx, ExtendedDRX: &edrx}, false)
+
+	res, err := e.Attach(ue, attachTimeout)
+	if err != nil {
+		return fmt.Errorf("attach: %w", err)
+	}
+
+	if g := res.PowerSaving.NBS1DRX; g == nil || *g != drx {
+		return fmt.Errorf("attach accept DRX parameter in NB-S1 mode %v, want %d", g, drx)
+	}
+
+	if g := res.PowerSaving.ExtendedDRX; g == nil || g.Value != edrx.Value || g.PagingTimeWindow != edrx.PagingTimeWindow {
+		return fmt.Errorf("attach accept eDRX %v, want %v", g, edrx)
+	}
+
+	if res.EMCBS || res.IMSVoPS {
+		return fmt.Errorf("attach accept indicated emergency bearer services %t or IMS voice %t in NB-S1 mode", res.EMCBS, res.IMSVoPS)
+	}
+
+	if err := e.ReleaseContext(res.MMEUES1APID, res.ENBUES1APID, s1enb.CauseUserInactivity, releaseTimeout); err != nil {
+		return fmt.Errorf("release to ECM-IDLE: %w", err)
+	}
+
+	errCh := make(chan error, 1)
+
+	go func() {
+		_, err := common.GetLocation(ctx, cl, "imsi-"+nbIoTIMSI, "ecid", "network_based")
+		errCh <- err
+	}()
+
+	paging, err := e.WaitForPaging(30 * time.Second)
+	if err != nil {
+		return fmt.Errorf("await Paging: %w", err)
+	}
+
+	if paging.PagingeDRXInformation != nil {
+		return fmt.Errorf("paging carries WB-E-UTRAN eDRX information %+v for an NB-IoT UE", paging.PagingeDRXInformation)
+	}
+
+	info := paging.NBIoTPagingeDRXInformation
+	if info == nil || info.NBIoTpagingeDRXCycle != s1ap.NBIoTPagingeDRXCycleHf2 || info.NBIoTpagingTimeWindow == nil || *info.NBIoTpagingTimeWindow != s1ap.NBIoTPagingTimeWindowS1 {
+		return fmt.Errorf("NB-IoT paging eDRX information %+v, want hf2 and s1", info)
+	}
+
+	if paging.NBIoTPagingDRX == nil || *paging.NBIoTPagingDRX != s1ap.NBIoTPagingDRXV256 {
+		return fmt.Errorf("NB-IoT paging DRX %v, want v256", paging.NBIoTPagingDRX)
+	}
+
+	imsi, err := strconv.ParseUint(nbIoTIMSI, 10, 64)
+	if err != nil {
+		return err
+	}
+
+	if paging.NBIoTUEIdentityIndexValue == nil || uint64(*paging.NBIoTUEIdentityIndexValue) != imsi%4096 {
+		return fmt.Errorf("NB-IoT UE identity index %v, want %d", paging.NBIoTUEIdentityIndexValue, imsi%4096)
 	}
 
 	if _, err := e.ServiceRequestAnsweringPage(ue, res.GUTI, releaseTimeout, nil); err != nil {

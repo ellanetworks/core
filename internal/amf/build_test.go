@@ -453,7 +453,7 @@ func TestBuildRegistrationAcceptGrantsMICO(t *testing.T) {
 		MICOIndication: &fgs.MICOIndication{},
 		T3324:          &t3324,
 		RequestedT3512: &t3512,
-	}, false, false, amfInstance.T3512Value)
+	}, nil, false, false, false, amfInstance.T3512Value)
 	ue.SetPowerSaving(ps, grant)
 
 	raw, err := amf.BuildRegistrationAccept(amfInstance, ue, etsi.InvalidGUTI5G, nil, nil, nil, nil, models.PlmnID{Mcc: "001", Mnc: "01"})

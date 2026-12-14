@@ -73,3 +73,35 @@ func (e ExtendedDRXParameters) WBS1PagingTimeWindow() time.Duration {
 func (e ExtendedDRXParameters) String() string {
 	return fmt.Sprintf("eDRX value %d, paging time window %d", e.Value, e.PagingTimeWindow)
 }
+
+// NBS1 returns the parameters as a UE in NB-S1 or NB-N1 mode interprets them, and false when it interprets them as absent (TS 24.008 table 10.5.5.32, NOTE 4 and NOTE 5).
+func (e ExtendedDRXParameters) NBS1() (ExtendedDRXParameters, bool) {
+	out := e
+	out.Rest = append([]byte(nil), e.Rest...)
+
+	switch e.Value & 0x0F {
+	case 0x00, 0x01:
+		return ExtendedDRXParameters{}, false
+	case 0x04, 0x06, 0x07, 0x08:
+		out.Value = 0x02
+	}
+
+	return out, true
+}
+
+var nbS1EDRXHyperframes = [16]uint16{2, 2, 2, 4, 2, 8, 2, 2, 2, 16, 32, 64, 128, 256, 512, 1024}
+
+// NBS1Hyperframes returns the eDRX cycle length in NB-S1 and NB-N1 mode, in hyperframes (TS 24.008 table 10.5.5.32).
+func (e ExtendedDRXParameters) NBS1Hyperframes() uint16 {
+	return nbS1EDRXHyperframes[e.Value&0x0F]
+}
+
+// NBS1Cycle returns the eDRX cycle length in NB-S1 and NB-N1 mode (TS 24.008 table 10.5.5.32).
+func (e ExtendedDRXParameters) NBS1Cycle() time.Duration {
+	return time.Duration(e.NBS1Hyperframes()) * 10240 * time.Millisecond
+}
+
+// NBS1PagingTimeWindow returns the paging time window length in NB-S1 and NB-N1 mode (TS 24.008 table 10.5.5.32).
+func (e ExtendedDRXParameters) NBS1PagingTimeWindow() time.Duration {
+	return time.Duration(e.PagingTimeWindow&0x0F+1) * 2560 * time.Millisecond
+}

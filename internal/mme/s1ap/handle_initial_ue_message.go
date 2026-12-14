@@ -54,6 +54,7 @@ func HandleInitialUEMessage(ctx context.Context, m *mme.MME, radio *mme.Radio, v
 	c.SetRRCEstablishmentCause(msg.RRCEstablishmentCause)
 	c.CEModeBSupported = msg.CEmodeBSupportIndicator != nil
 	c.CEModeBReported = true
+	c.NBIoT = m.NBIoTTAI(msg.TAI)
 
 	if msg.EUTRANCGI != nil {
 		c.UpdateLocation(*msg.EUTRANCGI, msg.TAI)

@@ -6,6 +6,7 @@ package models
 type UERadioCapabilityForPaging struct {
 	NR    []byte
 	EUTRA []byte
+	NBIoT []byte
 }
 
 // TS 38.413 9.3.1.71

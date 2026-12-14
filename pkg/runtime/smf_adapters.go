@@ -395,6 +395,10 @@ func (a *smfAMFAdapter) ExtendedNASTimers(supi etsi.SUPI) bool {
 	return a.amf.ExtendedNASTimers(supi)
 }
 
+func (a *smfAMFAdapter) NBIoT(supi etsi.SUPI) bool {
+	return a.amf.NBIoT(supi)
+}
+
 func (a *smfAMFAdapter) ReleaseSession(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, n1Msg, n2Transfer []byte) error {
 	err := a.amf.ReleaseSessionMessage(ctx, supi, pduSessionID, n1Msg, n2Transfer)
 	if errors.Is(err, amfContext.ErrUENotReachable) {

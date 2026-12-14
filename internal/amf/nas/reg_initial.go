@@ -151,7 +151,7 @@ func continueInitialRegistration(ctx context.Context, amfInstance *amf.AMF, ue *
 		ue.DRXParameter = drx
 	}
 
-	ue.AllocateRegistrationArea(operatorInfo.Tais)
+	ue.AllocateRegistrationArea(amfInstance.RegistrationAreaFor(ue, operatorInfo.Tais))
 
 	guti, err := amfInstance.Guti(operatorInfo.Guami, ue)
 	if err != nil {

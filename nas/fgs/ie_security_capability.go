@@ -195,3 +195,6 @@ func (c GMMCapability) AppendBinary(b []byte) ([]byte, error) {
 
 // MarshalBinary encodes the 5GMM capability IE value.
 func (c GMMCapability) MarshalBinary() ([]byte, error) { return c.AppendBinary(nil) }
+
+// MultipleUP reports the multipleUP bit (octet 5, bit 3).
+func (c GMMCapability) MultipleUP() bool { return len(c.Rest) > 1 && c.Rest[1]&0x04 != 0 }

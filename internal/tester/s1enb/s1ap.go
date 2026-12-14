@@ -95,6 +95,10 @@ func (e *ENB) buildS1SetupRequest() ([]byte, error) {
 		DefaultPagingDRX: s1ap.Ptr(s1ap.PagingDRXv32),
 	}
 
+	if e.nbIoT {
+		req.SupportedTAs[0].RATType = s1ap.Ptr(s1ap.RATTypeNBIoT)
+	}
+
 	b, err := req.Marshal()
 	if err != nil {
 		return nil, fmt.Errorf("s1enb: build S1 Setup Request: %w", err)
