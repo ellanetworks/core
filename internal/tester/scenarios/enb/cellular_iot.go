@@ -97,7 +97,7 @@ func runEnbMICO(ctx context.Context, env scenarios.Env, p *micoParams) error {
 	newUE, err := ue.NewUE(&ue.UEOpts{
 		PDUSessionID:   scenarios.DefaultPDUSessionID,
 		PDUSessionType: fgs.PDUSessionTypeIPv4,
-		GnodeB:         ngeNB.GnodeB,
+		GnodeB:         ngeNB,
 		Msin:           micoIMSI[5:],
 		K:              scenarios.DefaultKey,
 		OpC:            scenarios.DefaultOPC,
@@ -143,11 +143,11 @@ func runEnbMICO(ctx context.Context, env scenarios.Env, p *micoParams) error {
 		return fmt.Errorf("registration accept did not accept MICO mode")
 	}
 
-	if accept.T3324 == nil || *accept.T3324 != t3324 {
+	if !sameDuration(accept.T3324, t3324) {
 		return fmt.Errorf("registration accept T3324 %v, want %v", accept.T3324, t3324)
 	}
 
-	if accept.T3512 == nil || *accept.T3512 != t3512 {
+	if !sameDuration(accept.T3512, t3512) {
 		return fmt.Errorf("registration accept T3512 %v, want %v", accept.T3512, t3512)
 	}
 
@@ -170,4 +170,15 @@ func runEnbMICO(ctx context.Context, env scenarios.Env, p *micoParams) error {
 	}
 
 	return nil
+}
+
+func sameDuration(got *nas.GPRSTimer3, want nas.GPRSTimer3) bool {
+	if got == nil {
+		return false
+	}
+
+	g, gok := got.Duration()
+	w, wok := want.Duration()
+
+	return gok && wok && g == w
 }
