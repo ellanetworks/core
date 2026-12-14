@@ -81,3 +81,67 @@ func TestRegistrationAcceptPowerSavingRoundTrip(t *testing.T) {
 		t.Fatalf("round trip gave %+v, want %+v", out, in)
 	}
 }
+
+func TestRegistrationNBN1DRXRoundTrip(t *testing.T) {
+	drx := NBN1DRXParameter(7)
+
+	req := &RegistrationRequest{
+		RegistrationType: RegistrationTypeInitial,
+		NgKSI:            nas.KeySetIdentifier{Value: 7},
+		T3324:            &nas.GPRSTimer3{Unit: nas.GPRSTimer3Unit1Minute, Value: 3},
+		RequestedNBN1DRX: &drx,
+		RequestedT3512:   &nas.GPRSTimer3{Unit: nas.GPRSTimer3Unit10Hours, Value: 4},
+	}
+
+	raw, err := req.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.HasSuffix(raw, []byte{0x6A, 0x01, 0xA3, 0x30, 0x01, 0x07, 0x3B, 0x01, 0x44}) {
+		t.Fatalf("encoding % x does not carry the requested NB-N1 mode DRX parameters between T3324 and T3512", raw)
+	}
+
+	parsedReq, err := ParseRegistrationRequest(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if parsedReq.RequestedNBN1DRX == nil || *parsedReq.RequestedNBN1DRX != drx || len(parsedReq.Unrecognized) != 0 {
+		t.Fatalf("request parsed as %+v, unrecognized %+v", parsedReq.RequestedNBN1DRX, parsedReq.Unrecognized)
+	}
+
+	accept := &RegistrationAccept{
+		RegistrationResult: RegistrationResult3GPP,
+		T3324:              &nas.GPRSTimer3{Unit: nas.GPRSTimer3Unit1Minute, Value: 3},
+		NegotiatedNBN1DRX:  &drx,
+	}
+
+	raw, err = accept.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.HasSuffix(raw, []byte{0x6A, 0x01, 0xA3, 0x29, 0x01, 0x07}) {
+		t.Fatalf("encoding % x does not end with T3324 then the negotiated NB-N1 mode DRX parameters", raw)
+	}
+
+	parsedAccept, err := ParseRegistrationAccept(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if parsedAccept.NegotiatedNBN1DRX == nil || *parsedAccept.NegotiatedNBN1DRX != drx || len(parsedAccept.Unrecognized) != 0 {
+		t.Fatalf("accept parsed as %+v, unrecognized %+v", parsedAccept.NegotiatedNBN1DRX, parsedAccept.Unrecognized)
+	}
+}
+
+func TestNBN1DRXParameterCycle(t *testing.T) {
+	cases := map[NBN1DRXParameter]uint16{0: 0, 1: 32, 2: 64, 3: 128, 4: 256, 5: 512, 6: 0, 7: 1024, 15: 0}
+
+	for p, want := range cases {
+		if got := p.CycleT(); got != want {
+			t.Errorf("CycleT(%d) = %d, want %d", p, got, want)
+		}
+	}
+}

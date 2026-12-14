@@ -54,7 +54,7 @@ func TestDecidePowerSaving(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ps, grant := DecidePowerSaving(c.req, c.emergency, c.eutra, def)
+			ps, grant := DecidePowerSaving(c.req, c.emergency, c.eutra, false, def)
 
 			if ps.MICO != c.wantMICO || (grant.MICOIndication != nil) != c.wantMICO {
 				t.Errorf("MICO %v granted %v, want %v", ps.MICO, grant.MICOIndication, c.wantMICO)

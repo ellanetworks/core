@@ -144,6 +144,8 @@ type UeContext struct {
 	DRXParameter             []byte
 	RadioCapability          []byte // UE Radio Capability (S1AP UE Capability Info Indication), replayed in Initial Context Setup (TS 23.401)
 	RadioCapabilityForPaging []byte
+	nbIoTRadioCapability     []byte
+	nbIoTRadioCapForPaging   []byte
 	kenbCount                uint32
 
 	CombinedAttach bool // UE requested combined EPS/IMSI attach (TS 24.301)
@@ -217,6 +219,7 @@ type UeContext struct {
 	coverage    coverage
 
 	extendedNASTimers atomic.Bool
+	nbIoT             atomic.Bool
 
 	paging pagingProc
 
@@ -764,6 +767,7 @@ func (m *MME) attachUeConnLocked(ue *UeContext, c *UeConn) (superseded *UeConn, 
 		ue.mu.Lock()
 		ue.setCEModeBSupportedLocked(c.CEModeBSupported)
 		ue.mu.Unlock()
+		ue.nbIoT.Store(c.NBIoT)
 	}
 
 	// Becoming connected is activity; refresh liveness at the bind point.

@@ -33,6 +33,7 @@ type RegistrationRequest struct {
 	UEUsageSetting          *utils.EnumField                   `json:"ue_usage_setting,omitempty"`
 	RequestedExtendedDRX    *nasie.ExtendedDRXValue            `json:"requested_extended_drx_parameters,omitempty"`
 	T3324Value              *nasie.GPRSTimer3Value             `json:"t3324_value,omitempty"`
+	RequestedNBN1DRX        *utils.EnumField                   `json:"requested_nb_n1_mode_drx_parameters,omitempty"`
 	RequestedT3512Value     *nasie.GPRSTimer3Value             `json:"requested_t3512_value,omitempty"`
 
 	UnrecognizedIEs []utils.RawIE `json:"unrecognized_ies,omitempty"`
@@ -72,6 +73,7 @@ func buildRegistrationRequest(msg *fgs.RegistrationRequest) *RegistrationRequest
 	out.UEUsageSetting = nasie.UsageSetting(msg.UEUsageSetting)
 	out.RequestedExtendedDRX = nasie.ExtendedDRX(msg.RequestedExtendedDRX)
 	out.T3324Value = nasie.GPRSTimer3(msg.T3324)
+	out.RequestedNBN1DRX = nasie.NBDRX(msg.RequestedNBN1DRX)
 	out.RequestedT3512Value = nasie.GPRSTimer3(msg.RequestedT3512)
 
 	out.UnrecognizedIEs = utils.RawIEs(msg.Unrecognized)

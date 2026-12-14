@@ -178,7 +178,7 @@ func continueDefaultBearer(ctx context.Context, m *mme.MME, ue *mme.UeContext, u
 
 	// Drop any stored UE Radio Capability and omit it from the Initial Context
 	// Setup, so the eNB re-fetches it from the UE (TS 23.401).
-	ue.RadioCapability = nil
+	ue.DeleteRadioCapability()
 
 	ics, carrier, ok := buildInitialContextSetup(ctx, m, ue, ueConn, ue.RANUEAMBR())
 	if !ok {
@@ -332,7 +332,7 @@ func buildInitialContextSetup(ctx context.Context, m *mme.MME, ue *mme.UeContext
 		ERABToBeSetup:             erabs,
 		UESecurityCapabilities:    mme.S1apSecurityCapabilities(uecap),
 		SecurityKey:               kenb,
-		UERadioCapability:         ue.RadioCapability,
+		UERadioCapability:         ue.CurrentRadioCapability(),
 		CEModeBRestricted:         ue.CEModeBRestricted(),
 	}
 
@@ -398,7 +398,7 @@ func buildAttachAccept(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 		return nil, err
 	}
 
-	ue.AllocateRegistrationArea(served)
+	ue.AllocateRegistrationArea(m.RegistrationAreaFor(ue, served))
 
 	taiList, err := registrationAreaTAIList(ue.RegistrationArea())
 	if err != nil {
@@ -419,7 +419,7 @@ func buildAttachAccept(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 
 	nfs := m.NetworkFeatureSupport(ue.UeNetCap(), m.DecideIMSVoPS(ctx, ue), m.DecideEmergencySupport(ctx, ue))
 
-	powerSaving, grant := mme.DecidePowerSaving(ueConn.PowerSavingRequest, p.Emergency)
+	powerSaving, grant := mme.DecidePowerSaving(ueConn.PowerSavingRequest, p.Emergency, ue.NBIoT())
 	ue.SetPowerSaving(powerSaving)
 
 	accept := &eps.AttachAccept{
@@ -432,9 +432,12 @@ func buildAttachAccept(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 		PowerSavingGrant:      grant,
 	}
 
-	if ue.CombinedAttach {
+	switch {
+	case ue.CombinedAttach:
 		accept.EPSAttachResult, accept.NonEPSServices, accept.Cause = combinedResult(ctx, m, ue, plmn, eps.AttachResultCombined, eps.AttachResultEPS)
-	} else {
+	case ue.NBIoT() && ueConn.SMSOnlyRequested:
+		accept.NonEPSServices = nbIoTSMSOnlyResult(ctx, m, ue)
+	default:
 		m.DecideSMS(ctx, ue, false)
 	}
 

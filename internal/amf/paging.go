@@ -267,14 +267,19 @@ func (amf *AMF) buildPaging(guami *models.Guami, ue *UeContext) (*ngap.Paging, e
 		return nil, fmt.Errorf("paging: %w", err)
 	}
 
+	nbIoT := ue.NBIoT()
+	edrx := ue.pagingExtendedDRX()
+
 	return &ngap.Paging{
 		UEPagingIdentity: &ngap.UEPagingIdentity{FiveGSTMSI: stmsi},
 		TAIListForPaging: taiList,
 		// Replay the gNB-reported paging capability so it can apply paging
 		// optimisations (TS 38.413 §9.3.1.68); omitted when none was reported.
-		UERadioCapabilityForPaging: util.RadioCapabilityForPagingToNGAP(ue.RadioCapabilityForPaging),
+		UERadioCapabilityForPaging: util.RadioCapabilityForPagingToNGAP(ue.pagingRadioCapability()),
 		AssistanceDataForPaging:    ue.pagingAssistance(),
-		EUTRAPagingeDRXInformation: eutraPagingEDRXInformation(ue.pagingExtendedDRX()),
+		EUTRAPagingeDRXInformation: eutraPagingEDRXInformation(edrx, nbIoT),
+		NBIoTPagingeDRXInfo:        nbIoTPagingEDRXInfo(edrx, nbIoT),
+		NBIoTPagingDRX:             nbIoTPagingDRX(ue.PowerSaving().NBN1DRX, nbIoT),
 		CEmodeBrestricted:          ue.CEModeBRestricted(),
 	}, nil
 }

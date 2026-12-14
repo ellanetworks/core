@@ -51,6 +51,7 @@ type PowerSavingRequest struct {
 	T3324         *nas.GPRSTimer2
 	T3412Extended *nas.GPRSTimer3
 	ExtendedDRX   *nas.ExtendedDRXParameters
+	NBS1DRX       *NBS1DRXParameter
 }
 
 func (p PowerSavingRequest) appendTimers(o *nas.OptionalWriter) error {
@@ -58,7 +59,15 @@ func (p PowerSavingRequest) appendTimers(o *nas.OptionalWriter) error {
 }
 
 func (p *PowerSavingRequest) parseTimer(iei uint8, value []byte) (bool, error) {
+	if iei == ieiDRXParameterNBS1Mode {
+		return parseNBS1DRX(value, &p.NBS1DRX)
+	}
+
 	return parsePowerSaving(iei, value, &p.T3412Extended, &p.T3324, &p.ExtendedDRX)
+}
+
+func (p PowerSavingRequest) appendNBS1DRX(o *nas.OptionalWriter) {
+	appendNBS1DRX(o, p.NBS1DRX)
 }
 
 // PowerSavingGrant is the network's PSM and eDRX grant in an ATTACH ACCEPT or TRACKING AREA UPDATE ACCEPT (TS 24.301 §5.5.1.2.4, §5.5.3.2.4).
@@ -66,6 +75,7 @@ type PowerSavingGrant struct {
 	T3412Extended *nas.GPRSTimer3
 	T3324         *nas.GPRSTimer2
 	ExtendedDRX   *nas.ExtendedDRXParameters
+	NBS1DRX       *NBS1DRXParameter
 }
 
 func (p PowerSavingGrant) appendTimers(o *nas.OptionalWriter) error {
@@ -73,7 +83,58 @@ func (p PowerSavingGrant) appendTimers(o *nas.OptionalWriter) error {
 }
 
 func (p *PowerSavingGrant) parseTimer(iei uint8, value []byte) (bool, error) {
+	if iei == ieiDRXParameterNBS1Mode {
+		return parseNBS1DRX(value, &p.NBS1DRX)
+	}
+
 	return parsePowerSaving(iei, value, &p.T3412Extended, &p.T3324, &p.ExtendedDRX)
+}
+
+func (p PowerSavingGrant) appendNBS1DRX(o *nas.OptionalWriter) {
+	appendNBS1DRX(o, p.NBS1DRX)
+}
+
+// NBS1DRXParameter is the NB-S1 mode DRX value of the NB-S1 DRX parameter IE (TS 24.301 §9.9.3.63).
+type NBS1DRXParameter uint8
+
+// ParseNBS1DRXParameter decodes an NB-S1 DRX parameter IE value.
+func ParseNBS1DRXParameter(b []byte) (NBS1DRXParameter, error) {
+	if len(b) < 1 {
+		return 0, fmt.Errorf("eps: NB-S1 DRX parameter: want 1 octet, got %d", len(b))
+	}
+
+	return NBS1DRXParameter(b[0] & 0x0F), nil
+}
+
+// MarshalBinary encodes the NB-S1 DRX parameter IE value.
+func (p NBS1DRXParameter) MarshalBinary() ([]byte, error) {
+	return []byte{uint8(p) & 0x0F}, nil
+}
+
+// CycleT returns the DRX cycle parameter T, or 0 when the value asks for the cell specific DRX value (TS 24.301 table 9.9.3.63.1).
+func (p NBS1DRXParameter) CycleT() uint16 {
+	if p < 1 || p > 6 {
+		return 0
+	}
+
+	return 16 << p
+}
+
+func parseNBS1DRX(value []byte, dst **NBS1DRXParameter) (bool, error) {
+	parsed, err := ParseNBS1DRXParameter(value)
+	if err != nil {
+		return false, err
+	}
+
+	*dst = &parsed
+
+	return true, nil
+}
+
+func appendNBS1DRX(o *nas.OptionalWriter, p *NBS1DRXParameter) {
+	if p != nil {
+		o.TLV(ieiDRXParameterNBS1Mode, []byte{uint8(*p) & 0x0F})
+	}
 }
 
 func appendPowerSaving(o *nas.OptionalWriter, t3412Ext *nas.GPRSTimer3, t3324 *nas.GPRSTimer2, edrx *nas.ExtendedDRXParameters, t3324First bool) error {

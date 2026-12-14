@@ -22,6 +22,7 @@ type PowerSaving struct {
 	ActiveTime  *time.Duration
 	PeriodicTAU time.Duration
 	ExtendedDRX *nas.ExtendedDRXParameters
+	NBS1DRX     *eps.NBS1DRXParameter
 }
 
 type PowerSavingRequest struct {
@@ -29,10 +30,20 @@ type PowerSavingRequest struct {
 	ExtendedPeriodicTimer bool
 }
 
-func DecidePowerSaving(req PowerSavingRequest, emergency bool) (PowerSaving, eps.PowerSavingGrant) {
+func DecidePowerSaving(req PowerSavingRequest, emergency, nbIoT bool) (PowerSaving, eps.PowerSavingGrant) {
 	ps := PowerSaving{PeriodicTAU: T3412PeriodicTAU}
 
 	var grant eps.PowerSavingGrant
+
+	if d := req.NBS1DRX; d != nil && nbIoT {
+		drx := *d
+		if drx.CycleT() == 0 {
+			drx = 0
+		}
+
+		grant.NBS1DRX = &drx
+		ps.NBS1DRX = &drx
+	}
 
 	if emergency {
 		return ps, grant
@@ -58,8 +69,16 @@ func DecidePowerSaving(req PowerSavingRequest, emergency bool) (PowerSaving, eps
 	if e := req.ExtendedDRX; e != nil {
 		edrx := *e
 		edrx.Rest = append([]byte(nil), e.Rest...)
-		grant.ExtendedDRX = &edrx
-		ps.ExtendedDRX = &edrx
+
+		ok := true
+		if nbIoT {
+			edrx, ok = e.NBS1()
+		}
+
+		if ok {
+			grant.ExtendedDRX = &edrx
+			ps.ExtendedDRX = &edrx
+		}
 	}
 
 	return ps, grant
@@ -148,18 +167,27 @@ func (ue *UeContext) pagingExtendedDRX() *nas.ExtendedDRXParameters {
 
 func (m *MME) pagingCfgFor(ue *UeContext) guard.TimerValue {
 	edrx := ue.pagingExtendedDRX()
-	if edrx == nil || edrx.WBS1Cycle() < hyperframe {
+	if edrx == nil {
 		return m.pagingCfg
 	}
 
-	span := edrx.WBS1Cycle() + edrx.WBS1PagingTimeWindow()
+	cycle, window := edrx.WBS1Cycle(), edrx.WBS1PagingTimeWindow()
+	if ue.NBIoT() {
+		cycle, window = edrx.NBS1Cycle(), edrx.NBS1PagingTimeWindow()
+	}
+
+	if cycle < hyperframe {
+		return m.pagingCfg
+	}
+
+	span := cycle + window
 	retries := int32((span + hyperframe - 1) / hyperframe)
 
 	return guard.TimerValue{Enable: true, ExpireTime: hyperframe, MaxRetryTimes: retries}
 }
 
-func pagingEDRXInformation(edrx *nas.ExtendedDRXParameters) *s1ap.PagingeDRXInformation {
-	if edrx == nil {
+func pagingEDRXInformation(edrx *nas.ExtendedDRXParameters, nbIoT bool) *s1ap.PagingeDRXInformation {
+	if edrx == nil || nbIoT {
 		return nil
 	}
 
@@ -167,4 +195,55 @@ func pagingEDRXInformation(edrx *nas.ExtendedDRXParameters) *s1ap.PagingeDRXInfo
 	window := s1ap.PagingTimeWindow(edrx.PagingTimeWindow & 0x0F)
 
 	return &s1ap.PagingeDRXInformation{PagingeDRXCycle: cycle, PagingTimeWindow: &window}
+}
+
+var nbIoTPagingeDRXCycles = map[uint16]s1ap.NBIoTPagingeDRXCycle{
+	2:    s1ap.NBIoTPagingeDRXCycleHf2,
+	4:    s1ap.NBIoTPagingeDRXCycleHf4,
+	8:    s1ap.NBIoTPagingeDRXCycleHf8,
+	16:   s1ap.NBIoTPagingeDRXCycleHf16,
+	32:   s1ap.NBIoTPagingeDRXCycleHf32,
+	64:   s1ap.NBIoTPagingeDRXCycleHf64,
+	128:  s1ap.NBIoTPagingeDRXCycleHf128,
+	256:  s1ap.NBIoTPagingeDRXCycleHf256,
+	512:  s1ap.NBIoTPagingeDRXCycleHf512,
+	1024: s1ap.NBIoTPagingeDRXCycleHf1024,
+}
+
+func nbIoTPagingEDRXInformation(edrx *nas.ExtendedDRXParameters, nbIoT bool) *s1ap.NBIoTPagingeDRXInformation {
+	if edrx == nil || !nbIoT {
+		return nil
+	}
+
+	cycle, ok := nbIoTPagingeDRXCycles[edrx.NBS1Hyperframes()]
+	if !ok {
+		return nil
+	}
+
+	window := s1ap.NBIoTPagingTimeWindow(edrx.PagingTimeWindow & 0x0F)
+
+	return &s1ap.NBIoTPagingeDRXInformation{NBIoTpagingeDRXCycle: cycle, NBIoTpagingTimeWindow: &window}
+}
+
+func nbIoTPagingDRX(drx *eps.NBS1DRXParameter, nbIoT bool) *s1ap.NBIoTPagingDRX {
+	if drx == nil || !nbIoT {
+		return nil
+	}
+
+	switch drx.CycleT() {
+	case 32:
+		return s1ap.Ptr(s1ap.NBIoTPagingDRXV32)
+	case 64:
+		return s1ap.Ptr(s1ap.NBIoTPagingDRXV64)
+	case 128:
+		return s1ap.Ptr(s1ap.NBIoTPagingDRXV128)
+	case 256:
+		return s1ap.Ptr(s1ap.NBIoTPagingDRXV256)
+	case 512:
+		return s1ap.Ptr(s1ap.NBIoTPagingDRXV512)
+	case 1024:
+		return s1ap.Ptr(s1ap.NBIoTPagingDRXV1024)
+	default:
+		return nil
+	}
 }

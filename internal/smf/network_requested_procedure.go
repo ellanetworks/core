@@ -156,9 +156,16 @@ type smProcedureTimer struct {
 	d    time.Duration
 }
 
-const extendedSMProcedureTimer = 24 * time.Second
+const (
+	extendedSMProcedureTimer = 24 * time.Second
+	nbIoTSMTimerExtension    = 180 * time.Second
+)
 
 func (s *SMF) procedureTimerFor(supi etsi.SUPI, timer smProcedureTimer) time.Duration {
+	if s.amf != nil && s.amf.NBIoT(supi) {
+		return timer.d + nbIoTSMTimerExtension
+	}
+
 	if s.amf != nil && s.amf.ExtendedNASTimers(supi) {
 		return max(timer.d, extendedSMProcedureTimer)
 	}

@@ -50,6 +50,7 @@ var attachAcceptIEs = []nas.OptionalIE{
 	{IEI: ieiT3412ExtendedValue, Format: nas.IETLV, Name: "T3412 extended value"},
 	{IEI: ieiT3324Value, Format: nas.IETLV, Name: "T3324 value"},
 	{IEI: ieiExtendedDRXParameters, Format: nas.IETLV, Name: "Extended DRX parameters"},
+	{IEI: ieiDRXParameterNBS1Mode, Format: nas.IETLV, Name: "Negotiated DRX parameter in NB-S1 mode"},
 }
 
 // NetworkFeatureSupport is the EPS network feature support IE (TS 24.301 §9.9.3.12A).
@@ -211,6 +212,8 @@ func (m *AttachAccept) AppendBinary(b []byte) ([]byte, error) {
 	}
 
 	m.appendSMSStatus(&o)
+
+	m.appendNBS1DRX(&o)
 
 	o.Raw(m.Unrecognized...)
 	o.WriteTo(w)

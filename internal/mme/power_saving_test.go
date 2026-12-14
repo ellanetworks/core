@@ -80,7 +80,7 @@ func TestDecidePowerSaving(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ps, grant := DecidePowerSaving(c.req, c.emergency)
+			ps, grant := DecidePowerSaving(c.req, c.emergency, false)
 
 			if (ps.ActiveTime == nil) != (c.wantActive == nil) || (ps.ActiveTime != nil && *ps.ActiveTime != *c.wantActive) {
 				t.Errorf("active time %v, want %v", ps.ActiveTime, c.wantActive)
@@ -280,7 +280,7 @@ func TestPagingCarriesExtendedDRX(t *testing.T) {
 
 func TestPagingEDRXCycleMapping(t *testing.T) {
 	for value := range uint8(16) {
-		info := pagingEDRXInformation(&nas.ExtendedDRXParameters{Value: value, PagingTimeWindow: 15})
+		info := pagingEDRXInformation(&nas.ExtendedDRXParameters{Value: value, PagingTimeWindow: 15}, false)
 
 		want := s1ap.PagingeDRXCycle(min(value, 13))
 		if info.PagingeDRXCycle != want {

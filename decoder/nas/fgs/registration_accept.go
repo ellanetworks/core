@@ -79,6 +79,7 @@ type RegistrationAccept struct {
 	EPSBearerContextStatus          []nasie.EPSBearerContextStatusItem `json:"eps_bearer_context_status,omitempty"`
 	NegotiatedExtendedDRX           *nasie.ExtendedDRXValue            `json:"negotiated_extended_drx_parameters,omitempty"`
 	T3324Value                      *nasie.GPRSTimer3Value             `json:"t3324_value,omitempty"`
+	NegotiatedNBN1DRX               *utils.EnumField                   `json:"negotiated_nb_n1_mode_drx_parameters,omitempty"`
 
 	UnrecognizedIEs []utils.RawIE `json:"unrecognized_ies,omitempty"`
 }
@@ -130,6 +131,7 @@ func buildRegistrationAccept(msg *fgs.RegistrationAccept) *RegistrationAccept {
 	out.T3502Value = nasie.GPRSTimer2(msg.T3502)
 	out.NegotiatedExtendedDRX = nasie.ExtendedDRX(msg.NegotiatedExtendedDRX)
 	out.T3324Value = nasie.GPRSTimer3(msg.T3324)
+	out.NegotiatedNBN1DRX = nasie.NBDRX(msg.NegotiatedNBN1DRX)
 	out.PDUSessionStatus = decodePDUSessionStatus(msg.PDUSessionStatus)
 	out.PDUSessionReactivationResult = decodePDUSessionReactivationResult(msg.PDUSessionReactivationResult)
 

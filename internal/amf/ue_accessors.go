@@ -114,6 +114,10 @@ func (ue *UeContext) RadioCapability() []byte {
 	ue.mu.Lock()
 	defer ue.mu.Unlock()
 
+	if ue.nbIoT.Load() {
+		return ue.nbIoTRadioCapability
+	}
+
 	return ue.radioCapability
 }
 
@@ -121,7 +125,14 @@ func (ue *UeContext) SetRadioCapability(capability []byte) {
 	ue.mu.Lock()
 	defer ue.mu.Unlock()
 
-	ue.radioCapability = capability
+	switch {
+	case capability == nil:
+		ue.radioCapability, ue.nbIoTRadioCapability = nil, nil
+	case ue.nbIoT.Load():
+		ue.nbIoTRadioCapability = capability
+	default:
+		ue.radioCapability = capability
+	}
 }
 
 func (ue *UeContext) SetAmbr(ambr *models.Ambr) {

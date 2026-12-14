@@ -154,6 +154,8 @@ func (m *AttachRequest) AppendBinary(b []byte) ([]byte, error) {
 		o.TLV(ieiUEStatus, m.UEStatus.MarshalBinary())
 	}
 
+	m.appendNBS1DRX(&o)
+
 	o.Raw(m.Unrecognized...)
 	o.WriteTo(w)
 

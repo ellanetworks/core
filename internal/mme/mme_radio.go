@@ -53,7 +53,8 @@ type Radio struct {
 // with a cell's TAC (TS 36.413 §8.7.3.2). The S-NSSAI list is a 5G-only field, so
 // a 4G eNB's TAI omits it.
 type SupportedTAI struct {
-	Tai models.Tai
+	Tai   models.Tai
+	NBIoT bool
 }
 
 type RadioInfo struct {
@@ -121,6 +122,7 @@ func EnbSupportedTAIs(tas s1ap.SupportedTAs) ([]SupportedTAI, error) {
 		// TS 23.003: the 16-bit LTE TAC is the two least-significant octets of the
 		// 6-hex-digit TAC, matching how gNB TAIs render theirs.
 		tac := fmt.Sprintf("%06x", uint16(ta.TAC))
+		nbIoT := ta.RATType != nil && *ta.RATType == s1ap.RATTypeNBIoT
 
 		for _, plmn := range ta.BroadcastPLMNs {
 			p, err := decodePLMN(plmn)
@@ -128,7 +130,7 @@ func EnbSupportedTAIs(tas s1ap.SupportedTAs) ([]SupportedTAI, error) {
 				return nil, fmt.Errorf("mme: broadcast PLMN of TAC %s: %w", tac, err)
 			}
 
-			out = append(out, SupportedTAI{Tai: models.Tai{PlmnID: &p, Tac: tac}})
+			out = append(out, SupportedTAI{Tai: models.Tai{PlmnID: &p, Tac: tac}, NBIoT: nbIoT})
 		}
 	}
 

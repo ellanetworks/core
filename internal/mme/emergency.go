@@ -31,7 +31,7 @@ func (m *MME) EmergencyConfig(ctx context.Context) (models.EmergencyConfig, bool
 }
 
 func (m *MME) DecideEmergencySupport(ctx context.Context, ue *UeContext) bool {
-	if m.Emergency == nil {
+	if m.Emergency == nil || ue.NBIoT() {
 		ue.emergencySupported.Store(false)
 		return false
 	}

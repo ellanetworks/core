@@ -77,6 +77,7 @@ func HandleServiceRequest(ctx context.Context, m *mme.MME, conn mme.S1APWriter, 
 
 	c.CEModeBSupported = msg.CEmodeBSupportIndicator != nil
 	c.CEModeBReported = true
+	c.NBIoT = m.NBIoTTAI(msg.TAI)
 
 	// A resume reaches here only after its message was integrity-verified against the
 	// held context, so secure exchange is established on the new connection from the

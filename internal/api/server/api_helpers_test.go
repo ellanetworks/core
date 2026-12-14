@@ -394,6 +394,10 @@ func (f *fakeAMFCallback) ExtendedNASTimers(_ etsi.SUPI) bool {
 	return false
 }
 
+func (f *fakeAMFCallback) NBIoT(_ etsi.SUPI) bool {
+	return false
+}
+
 // ── Profile test helpers ────────────────────────────────────────────────
 
 type CreateProfileParams struct {

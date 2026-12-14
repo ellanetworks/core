@@ -201,7 +201,7 @@ func continueMobilityRegistration(ctx context.Context, amfInstance *amf.AMF, ue 
 
 	pduSessionStatus := syncPDUSessionStatus(ctx, amfInstance, ue, conn.RegistrationRequest)
 
-	ue.AllocateRegistrationArea(operatorInfo.Tais)
+	ue.AllocateRegistrationArea(amfInstance.RegistrationAreaFor(ue, operatorInfo.Tais))
 
 	err = amfInstance.ReallocateGUTI(ctx, ue)
 	if err != nil {
