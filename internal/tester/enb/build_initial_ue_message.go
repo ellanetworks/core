@@ -22,6 +22,8 @@ type InitialUEMessageOpts struct {
 	Tac                   string
 	EnbID                 string
 	RRCEstablishmentCause ngap.RRCEstablishmentCause
+	CEModeB               bool
+	LTEM                  bool
 }
 
 func BuildInitialUEMessage(opts *InitialUEMessageOpts) ([]byte, error) {
@@ -60,6 +62,14 @@ func BuildInitialUEMessage(opts *InitialUEMessageOpts) ([]byte, error) {
 		UserLocationInformation: uli,
 		RRCEstablishmentCause:   ngap.Ptr(opts.RRCEstablishmentCause),
 		UEContextRequest:        ngap.Ptr(ngap.UEContextRequested),
+	}
+
+	if opts.CEModeB {
+		msg.CEmodeBSupportIndicator = ngap.Ptr(ngap.CEmodeBSupportIndicatorSupported)
+	}
+
+	if opts.LTEM {
+		msg.LTEMIndication = ngap.Ptr(ngap.LTEMIndicationLteM)
 	}
 
 	// The AMF Set ID (10 bits) and AMF Pointer (6 bits) sit in octets 6-7 of the

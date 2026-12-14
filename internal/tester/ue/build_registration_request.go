@@ -28,6 +28,15 @@ type RegistrationRequestOpts struct {
 	InitialNASMessage      bool
 	EPSBearerContextStatus *nas.EPSBearerContextStatus
 	RequestSMS             bool
+	PowerSaving            PowerSavingRequest
+}
+
+type PowerSavingRequest struct {
+	MICO                 bool
+	T3324                *nas.GPRSTimer3
+	RequestedT3512       *nas.GPRSTimer3
+	RequestedExtendedDRX *nas.ExtendedDRXParameters
+	UsageSetting         *fgs.UsageSetting
 }
 
 func BuildRegistrationRequest(opts *RegistrationRequestOpts) ([]byte, error) {
@@ -72,7 +81,12 @@ func hasNonCleartextIEs(m *fgs.RegistrationRequest) bool {
 		m.RequestedNSSAI != nil ||
 		m.PDUSessionStatus != nil ||
 		m.UplinkDataStatus != nil ||
-		m.UpdateType5GS != nil
+		m.UpdateType5GS != nil ||
+		m.MICOIndication != nil ||
+		m.T3324 != nil ||
+		m.RequestedT3512 != nil ||
+		m.RequestedExtendedDRX != nil ||
+		m.UEUsageSetting != nil
 }
 
 func registrationRequestMessage(opts *RegistrationRequestOpts) (*fgs.RegistrationRequest, error) {
@@ -110,6 +124,15 @@ func registrationRequestMessage(opts *RegistrationRequestOpts) (*fgs.Registratio
 	if opts.RequestSMS {
 		m.UpdateType5GS = &fgs.UpdateType5GS{SMSRequested: true}
 	}
+
+	if opts.PowerSaving.MICO {
+		m.MICOIndication = &fgs.MICOIndication{}
+	}
+
+	m.T3324 = opts.PowerSaving.T3324
+	m.RequestedT3512 = opts.PowerSaving.RequestedT3512
+	m.RequestedExtendedDRX = opts.PowerSaving.RequestedExtendedDRX
+	m.UEUsageSetting = opts.PowerSaving.UsageSetting
 
 	m.UESecurityCapability = &opts.UESecurity.UeSecurityCapability
 	m.S1UENetworkCapability = opts.S1UENetworkCapability

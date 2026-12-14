@@ -78,6 +78,15 @@ func handleTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 		ue.SetUESecurityCapability(ueNetCap, msNetCap, mme.MintAuthProofForTrackingAreaUpdate())
 	}
 
+	ueConn.PowerSavingRequest = mme.PowerSavingRequest{
+		PowerSavingRequest:    req.PowerSavingRequest,
+		ExtendedPeriodicTimer: req.MSNetworkFeatureSupport != nil && *req.MSNetworkFeatureSupport,
+	}
+
+	if req.VoiceDomainPreference != nil {
+		ue.SetUsageSetting(req.VoiceDomainPreference.UsageSetting)
+	}
+
 	adoptIdlePDNsFrom5GS(ctx, m, ue, ueConn)
 
 	if req.EPSBearerContextStatus != nil {
@@ -105,7 +114,8 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 	}
 
 	accept, err := buildTrackingAreaUpdateAccept(ctx, m, ue, operator, tauAcceptOptions{
-		updateType: req.EPSUpdateType,
+		powerSaving: ueConn.PowerSavingRequest,
+		updateType:  req.EPSUpdateType,
 		bearerStatus: (req.EPSBearerContextStatus != nil || ue.LocalBearerDeactivationPending()) &&
 			len(m.SnapshotPDNs(ue)) > 0,
 	})
@@ -135,7 +145,7 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 	}
 
 	write := func(wire []byte) error {
-		ueConn.SendDownlinkNASTransport(ctx, wire)
+		ueConn.SendTAUAcceptTransport(ctx, wire)
 
 		return nil
 	}
@@ -256,6 +266,7 @@ func isCombinedUpdate(updateType uint8) bool {
 }
 
 type tauAcceptOptions struct {
+	powerSaving  mme.PowerSavingRequest
 	updateType   eps.EPSUpdateType
 	bearerStatus bool
 }
@@ -291,11 +302,21 @@ func buildTrackingAreaUpdateAccept(ctx context.Context, m *mme.MME, ue *mme.UeCo
 		return nil, err
 	}
 
+	t3412, err := nas.GPRSTimer2FromDuration(mme.T3412PeriodicTAU)
+	if err != nil {
+		return nil, fmt.Errorf("encode T3412: %w", err)
+	}
+
+	powerSaving, grant := mme.DecidePowerSaving(opts.powerSaving, hasEmergencyPDN(m, ue))
+	ue.SetPowerSaving(powerSaving)
+
 	accept := &eps.TrackingAreaUpdateAccept{
 		EPSUpdateResult:       eps.EPSUpdateResultTA,
+		T3412:                 &t3412,
 		GUTI:                  &guti,
 		TAIList:               &taiList,
 		NetworkFeatureSupport: m.NetworkFeatureSupport(ue.UeNetCap(), m.DecideIMSVoPS(ctx, ue), m.DecideEmergencySupport(ctx, ue)),
+		PowerSavingGrant:      grant,
 	}
 
 	switch {
@@ -379,4 +400,14 @@ func combinedResult[R ~uint8](ctx context.Context, m *mme.MME, ue *mme.UeContext
 	default:
 		return epsOnly, eps.NonEPSServices{}, new(eps.EMMCauseCSDomainNotAvailable)
 	}
+}
+
+func hasEmergencyPDN(m *mme.MME, ue *mme.UeContext) bool {
+	for _, p := range m.SnapshotPDNs(ue) {
+		if p.Emergency {
+			return true
+		}
+	}
+
+	return false
 }

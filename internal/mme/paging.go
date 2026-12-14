@@ -47,11 +47,33 @@ func (m *MME) NotifyDownlinkData(ctx context.Context, imsi string, ebi uint8, ca
 
 	arm := func() error { return ue.beginPaging(req) }
 
-	if err := m.page(ctx, ue, arm); err != nil && !errors.Is(err, errPagingSkipped) {
+	err := m.page(ctx, ue, arm)
+	if errors.Is(err, errUEUnreachable) {
+		m.reportUnreachable(ctx, ue, ebi)
+
+		return nil
+	}
+
+	if err != nil && !errors.Is(err, errPagingSkipped) {
 		return err
 	}
 
 	return nil
+}
+
+func (m *MME) reportUnreachable(ctx context.Context, ue *UeContext, ebi uint8) {
+	imsi := ue.imsiOrEmpty()
+
+	logger.From(ctx, logger.MmeLog).Info("not paging: the UE is in power saving mode", logger.SUPIFromIMSI(imsi))
+
+	if m.Session == nil {
+		return
+	}
+
+	if err := m.Session.HandleEPSPagingFailure(ctx, imsi, ebi, models.EPSPagingUENotResponding); err != nil {
+		logger.From(ctx, logger.MmeLog).Warn("failed to suppress downlink notification for a UE in power saving mode",
+			logger.SUPIFromIMSI(imsi), zap.Uint8("ebi", ebi), zap.Error(err))
+	}
 }
 
 func (m *MME) releaseForErrorIndication(ctx context.Context, ue *UeContext, req *MTRequest) {
@@ -102,12 +124,17 @@ func (m *MME) sendPage(ctx context.Context, ue *UeContext, arm func() error, sup
 	m.mu.RLock()
 
 	skip := ue.Connected() || ue.paging.guard.Active()
+	asleep := ue.Asleep()
 	imsi := ue.imsiOrEmpty()
 
 	m.mu.RUnlock()
 
 	if skip {
 		return errPagingSkipped
+	}
+
+	if asleep {
+		return errUEUnreachable
 	}
 
 	paging, err := m.buildPaging(ctx, ue)
@@ -158,7 +185,7 @@ func (m *MME) armPaging(ctx context.Context, ue *UeContext, pdu []byte) {
 		return
 	}
 
-	ue.paging.guard.ArmWith(m.pagingCfg,
+	ue.paging.guard.ArmWith(m.pagingCfgFor(ue),
 		func(attempt int32) { m.retransmitPaging(link, ue, pdu, attempt) },
 		func() { m.abandonPaging(link, ue, pagingAttempt) })
 }
@@ -261,6 +288,9 @@ func (m *MME) buildPaging(ctx context.Context, ue *UeContext) (*s1ap.Paging, err
 		// Replay the eNB-reported paging capability so it can apply paging
 		// optimisations (TS 36.413 §9.1.6.1); omitted when none was reported.
 		UERadioCapabilityForPaging: ue.RadioCapabilityForPaging,
+		PagingeDRXInformation:      pagingEDRXInformation(ue.PowerSaving().ExtendedDRX),
+		AssistanceDataForPaging:    ue.pagingAssistance(),
+		CEModeBRestricted:          ue.CEModeBRestricted(),
 	}, nil
 }
 

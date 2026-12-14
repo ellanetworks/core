@@ -49,6 +49,10 @@ type TrackingAreaUpdateRequest struct {
 	OldGUTIType    *GUTIType          // IEI 0xE-, §8.2.29.19
 	UEStatus       *UEStatus          // IEI 0x6D, §8.2.29.28
 
+	VoiceDomainPreference   *VoiceDomainPreference
+	MSNetworkFeatureSupport *bool
+	PowerSavingRequest
+
 	// Unrecognized carries the optional information elements this message does
 	// not model, so they survive decoding and re-encode unchanged.
 	Unrecognized []nas.RawIE
@@ -150,8 +154,25 @@ func (m *TrackingAreaUpdateRequest) AppendBinary(b []byte) ([]byte, error) {
 		o.TV1(ieiAdditionalUpdateType, m.AdditionalUpdateType.Nibble())
 	}
 
+	if m.VoiceDomainPreference != nil {
+		raw, err := m.VoiceDomainPreference.MarshalBinary()
+		if err != nil {
+			return b, err
+		}
+
+		o.TLV(ieiVoiceDomainPreference, raw)
+	}
+
 	if m.OldGUTIType != nil {
 		o.TV1(ieiOldGUTIType, uint8(*m.OldGUTIType)&0x01)
+	}
+
+	if m.MSNetworkFeatureSupport != nil {
+		o.TV1(ieiMSNetworkFeatureSupport, boolBit(*m.MSNetworkFeatureSupport, 0))
+	}
+
+	if err := m.appendTimers(&o); err != nil {
+		return b, err
 	}
 
 	if m.UEStatus != nil {
@@ -264,9 +285,22 @@ func ParseTrackingAreaUpdateRequest(b []byte) (*TrackingAreaUpdateRequest, error
 			m.UEStatus = &parsed
 
 			return true, nil
+		case ieiVoiceDomainPreference:
+			parsed, err := ParseVoiceDomainPreference(value)
+			if err != nil {
+				return false, err
+			}
+
+			m.VoiceDomainPreference = &parsed
+
+			return true, nil
+		case ieiMSNetworkFeatureSupport:
+			m.MSNetworkFeatureSupport = tv1Flag(value)
+
+			return true, nil
 		}
 
-		return false, nil
+		return m.parseTimer(iei, value)
 	})
 	if err != nil && !nas.SoftOnly(err) {
 		return nil, err
@@ -286,6 +320,7 @@ const ieiTAIList = 0x54
 // elements the struct models follow when present.
 type TrackingAreaUpdateAccept struct {
 	EPSUpdateResult EPSUpdateResult
+	T3412           *nas.GPRSTimer2
 	GUTI            *EPSMobileIdentity // reallocated GUTI (IEI 0x50), when present
 	TAIList         *TAIList           // TAI list value (IEI 0x54), when present
 	// EPSBearerContextStatus reports which EPS bearer contexts the network holds
@@ -295,6 +330,7 @@ type TrackingAreaUpdateAccept struct {
 	// EPS network feature support (IEI 0x64), when present (TS 24.301).
 	NetworkFeatureSupport *NetworkFeatureSupport
 	NonEPSServices
+	PowerSavingGrant
 
 	// Unrecognized carries the optional information elements this message does
 	// not model, so they survive decoding and re-encode unchanged.
@@ -318,6 +354,9 @@ var tauAcceptIEs = []nas.OptionalIE{
 	{IEI: ieiT3402ValueAccept, Format: nas.IETV3, Len: 1, Name: "T3402 value"},
 	{IEI: ieiT3423Value, Format: nas.IETV3, Len: 1, Name: "T3423 value"},
 	{IEI: ieiNetworkFeatureSupport, Format: nas.IETLV, Name: "Network feature support"},
+	{IEI: ieiT3412ExtendedValue, Format: nas.IETLV, Name: "T3412 extended value"},
+	{IEI: ieiT3324Value, Format: nas.IETLV, Name: "T3324 value"},
+	{IEI: ieiExtendedDRXParameters, Format: nas.IETLV, Name: "Extended DRX parameters"},
 }
 
 // AppendBinary encodes the plain TRACKING AREA UPDATE ACCEPT message. A GUTI
@@ -331,6 +370,15 @@ func (m *TrackingAreaUpdateAccept) AppendBinary(b []byte) ([]byte, error) {
 
 	writeEMMHeader(w, MsgTrackingAreaUpdateAccept)
 	w.U8(uint8(m.EPSUpdateResult & 0x07)) // EPS update result | spare half octet
+
+	if m.T3412 != nil {
+		raw, err := m.T3412.MarshalBinary()
+		if err != nil {
+			return b, err
+		}
+
+		o.TV3(ieiT3412Value, raw)
+	}
 
 	if m.GUTI != nil {
 		raw, err := m.GUTI.MarshalBinary()
@@ -376,7 +424,13 @@ func (m *TrackingAreaUpdateAccept) AppendBinary(b []byte) ([]byte, error) {
 		o.TLV(ieiNetworkFeatureSupport, raw)
 	}
 
-	m.appendResult(&o)
+	m.appendUpdateResult(&o)
+
+	if err := m.appendTimers(&o); err != nil {
+		return b, err
+	}
+
+	m.appendSMSStatus(&o)
 
 	o.Raw(m.Unrecognized...)
 	o.WriteTo(w)
@@ -439,7 +493,18 @@ func ParseTrackingAreaUpdateAccept(b []byte) (*TrackingAreaUpdateAccept, error) 
 			}
 
 			m.NetworkFeatureSupport = &parsed
+		case ieiT3412Value:
+			parsed, err := nas.ParseGPRSTimer2(value)
+			if err != nil {
+				return false, err
+			}
+
+			m.T3412 = &parsed
 		default:
+			if ok, err := m.parseTimer(iei, value); ok || err != nil {
+				return ok, err
+			}
+
 			return m.parse(iei, value)
 		}
 

@@ -209,7 +209,14 @@ type UeContext struct {
 
 	mobileReachableTimer guard.Guard
 	implicitDetachTimer  guard.Guard
+	activeTimer          guard.Guard
 	idleGen              uint64
+
+	powerSaving PowerSaving
+	asleep      atomic.Bool
+	coverage    coverage
+
+	extendedNASTimers atomic.Bool
 
 	paging pagingProc
 
@@ -752,6 +759,12 @@ func (m *MME) attachUeConnLocked(ue *UeContext, c *UeConn) (superseded *UeConn, 
 		ue.mu.Unlock()
 	}
 	c.locMu.Unlock()
+
+	if c.CEModeBReported {
+		ue.mu.Lock()
+		ue.setCEModeBSupportedLocked(c.CEModeBSupported)
+		ue.mu.Unlock()
+	}
 
 	// Becoming connected is activity; refresh liveness at the bind point.
 	ue.TouchLastSeen()

@@ -333,6 +333,7 @@ func buildInitialContextSetup(ctx context.Context, m *mme.MME, ue *mme.UeContext
 		UESecurityCapabilities:    mme.S1apSecurityCapabilities(uecap),
 		SecurityKey:               kenb,
 		UERadioCapability:         ue.RadioCapability,
+		CEModeBRestricted:         ue.CEModeBRestricted(),
 	}
 
 	// Log the AS-key inputs so an eNB RRC-reconfiguration failure from a key or
@@ -418,6 +419,9 @@ func buildAttachAccept(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 
 	nfs := m.NetworkFeatureSupport(ue.UeNetCap(), m.DecideIMSVoPS(ctx, ue), m.DecideEmergencySupport(ctx, ue))
 
+	powerSaving, grant := mme.DecidePowerSaving(ueConn.PowerSavingRequest, p.Emergency)
+	ue.SetPowerSaving(powerSaving)
+
 	accept := &eps.AttachAccept{
 		EPSAttachResult:       eps.AttachResultEPS,
 		T3412:                 t3412,
@@ -425,6 +429,7 @@ func buildAttachAccept(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 		ESMMessageContainer:   esm,
 		GUTI:                  &guti,
 		NetworkFeatureSupport: nfs,
+		PowerSavingGrant:      grant,
 	}
 
 	if ue.CombinedAttach {

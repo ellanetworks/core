@@ -149,6 +149,33 @@ func (c *UeConn) SendDownlinkNASTransport(ctx context.Context, nas []byte) {
 	_ = c.SendS1AP(ctx, S1APProcedureDownlinkNASTransport, b)
 }
 
+func (c *UeConn) SendTAUAcceptTransport(ctx context.Context, nas []byte) {
+	if c == nil {
+		return
+	}
+
+	ue := c.UeContext()
+	if ue == nil {
+		c.SendDownlinkNASTransport(ctx, nas)
+		return
+	}
+
+	msg := &s1ap.DownlinkNASTransport{
+		MMEUES1APID:       c.MMEUES1APID,
+		ENBUES1APID:       c.ENBUES1APID(),
+		NASPDU:            s1ap.NASPDU(nas),
+		CEModeBRestricted: ue.CEModeBRestricted(),
+	}
+
+	b, err := msg.Marshal()
+	if err != nil {
+		logger.From(ctx, logger.MmeLog).Error("failed to build Downlink NAS Transport", zap.Error(err))
+		return
+	}
+
+	_ = c.SendS1AP(ctx, S1APProcedureDownlinkNASTransport, b)
+}
+
 // nasMessage is any EPS NAS message that can serialize itself.
 type nasMessage interface {
 	MarshalBinary() ([]byte, error)

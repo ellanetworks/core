@@ -27,6 +27,7 @@ type AttachAccept struct {
 	// EPS network feature support (IEI 0x64), when present (TS 24.301).
 	NetworkFeatureSupport *NetworkFeatureSupport
 	NonEPSServices
+	PowerSavingGrant
 
 	// Unrecognized carries the optional information elements this message does
 	// not model, so they survive decoding and re-encode unchanged.
@@ -46,6 +47,9 @@ var attachAcceptIEs = []nas.OptionalIE{
 	{IEI: ieiT3402ValueAccept, Format: nas.IETV3, Len: 1, Name: "T3402 value"},
 	{IEI: ieiT3423Value, Format: nas.IETV3, Len: 1, Name: "T3423 value"},
 	{IEI: ieiNetworkFeatureSupport, Format: nas.IETLV, Name: "Network feature support"},
+	{IEI: ieiT3412ExtendedValue, Format: nas.IETLV, Name: "T3412 extended value"},
+	{IEI: ieiT3324Value, Format: nas.IETLV, Name: "T3324 value"},
+	{IEI: ieiExtendedDRXParameters, Format: nas.IETLV, Name: "Extended DRX parameters"},
 }
 
 // NetworkFeatureSupport is the EPS network feature support IE (TS 24.301 §9.9.3.12A).
@@ -200,7 +204,13 @@ func (m *AttachAccept) AppendBinary(b []byte) ([]byte, error) {
 		o.TLV(ieiNetworkFeatureSupport, raw)
 	}
 
-	m.appendResult(&o)
+	m.appendUpdateResult(&o)
+
+	if err := m.appendTimers(&o); err != nil {
+		return b, err
+	}
+
+	m.appendSMSStatus(&o)
 
 	o.Raw(m.Unrecognized...)
 	o.WriteTo(w)
@@ -273,6 +283,10 @@ func ParseAttachAccept(b []byte) (*AttachAccept, error) {
 
 			m.NetworkFeatureSupport = &parsed
 		default:
+			if ok, err := m.parseTimer(iei, value); ok || err != nil {
+				return ok, err
+			}
+
 			return m.parse(iei, value)
 		}
 

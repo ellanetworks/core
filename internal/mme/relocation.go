@@ -169,6 +169,7 @@ func (m *MME) relocate(ctx context.Context, ue *UeContext, target *Radio, target
 			NextHopChainingCount: req.SecurityContext.NCC,
 			NextHopParameter:     s1ap.SecurityKey(req.SecurityContext.NH),
 		},
+		CEModeBRestricted: ue.CEModeBRestricted(),
 	}
 
 	traceActivation, err := m.HandoverTraceActivation(ue)

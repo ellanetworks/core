@@ -38,9 +38,11 @@ func (a *AMF) StartMobileReachable(ue *UeContext, releasing *UeConn) {
 	a.stopIdleTimersLocked(ue)
 	gen := ue.idleGen
 
-	ue.mobileReachableTimer.ArmOnce(a.T3512Value+mobileReachableMargin, func() {
+	ue.mobileReachableTimer.ArmOnce(a.mobileReachableTimeFor(ue), func() {
 		a.onMobileReachableExpiry(ue, gen)
 	})
+
+	a.startActiveTimerLocked(ue, gen)
 }
 
 // stopIdleTimers ends idle-mode supervision for a caller not holding a.mu (attach paths
@@ -58,6 +60,8 @@ func (a *AMF) stopIdleTimersLocked(ue *UeContext) {
 	ue.idleGen++
 	ue.mobileReachableTimer.Stop()
 	ue.implicitDeregistrationTimer.Stop()
+	ue.activeTimer.Stop()
+	ue.asleep.Store(false)
 }
 
 // onMobileReachableExpiry escalates to the implicit deregistration timer once the

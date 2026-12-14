@@ -359,6 +359,8 @@ func establishEmergencyPDUSession(ctx context.Context, amfInstance *amf.AMF, ue 
 		return
 	}
 
+	ue.MarkEmergencySmContext(pduSessionID)
+
 	logger.From(ctx, logger.AmfLog).Info("emergency PDU session established", logger.PDUSessionID(pduSessionID), zap.String("dnn", config.DataNetwork))
 }
 

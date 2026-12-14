@@ -60,6 +60,9 @@ type UeConn struct {
 	AuthVector                *udm.EPSAV
 	AuthEksi                  nas.KeySetIdentifier
 	ESMRequest                ESMRequest
+	PowerSavingRequest        PowerSavingRequest
+	CEModeBSupported          bool
+	CEModeBReported           bool
 	HashMMERequired           bool
 	esmInfoWait               atomic.Pointer[ESMInfoWait]
 	resyncTried               atomic.Bool

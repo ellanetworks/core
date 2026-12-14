@@ -37,11 +37,12 @@ import (
 )
 
 type SmContext struct {
-	Ref      string
-	Snssai   *models.Snssai
-	Dnn      string
-	EBI      uint8
-	FlowEBIs []uint8
+	Ref       string
+	Snssai    *models.Snssai
+	Dnn       string
+	EBI       uint8
+	FlowEBIs  []uint8
+	Emergency bool
 }
 
 type UeContext struct {
@@ -127,7 +128,14 @@ type UeContext struct {
 
 	mobileReachableTimer        guard.Guard
 	implicitDeregistrationTimer guard.Guard
+	activeTimer                 guard.Guard
 	idleGen                     uint64
+
+	powerSaving       PowerSaving
+	powerSavingGrant  PowerSavingGrant
+	asleep            atomic.Bool
+	coverage          coverage
+	extendedNASTimers atomic.Bool
 
 	radioMu           sync.RWMutex
 	radioMeasurements *lmfmodels.RadioMeasurements
@@ -281,6 +289,12 @@ func (a *AMF) attachUeConnLocked(ctx context.Context, ue *UeContext, ueConn *UeC
 	ue.active.Store(ueConn)
 
 	ueConn.PublishLocation(ue)
+
+	if ueConn.AccessReported {
+		ue.mu.Lock()
+		ue.setRadioAccessLocked(ueConn.CEModeBSupported, ueConn.LTEM)
+		ue.mu.Unlock()
+	}
 
 	a.stopIdleTimersLocked(ue)
 	ue.PagingAnswered()

@@ -178,6 +178,10 @@ func (e *ENB) buildInitialUEMessage(enbUEID int64, cause s1ap.RRCEstablishmentCa
 		RRCEstablishmentCause: s1ap.Ptr(cause),
 	}
 
+	if e.CEModeB {
+		msg.CEmodeBSupportIndicator = s1ap.Ptr(s1ap.CEmodeBSupportIndicatorSupported)
+	}
+
 	b, err := msg.Marshal()
 	if err != nil {
 		return nil, fmt.Errorf("s1enb: build Initial UE Message: %w", err)
@@ -197,6 +201,10 @@ func (e *ENB) SendInitialUEMessageWithSTMSI(enbUEID int64, mmec uint8, mtmsi uin
 		EUTRANCGI:             s1ap.Ptr(e.eutranCGI()),
 		RRCEstablishmentCause: s1ap.Ptr(cause),
 		STMSI:                 &s1ap.STMSI{MMEC: s1ap.MMECode(mmec), MTMSI: s1ap.MTMSI(mtmsi)},
+	}
+
+	if e.CEModeB {
+		msg.CEmodeBSupportIndicator = s1ap.Ptr(s1ap.CEmodeBSupportIndicatorSupported)
 	}
 
 	b, err := msg.Marshal()
@@ -314,6 +322,10 @@ func (e *ENB) SendUECapabilityInfoIndication(mmeUEID, enbUEID int64, capability 
 		MMEUES1APID:       s1ap.MMEUES1APID(mmeUEID),
 		ENBUES1APID:       s1ap.ENBUES1APID(enbUEID),
 		UERadioCapability: s1ap.UERadioCapability(capability),
+	}
+
+	if e.LTEM {
+		ind.LTEMIndication = s1ap.Ptr(s1ap.LTEMIndicationLTEM)
 	}
 
 	b, err := ind.Marshal()

@@ -116,6 +116,7 @@ type UE struct {
 	requestedReactivation  bool
 	lastPTI                uint8
 	requestSMS             bool
+	powerSaving            PowerSavingRequest
 	SMS                    *smsue.Stack
 	smsAllowed             atomic.Bool
 	smsAvailable           atomic.Bool
@@ -230,6 +231,7 @@ type UEOpts struct {
 	S1UENetworkCapability *eps.UENetworkCapability
 	RequestSMS            bool
 	NoS1Mode              bool
+	PowerSaving           PowerSavingRequest
 }
 
 var DefaultS1UENetworkCapability = eps.UENetworkCapability{EEA: 0xf0, EIA: 0x70}
@@ -243,6 +245,7 @@ func NewUE(opts *UEOpts) (*UE, error) {
 	ue.PDUSessionType = opts.PDUSessionType
 	ue.NoAutoPDUSession = opts.NoAutoPDUSession
 	ue.requestSMS = opts.RequestSMS
+	ue.powerSaving = opts.PowerSaving
 	ue.SMS = smsue.New(ue.sendSMS)
 
 	ue.UeSecurity.UeSecurityCapability = opts.UeSecurityCapability
@@ -893,6 +896,7 @@ func (ue *UE) sendRegistrationRequest(ranUENGAPID int64, regType uint8, uplinkDa
 		UESecurity:            ue.UeSecurity,
 		InitialNASMessage:     true,
 		RequestSMS:            ue.requestSMS,
+		PowerSaving:           ue.powerSaving,
 	})
 	if err != nil {
 		return fmt.Errorf("could not build Registration Request NAS PDU: %v", err)

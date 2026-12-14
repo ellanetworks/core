@@ -126,6 +126,7 @@ func handleHandoverRequired(ctx context.Context, m *mme.MME, radio *mme.Radio, v
 		SourceToTarget:         req.SourceToTarget,
 		UESecurityCapabilities: handoverSecurityCapabilities(ue),
 		SecurityContext:        s1ap.SecurityContext{NextHopChainingCount: newNCC, NextHopParameter: s1ap.SecurityKey(newNH)},
+		CEModeBRestricted:      ue.CEModeBRestricted(),
 	}
 
 	traceActivation, err := m.HandoverTraceActivation(ue)

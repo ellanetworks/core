@@ -53,6 +53,10 @@ type RegistrationRequest struct {
 	UpdateType5GS           *UpdateType5GS  // IEI 0x53
 	EPSNASMessageContainer  []byte
 	EPSBearerContextStatus  *nas.EPSBearerContextStatus
+	UEUsageSetting          *UsageSetting
+	RequestedExtendedDRX    *nas.ExtendedDRXParameters
+	T3324                   *nas.GPRSTimer3
+	RequestedT3512          *nas.GPRSTimer3
 	Unrecognized            []nas.RawIE
 }
 
@@ -80,6 +84,9 @@ var registrationRequestIEs = []nas.OptionalIE{
 	{IEI: ieiLADNIndication, Format: nas.IETLVE, Name: "LADN indication"},
 	{IEI: ieiAdditionalGUTI, Format: nas.IETLVE, Name: "Additional GUTI"},
 	{IEI: ieiPayloadContainer, Format: nas.IETLVE, Name: "Payload container"},
+	{IEI: ieiExtendedDRX, Format: nas.IETLV, Name: "Requested extended DRX parameters"},
+	{IEI: ieiT3324Value, Format: nas.IETLV, Name: "T3324 value"},
+	{IEI: ieiRequestedT3512Value, Format: nas.IETLV, Name: "Requested T3512 value"},
 }
 
 // AppendBinary encodes the plain REGISTRATION REQUEST message. The optional
@@ -177,6 +184,10 @@ func (m *RegistrationRequest) AppendBinary(b []byte) ([]byte, error) {
 		o.TLV(ieiAllowedPDUSessionStatus, raw)
 	}
 
+	if m.UEUsageSetting != nil {
+		o.TLV(ieiUEUsageSetting, []byte{uint8(*m.UEUsageSetting) & 0x01})
+	}
+
 	if m.RequestedDRXParameters != nil {
 		raw, err := m.RequestedDRXParameters.MarshalBinary()
 		if err != nil {
@@ -210,6 +221,18 @@ func (m *RegistrationRequest) AppendBinary(b []byte) ([]byte, error) {
 		}
 
 		o.TLV(ieiEPSBearerContextStatus, raw)
+	}
+
+	if err := appendOptional(&o, ieiExtendedDRX, m.RequestedExtendedDRX); err != nil {
+		return b, err
+	}
+
+	if err := appendOptional(&o, ieiT3324Value, m.T3324); err != nil {
+		return b, err
+	}
+
+	if err := appendOptional(&o, ieiRequestedT3512Value, m.RequestedT3512); err != nil {
+		return b, err
 	}
 
 	o.Raw(m.Unrecognized...)
@@ -377,6 +400,19 @@ func ParseRegistrationRequest(b []byte) (*RegistrationRequest, error) {
 
 			mico := ParseMICOIndication(value[0])
 			out.MICOIndication = &mico
+		case ieiUEUsageSetting:
+			if len(value) < 1 {
+				return false, fmt.Errorf("nas/fgs: UE's usage setting is empty")
+			}
+
+			setting := UsageSetting(value[0] & 0x01)
+			out.UEUsageSetting = &setting
+		case ieiExtendedDRX:
+			return parseInto(value, nas.ParseExtendedDRXParameters, &out.RequestedExtendedDRX)
+		case ieiT3324Value:
+			return parseInto(value, nas.ParseGPRSTimer3, &out.T3324)
+		case ieiRequestedT3512Value:
+			return parseInto(value, nas.ParseGPRSTimer3, &out.RequestedT3512)
 		default:
 			return false, nil
 		}
@@ -422,6 +458,8 @@ type RegistrationAccept struct {
 	SORTransparentContainer []byte                      // optional (IEI 0x73), TLV-E
 	EAP                     []byte                      // optional (IEI 0x78), TLV-E
 	EPSBearerContextStatus  *nas.EPSBearerContextStatus // optional (IEI 0x60)
+	NegotiatedExtendedDRX   *nas.ExtendedDRXParameters
+	T3324                   *nas.GPRSTimer3
 
 	// Unrecognized carries the optional information elements this message does
 	// not model, so they survive decoding and re-encode unchanged.
@@ -451,6 +489,8 @@ var registrationAcceptIEs = []nas.OptionalIE{
 	{IEI: ieiOperatorAccessCategory, Format: nas.IETLVE, Name: "Operator access category"},
 	{IEI: ieiNegotiatedDRX, Format: nas.IETLV, Name: "Negotiated DRX parameters"},
 	{IEI: ieiEPSBearerContextStatus, Format: nas.IETLV, Name: "EPS bearer context status"},
+	{IEI: ieiExtendedDRX, Format: nas.IETLV, Name: "Negotiated extended DRX parameters"},
+	{IEI: ieiT3324Value, Format: nas.IETLV, Name: "T3324 value"},
 }
 
 // ParseRegistrationAccept decodes the message.
@@ -597,6 +637,10 @@ func ParseRegistrationAccept(b []byte) (*RegistrationAccept, error) {
 
 			mico := ParseMICOIndication(value[0])
 			out.MICOIndication = &mico
+		case ieiExtendedDRX:
+			return parseInto(value, nas.ParseExtendedDRXParameters, &out.NegotiatedExtendedDRX)
+		case ieiT3324Value:
+			return parseInto(value, nas.ParseGPRSTimer3, &out.T3324)
 		default:
 			return false, nil
 		}
@@ -766,6 +810,14 @@ func (m *RegistrationAccept) AppendBinary(b []byte) ([]byte, error) {
 		}
 
 		o.TLV(ieiEPSBearerContextStatus, raw)
+	}
+
+	if err := appendOptional(&o, ieiExtendedDRX, m.NegotiatedExtendedDRX); err != nil {
+		return b, err
+	}
+
+	if err := appendOptional(&o, ieiT3324Value, m.T3324); err != nil {
+		return b, err
 	}
 
 	o.Raw(m.Unrecognized...)

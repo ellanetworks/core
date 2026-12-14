@@ -169,7 +169,6 @@ func TestAttachRequestOptionalIEsRoundTrip(t *testing.T) {
 		{IEI: 0x11, Format: nas.IETLV, Value: []byte{0x33, 0x19, 0xa2}},             // MS classmark 2
 		{IEI: 0x20, Format: nas.IETLV, Value: []byte{0x60, 0x14}},                   // MS classmark 3
 		{IEI: 0x40, Format: nas.IETLV, Value: []byte{0x04, 0x02, 0x60, 0x04}},       // supported codecs
-		{IEI: 0x5d, Format: nas.IETLV, Value: []byte{0x00, 0x04}},                   // voice domain preference
 	}
 
 	in := &AttachRequest{
@@ -189,6 +188,12 @@ func TestAttachRequestOptionalIEsRoundTrip(t *testing.T) {
 		DeviceProperties:        ptr(true),
 		OldGUTIType:             ptr(GUTITypeNative),
 		MSNetworkFeatureSupport: ptr(true),
+		VoiceDomainPreference:   &VoiceDomainPreference{UsageSetting: UsageSettingDataCentric, VoiceDomainPreference: 3, Rest: []byte{0x04}},
+		PowerSavingRequest: PowerSavingRequest{
+			T3324:         &nas.GPRSTimer2{Unit: nas.GPRSTimer2Unit1Minute, Value: 2},
+			T3412Extended: &nas.GPRSTimer3{Unit: nas.GPRSTimer3Unit1Hour, Value: 6},
+			ExtendedDRX:   &nas.ExtendedDRXParameters{PagingTimeWindow: 3, Value: 5},
+		},
 
 		Unrecognized: unmodelled,
 	}
@@ -209,6 +214,14 @@ func TestAttachRequestOptionalIEsRoundTrip(t *testing.T) {
 
 	if !reflect.DeepEqual(in.AdditionalGUTI, out.AdditionalGUTI) {
 		t.Errorf("AdditionalGUTI = %+v, want %+v", out.AdditionalGUTI, in.AdditionalGUTI)
+	}
+
+	if !reflect.DeepEqual(in.VoiceDomainPreference, out.VoiceDomainPreference) {
+		t.Errorf("VoiceDomainPreference = %+v, want %+v", out.VoiceDomainPreference, in.VoiceDomainPreference)
+	}
+
+	if !reflect.DeepEqual(in.PowerSavingRequest, out.PowerSavingRequest) {
+		t.Errorf("PowerSavingRequest = %+v, want %+v", out.PowerSavingRequest, in.PowerSavingRequest)
 	}
 
 	tv1Fields := []struct {

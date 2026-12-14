@@ -223,6 +223,7 @@ func (a *AMF) relocateFromEPS(
 		zap.Int("pdu_sessions", len(sessions)))
 
 	err = targetUe.SendHandoverRequest(ctx, HandoverRequestOpts{
+		CEModeBRestricted:    ue.CEModeBRestricted(),
 		HandoverType:         ngap.HandoverTypeEPSToFiveGS,
 		UplinkAmbr:           ueAMBRUplink,
 		DownlinkAmbr:         ueAMBRDownlink,

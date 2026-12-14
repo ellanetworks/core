@@ -200,10 +200,27 @@ func (amf *AMF) connOrPage(ctx context.Context, ue *UeContext, req models.N1N2Me
 // (HIGHER_PRIORITY_REQUEST_ONGOING, TS 29.518 §6.1.7.3).
 func (amf *AMF) storeN1N2AndPage(ctx context.Context, ue *UeContext, req models.N1N2MessageTransferRequest) (models.N1N2MessageTransferCause, error) {
 	if err := guardIdlePaging(ue); err != nil {
+		if errors.Is(err, errUEUnreachable) {
+			amf.reportUnreachable(ctx, ue, req)
+		}
+
 		return "", err
 	}
 
 	return amf.pageIdleUE(ctx, ue, &MTRequest{Req: req})
+}
+
+func (amf *AMF) reportUnreachable(ctx context.Context, ue *UeContext, req models.N1N2MessageTransferRequest) {
+	logger.From(ctx, logger.AmfLog).Info("not paging: the UE is in MICO mode", logger.SUPI(ue.Supi().String()))
+
+	if amf.Session == nil || req.PduSessionID == 0 {
+		return
+	}
+
+	if err := amf.Session.HandleN1N2TransferFailure(ctx, ue.Supi(), req.PduSessionID, models.N1N2UENotResponding); err != nil {
+		logger.From(ctx, logger.AmfLog).Warn("failed to suppress downlink notification for a UE in MICO mode",
+			logger.SUPI(ue.Supi().String()), logger.PDUSessionID(req.PduSessionID), zap.Error(err))
+	}
 }
 
 func (amf *AMF) pageForSessionSignalling(ctx context.Context, ue *UeContext, pduSessionID uint8) {

@@ -561,7 +561,7 @@ func (amf *AMF) registerAtHPLMN(ctx context.Context, ue *UeContext, imsi, pei st
 			AmfInstanceID:    instanceID,
 			DeregCallbackURI: deregCallback,
 			Guami:            &guami,
-			RatType:          wire.RatNR,
+			RatType:          ue.RATType(),
 			ImsVoPs:          wire.ImsVoPsHomogeneousNonSupport,
 		}
 
@@ -607,7 +607,7 @@ func (amf *AMF) registerAtHPLMN(ctx context.Context, ue *UeContext, imsi, pei st
 		return hplmnFailure(HPLMNSubscriptionData, err)
 	}
 
-	if r := hplmnSubscriptionRestriction(data.AmData); r != nil {
+	if r := hplmnSubscriptionRestriction(data.AmData, ue.RATType()); r != nil {
 		return r
 	}
 
@@ -672,14 +672,14 @@ func sorInfoOf(am *wire.AccessAndMobilitySubscriptionData) *wire.SorInfo {
 	return am.SorInfo
 }
 
-func hplmnSubscriptionRestriction(am *wire.AccessAndMobilitySubscriptionData) *Rejection {
+func hplmnSubscriptionRestriction(am *wire.AccessAndMobilitySubscriptionData, rat wire.RatType) *Rejection {
 	switch {
 	case am == nil:
 		return reject(fgs.GMMCauseN1ModeNotAllowed, "the home network returned no access and mobility subscription")
 	case am.CoreNetworkRestricted(wire.CoreNetwork5GC):
 		return reject(fgs.GMMCauseN1ModeNotAllowed, "5GC is restricted by the home subscription")
-	case am.RATRestricted(wire.RatNR):
-		return reject(fgs.GMMCauseNoSuitableCellsInTrackingArea, "NR is restricted by the home subscription")
+	case am.RATRestricted(rat):
+		return reject(fgs.GMMCauseNoSuitableCellsInTrackingArea, string(rat)+" is restricted by the home subscription")
 	case am.RoamingAccessDenied():
 		return reject(fgs.GMMCausePLMNNotAllowed, "the home subscription does not allow access to this network")
 	}
