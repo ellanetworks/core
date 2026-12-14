@@ -54,6 +54,24 @@ func TestDecodeControlPlaneServiceRequest(t *testing.T) {
 	}
 }
 
+func TestDecodeProtectedControlPlaneServiceRequestKeepsTheContainerOpaque(t *testing.T) {
+	msg := decodeCIoTHex(t, "7e01"+"01020304"+"07"+"7e004f10"+"6f030daabb"+"f1")
+
+	req := msg.GmmMessage.ControlPlaneServiceRequest
+	if req == nil {
+		t.Fatal("CONTROL PLANE SERVICE REQUEST not decoded")
+	}
+
+	c := req.CIoTSmallDataContainer
+	if c == nil || c.Ciphered == nil || c.Ciphered.Hex != "0daabb" {
+		t.Fatalf("CIoT small data container = %+v, want only the ciphered value", c)
+	}
+
+	if c.DataType != nil || c.DDX != nil || c.PDUSessionID != nil || c.Data != nil {
+		t.Errorf("the ciphered CIoT small data container was decoded as plaintext: %+v", c)
+	}
+}
+
 func TestDecodeControlPlaneServiceRequestPayloadContainer(t *testing.T) {
 	msg := decodeCIoTHex(t, "7e004f21"+"88"+"7b0002dead"+"1201")
 

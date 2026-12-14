@@ -9,6 +9,8 @@ import (
 	"fmt"
 
 	"github.com/ellanetworks/core/internal/logger"
+	"github.com/ellanetworks/core/internal/models"
+	"github.com/ellanetworks/core/nas/fgs"
 	"go.uber.org/zap"
 )
 
@@ -60,10 +62,43 @@ func (s *SMF) SendUplinkData(ctx context.Context, ref string, packet []byte) err
 		return fmt.Errorf("session %q has no user plane", sc.Ref)
 	}
 
+	if !sc.ControlPlaneOnly {
+		sc.Mutex.Unlock()
+		return fmt.Errorf("session %q: %w", sc.Ref, errNotControlPlaneOnly)
+	}
+
 	teid, qfi, s1u := sc.Tunnel.N3TEID, sc.Tunnel.uplinkQFI(), sc.Access == Access4G
 	sc.Mutex.Unlock()
 
 	return s.upf.InjectUplink(teid, qfi, s1u, packet)
+}
+
+func (s *SMF) SessionControlPlaneOnly(ref string) bool {
+	sc := s.GetSession(ref)
+	if sc == nil {
+		return false
+	}
+
+	sc.Mutex.Lock()
+	defer sc.Mutex.Unlock()
+
+	return sc.ControlPlaneOnly
+}
+
+func (s *SMF) ReleaseForReactivation(ctx context.Context, ref string) error {
+	sc := s.GetSession(ref)
+	if sc == nil {
+		return nil
+	}
+
+	sc.Mutex.Lock()
+	defer sc.Mutex.Unlock()
+
+	if s.GetSession(ref) != sc || sc.releasing {
+		return nil
+	}
+
+	return s.startRelease(ctx, sc, 0, fgs.GSMCauseReactivationRequested, models.ReleaseFor(models.ReleasePolicyChanged))
 }
 
 func (s *SMF) HandleControlPlaneDownlink(ctx context.Context, seid uint64, packet []byte) {

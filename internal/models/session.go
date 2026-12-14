@@ -156,14 +156,15 @@ type EPSBearer struct {
 	SGWN3IPv6 netip.Addr
 	// ESMCause, when non-zero, is the reason the assigned PDN type is narrower
 	// than requested (#50 IPv4-only / #51 IPv6-only allowed, TS 24.301 §6.5.1.3).
-	ESMCause        eps.ESMCause
-	PDUSessionID    uint8
-	Snssai          *Snssai
-	HPLMNSnssai     *Snssai
-	QoS             EPSBearerQoS
-	MTU             uint16
-	MappedFiveGSQoS []nas.PCOContainer
-	Dedicated       []DedicatedBearerContext
+	ESMCause         eps.ESMCause
+	PDUSessionID     uint8
+	Snssai           *Snssai
+	HPLMNSnssai      *Snssai
+	QoS              EPSBearerQoS
+	MTU              uint16
+	MappedFiveGSQoS  []nas.PCOContainer
+	Dedicated        []DedicatedBearerContext
+	ControlPlaneOnly bool
 }
 
 type EPSBearerModification struct {

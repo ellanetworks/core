@@ -78,8 +78,6 @@ func handleTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 		ue.SetUESecurityCapability(ueNetCap, msNetCap, mme.MintAuthProofForTrackingAreaUpdate())
 	}
 
-	ue.SetCIoT(mme.DecideCIoT(ue.UeNetCap(), req.AdditionalUpdateType))
-
 	ueConn.PowerSavingRequest = mme.PowerSavingRequest{
 		PowerSavingRequest:    req.PowerSavingRequest,
 		ExtendedPeriodicTimer: req.MSNetworkFeatureSupport != nil && *req.MSNetworkFeatureSupport,
@@ -90,6 +88,10 @@ func handleTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 	}
 
 	adoptIdlePDNsFrom5GS(ctx, m, ue, ueConn)
+
+	if req.EPSUpdateType != eps.EPSUpdateTypePeriodic {
+		ue.UpdateCIoT(req.AdditionalUpdateType)
+	}
 
 	if req.EPSBearerContextStatus != nil {
 		reconcileBearerContextStatus(ctx, m, ue, *req.EPSBearerContextStatus)

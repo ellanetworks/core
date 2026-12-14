@@ -54,6 +54,7 @@ func HandleInitialUEMessage(ctx context.Context, m *mme.MME, radio *mme.Radio, v
 	c.SetRRCEstablishmentCause(msg.RRCEstablishmentCause)
 	c.CEModeBSupported = msg.CEmodeBSupportIndicator != nil
 	c.CEModeBReported = true
+	c.EDTSession = msg.EDTSession != nil
 	c.NBIoT = m.NBIoTTAI(msg.TAI)
 
 	if msg.EUTRANCGI != nil {
@@ -176,7 +177,7 @@ func initialEMMMessageIs(nas []byte, want eps.MessageType) bool {
 
 	switch nas[0] >> 4 {
 	case uint8(eps.SHTPlain):
-	case uint8(eps.SHTIntegrityProtected):
+	case uint8(eps.SHTIntegrityProtected), uint8(eps.SHTIntegrityProtectedPartiallyCiphered):
 		if len(nas) < 6 {
 			return false
 		}

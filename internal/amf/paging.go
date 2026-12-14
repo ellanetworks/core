@@ -101,6 +101,15 @@ func (amf *AMF) abandonPaging(link trace.SpanContext, ue *UeContext, attempt uin
 		ue.controlPlaneDownlink.take()
 	}
 
+	if abandoned && dropped.SignallingOnly() && dropped.Req.N1Class == models.N1ClassSM && dropped.Req.PduSessionID != 0 && amf.Session != nil {
+		if err := amf.Session.HandleN1N2TransferFailure(ctx, ue.Supi(), dropped.Req.PduSessionID, models.N1N2UENotResponding); err != nil {
+			logger.From(ctx, logger.AmfLog).Warn("failed to discard control plane data after paging failure",
+				logger.SUPI(ue.Supi().String()), zap.Error(err))
+		}
+
+		return
+	}
+
 	if !abandoned || dropped.SignallingOnly() {
 		return
 	}
@@ -199,6 +208,7 @@ func (amf *AMF) pageHeldForRelease(ctx context.Context, ue *UeContext, released 
 	}
 
 	if released.ReleaseAction() != UeContextN2NormalRelease || guardIdlePaging(ue) != nil {
+		ue.controlPlaneDownlink.take()
 		ue.PagingAttemptFailed(ctx, req, models.N1N2FailureCauseUnspecified)
 
 		return
@@ -208,12 +218,14 @@ func (amf *AMF) pageHeldForRelease(ctx context.Context, ue *UeContext, released 
 	if err != nil {
 		logger.From(ctx, logger.AmfLog).Warn("could not page the UE for a downlink request held across its release",
 			logger.SUPI(ue.Supi().String()), zap.Error(err))
+		ue.controlPlaneDownlink.take()
 		ue.PagingAttemptFailed(ctx, req, models.N1N2FailureCauseUnspecified)
 
 		return
 	}
 
 	if err := amf.SendPaging(ctx, ue, pkg); err != nil {
+		ue.controlPlaneDownlink.take()
 		ue.PagingAttemptFailed(ctx, req, models.N1N2FailureCauseUnspecified)
 	}
 }

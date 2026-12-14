@@ -9,11 +9,14 @@ import (
 )
 
 type CIoTSmallDataContainer struct {
-	DataType              utils.EnumField  `json:"data_type"`
+	DataType              *utils.EnumField `json:"data_type,omitempty"`
 	DDX                   *utils.EnumField `json:"ddx,omitempty"`
 	PDUSessionID          *uint8           `json:"pdu_session_id,omitempty"`
 	AdditionalInformation *utils.RawOctets `json:"additional_information,omitempty"`
 	Data                  *utils.RawOctets `json:"data,omitempty"`
+	Ciphered              *utils.RawOctets `json:"ciphered,omitempty"`
+
+	value []byte
 }
 
 func ciotSmallDataContainer(c *fgs.CIoTSmallDataContainer) *CIoTSmallDataContainer {
@@ -21,10 +24,14 @@ func ciotSmallDataContainer(c *fgs.CIoTSmallDataContainer) *CIoTSmallDataContain
 		return nil
 	}
 
+	dataType := utils.NamedEnum(uint8(c.DataType), c.DataType.Name())
+	value, _ := c.MarshalBinary()
+
 	out := &CIoTSmallDataContainer{
-		DataType:              utils.NamedEnum(uint8(c.DataType), c.DataType.Name()),
+		DataType:              &dataType,
 		AdditionalInformation: utils.NewRawOctets(c.AdditionalInformation),
 		Data:                  utils.NewRawOctets(c.Data),
+		value:                 value,
 	}
 
 	switch c.DataType {
@@ -36,6 +43,16 @@ func ciotSmallDataContainer(c *fgs.CIoTSmallDataContainer) *CIoTSmallDataContain
 	}
 
 	return out
+}
+
+func hideCipheredContainers(m *ControlPlaneServiceRequest) {
+	if c := m.CIoTSmallDataContainer; c != nil {
+		m.CIoTSmallDataContainer = &CIoTSmallDataContainer{Ciphered: utils.NewRawOctets(c.value)}
+	}
+
+	if m.NASMessageContainer != nil {
+		m.NASMessageContainer.Decoded = nil
+	}
 }
 
 func downlinkDataExpected(d *fgs.DownlinkDataExpected) *utils.EnumField {

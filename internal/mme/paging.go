@@ -106,6 +106,7 @@ func (m *MME) ResumeDeferredServiceRequest(ctx context.Context, ue *UeContext) {
 	arm := func() error { return ue.beginPaging(req) }
 
 	if err := m.page(ctx, ue, arm); err != nil && !errors.Is(err, errPagingSkipped) {
+		ue.controlPlaneDownlink.take()
 		logger.From(ctx, logger.MmeLog).Warn("could not page the UE after releasing S1 for a GTP-U Error Indication",
 			logger.SUPI(ue.Supi().String()), zap.Error(err))
 	}
@@ -113,6 +114,8 @@ func (m *MME) ResumeDeferredServiceRequest(ctx context.Context, ue *UeContext) {
 
 func (m *MME) DropDeferredServiceRequest(ctx context.Context, ue *UeContext) {
 	req := ue.takeDeferredServiceRequest()
+	ue.controlPlaneDownlink.take()
+
 	if req == nil || req.Ebi == 0 || m.Session == nil {
 		return
 	}

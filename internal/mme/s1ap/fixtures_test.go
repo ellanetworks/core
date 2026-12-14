@@ -160,7 +160,7 @@ func (f *fakeSessionManager) CreateEPSSession(_ context.Context, req models.EPSB
 		pdnType = 1
 	}
 
-	bearer := models.EPSBearer{PDNType: eps.PDNType(pdnType), SGW: testSGWFTEID}
+	bearer := models.EPSBearer{PDNType: eps.PDNType(pdnType), SGW: testSGWFTEID, ControlPlaneOnly: req.ControlPlaneOnly}
 	if pdnType == 1 || pdnType == 3 {
 		bearer.IPv4 = testUEIP
 	}

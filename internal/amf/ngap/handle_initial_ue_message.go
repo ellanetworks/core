@@ -39,6 +39,7 @@ func HandleInitialUEMessage(ctx context.Context, amfInstance *amf.AMF, ran *amf.
 	ueConn.UpdateLocation(ctx, msg.UserLocationInformation)
 
 	ueConn.UeContextRequest = msg.UEContextRequest != nil
+	ueConn.EDTSession = msg.EDTSession != nil
 	ueConn.SetRRCEstablishmentCause(msg.RRCEstablishmentCause)
 	ueConn.CEModeBSupported = msg.CEmodeBSupportIndicator != nil
 	ueConn.LTEM = msg.LTEMIndication != nil

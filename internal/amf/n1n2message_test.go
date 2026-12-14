@@ -1293,4 +1293,8 @@ func TestReleasingAConnectionKeepsTheGBRFlowsOfSessionsIdleOnIt(t *testing.T) {
 
 func (*fakeSmf) BindControlPlane(context.Context, string) error { return nil }
 
+func (*fakeSmf) SessionControlPlaneOnly(string) bool { return false }
+
+func (*fakeSmf) ReleaseForReactivation(context.Context, string) error { return nil }
+
 func (*fakeSmf) SendUplinkData(context.Context, string, []byte) error { return nil }

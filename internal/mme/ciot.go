@@ -30,6 +30,25 @@ func DecideCIoT(c eps.UENetworkCapability, aut *eps.AdditionalUpdateType) CIoT {
 	}
 }
 
+func (ue *UeContext) UpdateCIoT(aut *eps.AdditionalUpdateType) {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	c := DecideCIoT(ue.ueNetCap, aut)
+
+	if len(ue.Pdns) > 0 {
+		controlPlaneOnly := false
+
+		for _, p := range ue.Pdns {
+			controlPlaneOnly = controlPlaneOnly || p.ControlPlaneOnly
+		}
+
+		c.ControlPlane = ue.ueNetCap.SupportsCPCIoT() && controlPlaneOnly
+	}
+
+	ue.ciot = c
+}
+
 func (ue *UeContext) SetCIoT(c CIoT) {
 	ue.mu.Lock()
 	defer ue.mu.Unlock()
@@ -48,6 +67,7 @@ const maxBufferedControlPlanePackets = 16
 
 type controlPlanePacket struct {
 	ebi    uint8
+	ref    string
 	packet []byte
 }
 
@@ -88,7 +108,11 @@ func (m *MME) DeliverDownlinkData(ctx context.Context, imsi string, ebi uint8, p
 		return fmt.Errorf("ue context not found")
 	}
 
-	buffer := func() { ue.controlPlaneDownlink.add(controlPlanePacket{ebi: ebi, packet: packet}) }
+	buffer := func() {
+		if p := m.LookupPDN(ue, ebi); p != nil && p.ControlPlaneOnly {
+			ue.controlPlaneDownlink.add(controlPlanePacket{ebi: ebi, ref: p.SessionRef, packet: packet})
+		}
+	}
 
 	if m.holdUntilReleased(ue, &MTRequest{Ebi: ebi}, buffer) {
 		return nil
@@ -119,7 +143,11 @@ func (m *MME) sendControlPlaneDownlink(ctx context.Context, ue *UeContext, conn 
 		return err
 	}
 
-	if err := conn.SendProtectedNASTransport(ctx, plain, eps.SHTIntegrityProtectedCiphered); err != nil {
+	last := conn.releaseAfterDownlink.Load()
+
+	if err := conn.SendProtected(plain, eps.SHTIntegrityProtectedCiphered, func(wire []byte) error {
+		return conn.sendDownlinkNASTransport(ctx, wire, last && conn.EDTSession)
+	}); err != nil {
 		return err
 	}
 
@@ -134,6 +162,10 @@ func (m *MME) sendControlPlaneDownlink(ctx context.Context, ue *UeContext, conn 
 
 func (m *MME) DeliverBufferedControlPlaneData(ctx context.Context, ue *UeContext, conn *UeConn) {
 	for _, p := range ue.controlPlaneDownlink.take() {
+		if pdn := m.LookupPDN(ue, p.ebi); pdn == nil || !pdn.ControlPlaneOnly || pdn.SessionRef != p.ref {
+			continue
+		}
+
 		if err := m.sendControlPlaneDownlink(ctx, ue, conn, p); err != nil {
 			logger.From(ctx, logger.MmeLog).Warn("could not deliver buffered control plane data",
 				zap.Uint8("ebi", p.ebi), zap.Error(err))
@@ -142,7 +174,18 @@ func (m *MME) DeliverBufferedControlPlaneData(ctx context.Context, ue *UeContext
 }
 
 func (m *MME) DownlinkPending(ue *UeContext) bool {
-	return ue.controlPlaneDownlink.pending() || ue.lppaBuf.pending() || ue.lppBuf.pending()
+	return ue.controlPlaneDownlink.pending() || ue.lppaBuf.pending() || ue.lppBuf.pending() || ue.PagingPending() != nil
+}
+
+func (m *MME) ControlPlanePagingDelivered(ctx context.Context, ue *UeContext) {
+	req := ue.PagingPending()
+	if req == nil {
+		return
+	}
+
+	if p := m.LookupPDN(ue, req.Ebi); p != nil && p.ControlPlaneOnly {
+		ue.PagingDelivered(ctx)
+	}
 }
 
 func (c *UeConn) SetReleaseAfterDownlink(v bool) {
@@ -162,14 +205,39 @@ func (m *MME) BindControlPlaneSessions(ctx context.Context, ue *UeContext) {
 	}
 }
 
-func (c *UeConn) SendConnectionEstablishmentIndication(ctx context.Context) error {
+func (c *UeConn) sendDownlinkNASTransport(ctx context.Context, wire []byte, end bool) error {
+	msg := &s1ap.DownlinkNASTransport{MMEUES1APID: c.MMEUES1APID, ENBUES1APID: c.ENBUES1APID(), NASPDU: s1ap.NASPDU(wire)}
+
+	if end {
+		msg.EndIndication = new(s1ap.EndIndicationNoFurtherData)
+	}
+
+	b, err := msg.Marshal()
+	if err != nil {
+		return fmt.Errorf("marshal Downlink NAS Transport: %w", err)
+	}
+
+	return c.SendS1AP(ctx, S1APProcedureDownlinkNASTransport, b)
+}
+
+func (c *UeConn) SendConnectionEstablishmentIndication(ctx context.Context, radioCapability []byte) error {
 	if c == nil {
 		return nil
 	}
 
 	mmeID, enbID := c.MMEUES1APID, c.ENBUES1APID()
 
-	b, err := (&s1ap.ConnectionEstablishmentIndication{MMEUES1APID: &mmeID, ENBUES1APID: &enbID}).Marshal()
+	msg := &s1ap.ConnectionEstablishmentIndication{MMEUES1APID: &mmeID, ENBUES1APID: &enbID}
+
+	if len(radioCapability) > 0 {
+		msg.UERadioCapability = new(s1ap.UERadioCapability(radioCapability))
+	}
+
+	if c.EDTSession {
+		msg.EndIndication = new(s1ap.EndIndicationNoFurtherData)
+	}
+
+	b, err := msg.Marshal()
 	if err != nil {
 		return fmt.Errorf("marshal Connection Establishment Indication: %w", err)
 	}
@@ -181,7 +249,7 @@ var errNotPartiallyCiphered = errors.New("control plane service request containe
 
 func decipherControlPlaneServiceRequest(plain []byte, sht eps.SecurityHeaderType, count nas.Count, sc *nas.SecurityContext) ([]byte, error) {
 	req, err := eps.ParseControlPlaneServiceRequest(plain)
-	if err != nil {
+	if err != nil && !nas.SoftOnly(err) {
 		return nil, err
 	}
 
@@ -189,7 +257,7 @@ func decipherControlPlaneServiceRequest(plain []byte, sht eps.SecurityHeaderType
 		return plain, nil
 	}
 
-	if sht != eps.SHTIntegrityProtected {
+	if sht != eps.SHTIntegrityProtected && sht != eps.SHTIntegrityProtectedPartiallyCiphered {
 		return nil, errNotPartiallyCiphered
 	}
 

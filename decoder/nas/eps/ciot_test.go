@@ -46,13 +46,8 @@ func TestDecodePartiallyCipheredControlPlaneServiceRequest(t *testing.T) {
 		t.Fatalf("CONTROL PLANE SERVICE REQUEST = %+v", req)
 	}
 
-	dt := req.ESMContainer.ESMDataTransport
-	if dt == nil || dt.UserDataContainer == nil || dt.UserDataContainer.Hex != "aabb" {
-		t.Fatalf("ESM DATA TRANSPORT = %+v", dt)
-	}
-
-	if dt.ReleaseAssistanceIndication == nil || dt.ReleaseAssistanceIndication.Value != int64(eps.DDXNoFurtherData) {
-		t.Errorf("release assistance indication = %+v", dt.ReleaseAssistanceIndication)
+	if req.ESMContainer != nil {
+		t.Errorf("the ciphered ESM message container was decoded as plaintext: %+v", req.ESMContainer)
 	}
 }
 

@@ -15,10 +15,12 @@ import (
 )
 
 type controlPlaneUplink struct {
-	pduSessionID *fgs.PDUSessionID
-	data         []byte
-	sms          []byte
-	ddx          *fgs.DownlinkDataExpected
+	pduSessionID   *fgs.PDUSessionID
+	data           []byte
+	sms            []byte
+	lpp            []byte
+	lppCorrelation []byte
+	ddx            *fgs.DownlinkDataExpected
 }
 
 func controlPlaneUplinkOf(msg *fgs.ControlPlaneServiceRequest) controlPlaneUplink {
@@ -28,6 +30,8 @@ func controlPlaneUplinkOf(msg *fgs.ControlPlaneServiceRequest) controlPlaneUplin
 			return controlPlaneUplink{pduSessionID: &c.PDUSessionID, data: c.Data, ddx: &c.DDX}
 		case fgs.CIoTSmallDataTypeSMS:
 			return controlPlaneUplink{sms: c.Data}
+		case fgs.CIoTSmallDataTypeLocationServices:
+			return controlPlaneUplink{lpp: c.Data, lppCorrelation: c.AdditionalInformation}
 		}
 
 		return controlPlaneUplink{}
@@ -41,6 +45,8 @@ func controlPlaneUplinkOf(msg *fgs.ControlPlaneServiceRequest) controlPlaneUplin
 			out.pduSessionID, out.data = msg.PDUSessionID, msg.PayloadContainer
 		case fgs.PayloadContainerTypeSMS:
 			out.sms = msg.PayloadContainer
+		case fgs.PayloadContainerTypeLPP, fgs.PayloadContainerTypeLocationServices:
+			out.lpp, out.lppCorrelation = msg.PayloadContainer, msg.AdditionalInformation
 		}
 	}
 
@@ -56,6 +62,13 @@ func handleControlPlaneServiceRequest(ctx context.Context, amfInstance *amf.AMF,
 	if !ue.SecurityContextIsValid() || !integrityVerified || ue.State() != amf.Registered {
 		logger.From(ctx, logger.AmfLog).Warn("rejecting Control Plane Service Request outside a verified registered context")
 		rejectService(ctx, ueConn, fgs.GMMCauseUEIdentityCannotBeDerived)
+
+		return nasreply.Handled()
+	}
+
+	if msg.ControlPlaneServiceType == fgs.ControlPlaneServiceTypeEmergencyServicesFallback {
+		logger.From(ctx, logger.AmfLog).Warn("emergency services fallback is not supported; rejecting control plane service request")
+		rejectService(ctx, ueConn, fgs.GMMCauseServicesNotAllowed)
 
 		return nasreply.Handled()
 	}
@@ -87,16 +100,54 @@ func handleControlPlaneServiceRequest(ctx context.Context, amfInstance *amf.AMF,
 	}
 
 	uplink := controlPlaneUplinkOf(msg)
-	release := msg.ControlPlaneServiceType != fgs.ControlPlaneServiceTypeMobileTerminating &&
+
+	inactive := false
+
+	if uplink.data != nil && uplink.pduSessionID != nil {
+		if _, ok := ue.SmContextFindByPDUSessionID(uint8(*uplink.pduSessionID)); !ok {
+			logger.From(ctx, logger.AmfLog).Warn("discarding control plane user data for an inactive PDU session",
+				logger.PDUSessionID(uint8(*uplink.pduSessionID)))
+
+			inactive, uplink.data = true, nil
+
+			if status == nil {
+				status = activeSessions(ue)
+			}
+		}
+	}
+
+	release := !inactive && !ueConn.UeContextRequest && msg.ControlPlaneServiceType != fgs.ControlPlaneServiceTypeMobileTerminating &&
 		msg.UplinkDataStatus == nil && !ue.DownlinkPending() &&
 		uplink.ddx != nil && *uplink.ddx == fgs.DDXNoFurtherData
 
-	if release {
-		if err := ueConn.SendConnectionEstablishmentIndication(ctx); err != nil {
+	switch {
+	case ueConn.UeContextRequest:
+		operator, err := amfInstance.Operator(ctx)
+		if err != nil {
+			logger.From(ctx, logger.AmfLog).Warn("error getting operator info", zap.Error(err))
+			return nasreply.Silent(nasreply.ReasonUnspecified)
+		}
+
+		proc, initialContextSetup := ueConn.ClaimN2Setup(false)
+
+		if err := sendServiceAccept(ctx, amfInstance.N2SetupGuardCfg, ue, ueConn, initialContextSetup, proc, nil, nil, status,
+			userPlaneNotReestablished(ue, msg.UplinkDataStatus), nil, nil, operator.Info().Guami, nil); err != nil {
+			logger.From(ctx, logger.AmfLog).Warn("error sending service accept", zap.Error(err))
+
+			if initialContextSetup {
+				ueConn.AbortICS(ctx)
+			}
+
+			return nasreply.Handled()
+		}
+	case release:
+		if err := ueConn.SendConnectionEstablishmentIndication(ctx, ue.RadioCapability()); err != nil {
 			logger.From(ctx, logger.AmfLog).Error("failed to send Connection Establishment Indication", zap.Error(err))
 		}
-	} else if err := sendControlPlaneServiceAccept(ctx, ue, ueConn, status, userPlaneNotReestablished(ue, msg.UplinkDataStatus)); err != nil {
-		return nasreply.Handled()
+	default:
+		if err := sendControlPlaneServiceAccept(ctx, ue, ueConn, status, userPlaneNotReestablished(ue, msg.UplinkDataStatus)); err != nil {
+			return nasreply.Handled()
+		}
 	}
 
 	buffered := resolveBufferedSM(ue)
@@ -115,6 +166,10 @@ func handleControlPlaneServiceRequest(ctx context.Context, amfInstance *amf.AMF,
 		amfInstance.ForwardSMS(ctx, ue, uplink.sms)
 	}
 
+	if uplink.lpp != nil {
+		forwardLPP(ctx, amfInstance, ue, uplink.lppCorrelation, uplink.lpp)
+	}
+
 	if uplink.data != nil {
 		forwardControlPlaneData(ctx, amfInstance, ue, uplink.pduSessionID, uplink.data)
 	}
@@ -122,6 +177,18 @@ func handleControlPlaneServiceRequest(ctx context.Context, amfInstance *amf.AMF,
 	amfInstance.ApplyReleaseAssistance(ctx, ueConn, uplink.ddx, release)
 
 	return nasreply.Handled()
+}
+
+func activeSessions(ue *amf.UeContext) *[16]bool {
+	status := new([16]bool)
+
+	for pduSessionID := range ue.SmContextSnapshot() {
+		if int(pduSessionID) < len(status) {
+			status[pduSessionID] = true
+		}
+	}
+
+	return status
 }
 
 func userPlaneNotReestablished(ue *amf.UeContext, uplinkDataStatus *fgs.PSIBitmap) *[16]bool {

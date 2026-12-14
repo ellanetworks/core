@@ -137,7 +137,12 @@ func DecodeNASMessage(raw []byte) *NASMessage {
 	switch sht {
 	case fgs.SHTIntegrityProtected, fgs.SHTIntegrityProtectedNewContext:
 		// Integrity-protected but NOT ciphered — the inner NAS is plaintext.
-		return decodePlainNAS(nasMsg, spm.UnverifiedPayload)
+		decoded := decodePlainNAS(nasMsg, spm.UnverifiedPayload)
+		if decoded.GmmMessage != nil && decoded.GmmMessage.ControlPlaneServiceRequest != nil {
+			hideCipheredContainers(decoded.GmmMessage.ControlPlaneServiceRequest)
+		}
+
+		return decoded
 	case fgs.SHTIntegrityProtectedCiphered, fgs.SHTIntegrityProtectedCipheredNewContext:
 		// The security header does not name the cipher, so decode the payload and keep
 		// the result only if it resolves to a recognized message: under null ciphering

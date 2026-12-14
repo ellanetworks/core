@@ -218,7 +218,7 @@ func (ue *UeContext) TryUnprotectUplink(pdu []byte) (plain []byte, count uint32,
 	ue.mu.Lock()
 	defer ue.mu.Unlock()
 
-	p, estimated, err := ue.unprotectUplinkLocked(pdu, eps.SHTIntegrityProtected, eps.SHTIntegrityProtectedCiphered)
+	p, estimated, err := ue.unprotectUplinkLocked(pdu, eps.SHTIntegrityProtected, eps.SHTIntegrityProtectedCiphered, eps.SHTIntegrityProtectedPartiallyCiphered)
 	if err != nil {
 		return nil, 0, err
 	}

@@ -93,6 +93,19 @@ l3_capture(struct packet_context *ctx, void *ring, struct dl_buffer_hdr hdr,
 
 	__u32 len = ctx_len_from(ctx->ctx_buff, ctx->data_end, l3);
 
+	__be16 ip_len = 0;
+	const __u32 l3_off = ctx_frame_offset(ctx->ctx_buff, l3);
+	if (ctx_load_bytes(ctx->ctx_buff,
+			   l3_off + (hdr.family == 4 ? 2 : 4), &ip_len,
+			   sizeof(ip_len)) < 0)
+		return L3_CAPTURE_FAILED;
+
+	__u32 true_len = bpf_ntohs(ip_len);
+	if (hdr.family != 4)
+		true_len += sizeof(struct ipv6hdr);
+	if (true_len < len)
+		len = true_len;
+
 	// Two-sided clamp to help the verifier.
 	const bool too_large = len > DL_BUFFER_MAX_PKT;
 	if (len > DL_BUFFER_MAX_PKT)

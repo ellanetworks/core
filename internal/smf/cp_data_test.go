@@ -6,10 +6,12 @@ package smf_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/ellanetworks/core/internal/models"
 	"github.com/ellanetworks/core/internal/smf"
+	"github.com/ellanetworks/core/nas/fgs"
 )
 
 var testCPPacket = []byte{0x45, 0x00, 0x00, 0x14, 0x00, 0x00}
@@ -106,6 +108,43 @@ func TestBindControlPlaneRefusesUserPlaneSession(t *testing.T) {
 	}
 }
 
+func TestSendUplinkDataRefusesUserPlaneSession(t *testing.T) {
+	store, upf := epsTestSMF()
+	s := newTestSMF(&fakePCF{policy: epsPolicy()}, store, upf, &fakeAMF{})
+	s.SetMME(&fakeMME{})
+
+	bearer, err := s.CreateEPSSession(context.Background(), epsRequest(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if bearer.ControlPlaneOnly || s.SessionControlPlaneOnly(bearer.Ref) {
+		t.Fatal("a session without control plane only indication is reported as control plane only")
+	}
+
+	if err := s.SendUplinkData(context.Background(), bearer.Ref, testCPPacket); err == nil {
+		t.Fatal("SendUplinkData accepted a session without control plane only indication")
+	}
+}
+
+func TestControlPlaneOnlyIndicationTravelsWithTheSession(t *testing.T) {
+	store, upf := epsTestSMF()
+	s := newTestSMF(&fakePCF{policy: epsPolicy()}, store, upf, &fakeAMF{})
+	s.SetMME(&fakeMME{})
+
+	req := epsRequest(1)
+	req.ControlPlaneOnly = true
+
+	bearer, err := s.CreateEPSSession(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bearer.ControlPlaneOnly || !s.SessionControlPlaneOnly(bearer.Ref) {
+		t.Fatal("a control plane only session lost its indication")
+	}
+}
+
 func TestSendUplinkDataInjectsOnTheSessionTunnel(t *testing.T) {
 	s, upf, _, ref := controlPlaneEPSSession(t)
 
@@ -155,5 +194,22 @@ func TestHandleControlPlaneDownlinkDeliversThroughTheMME(t *testing.T) {
 	got := mmeCb.delivered[0]
 	if got.imsi != "001010000000001" || got.ebi != 5 || !bytes.Equal(got.packet, testCPPacket) {
 		t.Fatalf("delivered = %+v, want the packet for EBI 5 of the subscriber", got)
+	}
+}
+
+func TestControlPlaneOnlyEstablishmentIsNotAcceptedWhenTheBindFails(t *testing.T) {
+	pcf, store, upf, amfCb, mmeCb := interworkingFakes()
+	amfCb.controlPlaneOnly = true
+	upf.modifyErr = errors.New("modify refused")
+
+	s := newTestSMF(pcf, store, upf, amfCb)
+	s.SetMME(mmeCb)
+
+	if _, _, err := s.CreateSmContext(context.Background(), testSUPI(), 1, testDNN, testSnssai, fgs.RequestTypeInitialRequest, buildPDUSessionEstRequest(), 0, nil); err == nil {
+		t.Fatal("CreateSmContext succeeded although the control plane binding failed")
+	}
+
+	if calls := amfCb.n1(); len(calls) != 0 {
+		t.Fatalf("N1 transfers = %d, want no Establishment Accept for a session that could not be bound", len(calls))
 	}
 }

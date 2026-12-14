@@ -63,6 +63,7 @@ type UeConn struct {
 	PowerSavingRequest        PowerSavingRequest
 	CEModeBSupported          bool
 	CEModeBReported           bool
+	EDTSession                bool
 	NBIoT                     bool
 	SMSOnlyRequested          bool
 	HashMMERequired           bool

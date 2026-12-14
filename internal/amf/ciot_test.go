@@ -5,10 +5,13 @@ package amf
 
 import (
 	"bytes"
+	"context"
 	"testing"
 
+	"github.com/ellanetworks/core/internal/models"
 	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/nas/fgs"
+	"go.opentelemetry.io/otel/trace"
 )
 
 func TestDecideCIoT(t *testing.T) {
@@ -148,5 +151,94 @@ func TestDecodeDeciphersNASMessageContainerOfControlPlaneServiceRequest(t *testi
 
 	if req.PDUSessionID == nil || *req.PDUSessionID != 2 || !bytes.Equal(req.PayloadContainer, inner.PayloadContainer) {
 		t.Fatalf("decoded = %+v, want the non-cleartext IEs of %+v", req, inner)
+	}
+}
+
+type reactivationRecordingSmf struct {
+	*deregisterTestSmf
+	released []string
+}
+
+func (s *reactivationRecordingSmf) ReleaseForReactivation(_ context.Context, ref string) error {
+	s.released = append(s.released, ref)
+
+	return nil
+}
+
+func TestUpdateCIoTFollowsExistingPDUSessions(t *testing.T) {
+	preferN3 := &fgs.UpdateType5GS{PNBCIoT5GS: fgs.CIoTUserPlane}
+	preferCP := &fgs.UpdateType5GS{PNBCIoT5GS: fgs.CIoTControlPlane}
+
+	cases := []struct {
+		name             string
+		controlPlaneOnly *bool
+		eutra            bool
+		update           *fgs.UpdateType5GS
+		wantControlPlane bool
+	}{
+		{"no PDU session, N3 preferred", nil, true, preferN3, false},
+		{"no PDU session, control plane preferred", nil, true, preferCP, true},
+		{"control plane only PDU session, N3 preferred", new(true), true, preferN3, true},
+		{"N3 PDU session, control plane preferred", new(false), true, preferCP, false},
+		{"control plane only PDU session on NR", new(true), false, preferCP, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ue := NewUeContext()
+			ue.gmmCapability = &fgs.GMMCapability{CPCIoT: true, N3Data: true}
+
+			if tc.eutra {
+				ue.SetLocation(models.UserLocation{EutraLocation: &models.EutraLocation{}}, models.Tai{})
+			}
+
+			if tc.controlPlaneOnly != nil {
+				ue.SmContextList[1] = &SmContext{Ref: "ref-1", ControlPlane: *tc.controlPlaneOnly}
+			}
+
+			ue.UpdateCIoT(tc.update)
+
+			if got := ue.CIoT().ControlPlane; got != tc.wantControlPlane {
+				t.Fatalf("control plane CIoT = %v, want %v", got, tc.wantControlPlane)
+			}
+		})
+	}
+}
+
+func TestControlPlaneOnlySessionOnNRIsReleasedForReactivation(t *testing.T) {
+	fake := &reactivationRecordingSmf{deregisterTestSmf: &deregisterTestSmf{}}
+	a := New(nil, nil, nil)
+	a.Session = fake
+
+	ue := NewUeContext()
+	ue.gmmCapability = &fgs.GMMCapability{CPCIoT: true, N3Data: true}
+	ue.SmContextList[1] = &SmContext{Ref: "ref-cp", ControlPlane: true}
+	ue.SmContextList[2] = &SmContext{Ref: "ref-n3"}
+
+	ue.UpdateCIoT(&fgs.UpdateType5GS{PNBCIoT5GS: fgs.CIoTControlPlane})
+	a.ReleaseInapplicableControlPlaneSessions(t.Context(), ue)
+
+	if len(fake.released) != 1 || fake.released[0] != "ref-cp" {
+		t.Fatalf("released = %v, want [ref-cp]", fake.released)
+	}
+}
+
+func TestAbandonedPageForControlPlaneDataDiscardsTheBufferedData(t *testing.T) {
+	fake := &deregisterTestSmf{}
+	a := New(nil, nil, nil)
+	a.Session = fake
+
+	ue := NewUeContext()
+	ue.SmContextList[1] = &SmContext{Ref: "ref-1", ControlPlane: true}
+	ue.SmContextList[2] = &SmContext{Ref: "ref-2", ControlPlane: true}
+
+	if _, err := ue.beginPaging(t.Context(), &MTRequest{Req: models.N1N2MessageTransferRequest{N1Class: models.N1ClassSM, PduSessionID: 1}, Signalling: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	a.abandonPaging(trace.SpanContext{}, ue, ue.paging.attempt)
+
+	if len(fake.failedSessions) != 1 || fake.failedSessions[0] != 1 {
+		t.Fatalf("transfer failures for PDU sessions %v, want [1]", fake.failedSessions)
 	}
 }

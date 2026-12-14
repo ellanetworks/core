@@ -224,6 +224,10 @@ func (ue *UE) buildControlPlaneServiceRequest(serviceType eps.ControlPlaneServic
 		return nil, fmt.Errorf("protect Control Plane Service Request: %w", err)
 	}
 
+	if req.ESMMessageContainer != nil {
+		out[0] = out[0]&0x0f | byte(eps.SHTIntegrityProtectedPartiallyCiphered)<<4
+	}
+
 	ue.ulCount++
 
 	return out, nil

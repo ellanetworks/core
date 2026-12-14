@@ -268,6 +268,8 @@ type SmfReleaseSmContextCall struct {
 
 type fakeSmf struct {
 	BoundControlPlane         []string
+	ControlPlaneOnlyRefs      map[string]bool
+	ReleasedForReactivation   []string
 	UplinkData                []smfUplinkPacket
 	Error                     error
 	RATChangedRefs            []string
@@ -531,6 +533,16 @@ func (*fakeSmf) UpdateSmContextN2InfoNotify(context.Context, string, []byte) err
 
 func (s *fakeSmf) BindControlPlane(_ context.Context, ref string) error {
 	s.BoundControlPlane = append(s.BoundControlPlane, ref)
+
+	return nil
+}
+
+func (s *fakeSmf) SessionControlPlaneOnly(ref string) bool {
+	return s.ControlPlaneOnlyRefs[ref]
+}
+
+func (s *fakeSmf) ReleaseForReactivation(_ context.Context, ref string) error {
+	s.ReleasedForReactivation = append(s.ReleasedForReactivation, ref)
 
 	return nil
 }

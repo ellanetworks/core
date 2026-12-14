@@ -38,6 +38,54 @@ func DecideCIoT(gmm *fgs.GMMCapability, update *fgs.UpdateType5GS, eutra bool) C
 	}
 }
 
+func (ue *UeContext) UpdateCIoT(update *fgs.UpdateType5GS) {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	eutra := ue.Location.EutraLocation != nil
+	c := DecideCIoT(ue.gmmCapability, update, eutra)
+
+	if len(ue.SmContextList) > 0 {
+		controlPlaneOnly := false
+
+		for _, sc := range ue.SmContextList {
+			controlPlaneOnly = controlPlaneOnly || sc.ControlPlane
+		}
+
+		c.ControlPlane = eutra && ue.gmmCapability != nil && ue.gmmCapability.CPCIoT && controlPlaneOnly
+	}
+
+	ue.ciot = c
+}
+
+func (ue *UeContext) SetSmContextControlPlane(pduSessionID uint8, controlPlane bool) {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	if sc, ok := ue.SmContextList[pduSessionID]; ok {
+		sc.ControlPlane = controlPlane
+	}
+}
+
+func (amf *AMF) ReleaseInapplicableControlPlaneSessions(ctx context.Context, ue *UeContext) {
+	if ue.CIoT().ControlPlane {
+		return
+	}
+
+	for _, ref := range ue.SmContextRefs() {
+		if !ref.ControlPlane {
+			continue
+		}
+
+		logger.From(ctx, logger.AmfLog).Info("control plane CIoT no longer applies to a control plane only PDU session; releasing it",
+			logger.SUPI(ue.Supi().String()), logger.PDUSessionID(ref.PduSessionID))
+
+		if err := amf.Session.ReleaseForReactivation(ctx, ref.Ref); err != nil {
+			logger.From(ctx, logger.AmfLog).Warn("failed to release a control plane only PDU session", logger.PDUSessionID(ref.PduSessionID), zap.Error(err))
+		}
+	}
+}
+
 func (ue *UeContext) SetCIoT(c CIoT) {
 	ue.mu.Lock()
 	defer ue.mu.Unlock()
@@ -91,6 +139,7 @@ const maxBufferedControlPlanePackets = 16
 
 type controlPlanePacket struct {
 	pduSessionID uint8
+	ref          string
 	packet       []byte
 }
 
@@ -131,7 +180,12 @@ func (amf *AMF) DeliverDownlinkData(ctx context.Context, supi etsi.SUPI, pduSess
 		return fmt.Errorf("ue context not found")
 	}
 
-	p := controlPlanePacket{pduSessionID: pduSessionID, packet: packet}
+	sc, ok := ue.SmContextFindByPDUSessionID(pduSessionID)
+	if !ok || !sc.ControlPlane {
+		return fmt.Errorf("no PDU session %d for control plane data", pduSessionID)
+	}
+
+	p := controlPlanePacket{pduSessionID: pduSessionID, ref: sc.Ref, packet: packet}
 
 	conn := ue.Conn()
 	if conn != nil && !amf.ReleaseClaimed(conn) {
@@ -171,7 +225,11 @@ func (amf *AMF) DeliverDownlinkData(ctx context.Context, supi etsi.SUPI, pduSess
 }
 
 func (amf *AMF) sendControlPlaneDownlink(ctx context.Context, conn *UeConn, p controlPlanePacket) {
-	SendDLNASTransport(ctx, conn, fgs.PayloadContainerTypeCIoTUserData, p.packet, fgs.PDUSessionID(p.pduSessionID), 0)
+	if conn.EDTSession && conn.releaseAfterDownlink.Load() {
+		sendLastControlPlaneDownlink(ctx, conn, p)
+	} else {
+		SendDLNASTransport(ctx, conn, fgs.PayloadContainerTypeCIoTUserData, p.packet, fgs.PDUSessionID(p.pduSessionID), 0)
+	}
 
 	if conn.takeReleaseAfterDownlink() {
 		conn.Log(ctx).Debug("releasing the NAS signalling connection after the expected downlink data",
@@ -187,6 +245,10 @@ func (amf *AMF) DeliverBufferedControlPlaneData(ctx context.Context, conn *UeCon
 	}
 
 	for _, p := range ue.controlPlaneDownlink.take() {
+		if sc, ok := ue.SmContextFindByPDUSessionID(p.pduSessionID); !ok || !sc.ControlPlane || sc.Ref != p.ref {
+			continue
+		}
+
 		amf.sendControlPlaneDownlink(ctx, conn, p)
 	}
 }
@@ -290,16 +352,61 @@ func decipherControlPlaneServiceRequest(plain []byte, count nas.Count, sc *nas.S
 	return plain, nil
 }
 
-func (ueConn *UeConn) SendConnectionEstablishmentIndication(ctx context.Context) error {
+func sendLastControlPlaneDownlink(ctx context.Context, conn *UeConn, p controlPlanePacket) {
+	ue := conn.UeContext()
+	if ue == nil {
+		return
+	}
+
+	psi := fgs.PDUSessionID(p.pduSessionID)
+
+	plain, err := BuildDLNASTransport(fgs.PayloadContainerTypeCIoTUserData, p.packet, &psi, nil, nil)
+	if err != nil {
+		ReportProtectFailure(ctx, ue, "nas/send_downlink_nas_transport", err)
+
+		return
+	}
+
+	if err := ue.SendDownlinkNAS(plain, uint8(fgs.SHTIntegrityProtectedCiphered), func(wire []byte) error {
+		amfInstance, radio, err := conn.sendTarget()
+		if err != nil {
+			return err
+		}
+
+		pkt, err := (&ngap.DownlinkNASTransport{
+			AMFUENGAPID:       ngap.AMFUENGAPID(conn.AmfUeNgapID),
+			RANUENGAPID:       ngap.RANUENGAPID(conn.RanUeNgapID()),
+			NASPDU:            ngap.NASPDU(wire),
+			CEmodeBrestricted: ceModeBOf(conn),
+			EndIndication:     new(ngap.EndIndicationNoFurtherData),
+		}).Marshal()
+		if err != nil {
+			return err
+		}
+
+		return amfInstance.SendToRadio(ctx, radio, NGAPProcedureDownlinkNASTransport, pkt)
+	}); err != nil {
+		ReportProtectFailure(ctx, ue, "nas/send_downlink_nas_transport", err)
+	}
+}
+
+func (ueConn *UeConn) SendConnectionEstablishmentIndication(ctx context.Context, radioCapability []byte) error {
 	amfInstance, conn, err := ueConn.sendTarget()
 	if err != nil {
 		return err
 	}
 
-	pkt, err := (&ngap.ConnectionEstablishmentIndication{
-		AMFUENGAPID: ngap.AMFUENGAPID(ueConn.AmfUeNgapID),
-		RANUENGAPID: ngap.RANUENGAPID(ueConn.RanUeNgapID()),
-	}).Marshal()
+	msg := &ngap.ConnectionEstablishmentIndication{
+		AMFUENGAPID:       ngap.AMFUENGAPID(ueConn.AmfUeNgapID),
+		RANUENGAPID:       ngap.RANUENGAPID(ueConn.RanUeNgapID()),
+		UERadioCapability: ngap.UERadioCapability(radioCapability),
+	}
+
+	if ueConn.EDTSession {
+		msg.EndIndication = new(ngap.EndIndicationNoFurtherData)
+	}
+
+	pkt, err := msg.Marshal()
 	if err != nil {
 		return fmt.Errorf("marshal Connection Establishment Indication: %w", err)
 	}

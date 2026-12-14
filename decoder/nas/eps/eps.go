@@ -78,7 +78,12 @@ func DecodeEPSNASMessage(raw []byte) *NASMessage {
 		// Integrity-protected but NOT ciphered — the inner NAS is plaintext.
 		return decodePlain(msg, spm.UnverifiedPayload)
 	case eps.SHTIntegrityProtectedPartiallyCiphered:
-		return decodePlain(msg, spm.UnverifiedPayload)
+		decoded := decodePlain(msg, spm.UnverifiedPayload)
+		if decoded.EMMMessage != nil && decoded.EMMMessage.ControlPlaneServiceRequest != nil {
+			decoded.EMMMessage.ControlPlaneServiceRequest.ESMContainer = nil
+		}
+
+		return decoded
 	case eps.SHTIntegrityProtectedCiphered, eps.SHTIntegrityProtectedCipheredNewContext:
 		// The security header does not name the cipher, so decode the payload and keep
 		// the result only if it resolves to a recognized message: under null ciphering

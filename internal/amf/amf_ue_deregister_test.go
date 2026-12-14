@@ -435,4 +435,8 @@ func TestNetworkDeregistrationCauseAppliesOnlyWhileDeregistrationIsInitiated(t *
 
 func (*deregisterTestSmf) BindControlPlane(context.Context, string) error { return nil }
 
+func (*deregisterTestSmf) SessionControlPlaneOnly(string) bool { return false }
+
+func (*deregisterTestSmf) ReleaseForReactivation(context.Context, string) error { return nil }
+
 func (*deregisterTestSmf) SendUplinkData(context.Context, string, []byte) error { return nil }

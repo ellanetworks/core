@@ -518,7 +518,7 @@ func (ue *UeContext) publishPDNLocked(ebi uint8, apn string, bearer models.EPSBe
 		ue.Pdns = make(map[uint8]*PdnConnection)
 	}
 
-	p := &PdnConnection{Ebi: ebi, ControlPlaneOnly: ue.ciot.ControlPlane}
+	p := &PdnConnection{Ebi: ebi, ControlPlaneOnly: bearer.ControlPlaneOnly}
 
 	fillBearerLocked(p, apn, bearer)
 

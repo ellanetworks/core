@@ -442,6 +442,13 @@ func (s *SMF) sendPduSessionEstablishmentAccept(
 	}
 
 	if smContext.ControlPlaneOnly {
+		if err := s.BindControlPlane(ctx, smContext.Ref); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "failed to bind the session to the control plane")
+
+			return fmt.Errorf("failed to bind the session to the control plane: %v", err)
+		}
+
 		if err := s.amf.TransferN1(ctx, smContext.Supi, n1Msg, smContext.PDUSessionID); err != nil {
 			span.RecordError(err)
 			span.SetStatus(codes.Error, "failed to transfer N1 message")
@@ -449,7 +456,7 @@ func (s *SMF) sendPduSessionEstablishmentAccept(
 			return fmt.Errorf("failed to send the PDU session establishment accept: %v", err)
 		}
 
-		return s.BindControlPlane(ctx, smContext.Ref)
+		return nil
 	}
 
 	ngapPDUType := nasToNgapPDUSessionType(smContext.PDUSessionType)

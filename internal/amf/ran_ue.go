@@ -81,6 +81,7 @@ type UeConn struct {
 	releaseAction    atomic.Int64
 	releaseCause     atomic.Pointer[ngap.Cause]
 	UeContextRequest bool
+	EDTSession       bool
 	rrcCause         atomic.Pointer[ngap.RRCEstablishmentCause]
 	// ics is the Initial Context Setup progress (an ICSState). It is read and written
 	// from the NGAP dispatch goroutine, the SMF N1N2 path, and the NAS-guard timer

@@ -392,6 +392,7 @@ type fakeUPF struct {
 	establishResult  *models.EstablishResponse
 	lastEstablish    *models.EstablishRequest
 	modifyErrBySEID  map[uint64]error
+	modifyErr        error
 	modifyCalls      []*models.ModifyRequest
 	deleteCalls      []deletionCall
 	suppressDDNCalls []uint64
@@ -425,6 +426,10 @@ func (f *fakeUPF) ModifySession(_ context.Context, req *models.ModifyRequest) (*
 
 	if err, ok := f.modifyErrBySEID[req.SEID]; ok {
 		return nil, err
+	}
+
+	if f.modifyErr != nil {
+		return nil, f.modifyErr
 	}
 
 	if f.err != nil {
@@ -558,6 +563,7 @@ type fakeAMF struct {
 	pageCalls         []pageCall
 	extendedNASTimers bool
 	nbIoT             bool
+	controlPlaneOnly  bool
 	pageARPs          []*models.Arp
 
 	accessReleases   []uint8
@@ -1266,7 +1272,7 @@ type deliveredDownlink struct {
 	packet []byte
 }
 
-func (*fakeAMF) ControlPlaneOnly(etsi.SUPI) bool { return false }
+func (f *fakeAMF) ControlPlaneOnly(etsi.SUPI) bool { return f.controlPlaneOnly }
 
 func (*fakeAMF) DeliverDownlinkData(context.Context, etsi.SUPI, uint8, []byte) error { return nil }
 

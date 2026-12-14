@@ -19,18 +19,19 @@ func handleESMDataTransport(ctx context.Context, m *mme.MME, ue *mme.UeContext, 
 }
 
 func forwardESMData(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn *mme.UeConn, msg *eps.ESMDataTransport, mayRelease bool) nasreply.Disposition {
-	p := m.LookupPDN(ue, uint8(msg.EPSBearerIdentity))
-	if p == nil || !p.ControlPlaneOnly {
-		logger.From(ctx, logger.MmeLog).Warn("ESM Data Transport for an EPS bearer without control plane data",
+	switch p := m.LookupPDN(ue, uint8(msg.EPSBearerIdentity)); {
+	case p == nil:
+		logger.From(ctx, logger.MmeLog).Warn("ESM Data Transport for an unknown EPS bearer",
 			zap.Uint8("ebi", uint8(msg.EPSBearerIdentity)))
 		egress{conn: ueConn}.SendSMStatusFor(ctx, uint8(eps.ESMCauseInvalidEPSBearerIdentity), uint8(msg.PTI), uint8(msg.EPSBearerIdentity))
-
-		return nasreply.Handled()
-	}
-
-	if err := m.Session.SendUplinkData(ctx, p.SessionRef, msg.UserDataContainer); err != nil {
-		logger.From(ctx, logger.MmeLog).Debug("could not forward uplink data received over the control plane",
-			zap.Uint8("ebi", p.Ebi), zap.Error(err))
+	case !p.ControlPlaneOnly:
+		logger.From(ctx, logger.MmeLog).Warn("discarding ESM Data Transport for an EPS bearer without control plane only indication",
+			zap.Uint8("ebi", p.Ebi))
+	default:
+		if err := m.Session.SendUplinkData(ctx, p.SessionRef, msg.UserDataContainer); err != nil {
+			logger.From(ctx, logger.MmeLog).Debug("could not forward uplink data received over the control plane",
+				zap.Uint8("ebi", p.Ebi), zap.Error(err))
+		}
 	}
 
 	if msg.ReleaseAssistanceIndication != nil {
@@ -79,7 +80,7 @@ func handleControlPlaneServiceRequest(ctx context.Context, m *mme.MME, ue *mme.U
 		}
 	}
 
-	release := noMore && msg.ControlPlaneServiceType == eps.ControlPlaneServiceTypeMobileOriginating && !m.DownlinkPending(ue)
+	release := noMore && msg.ControlPlaneServiceType != eps.ControlPlaneServiceTypeMobileTerminating && !m.DownlinkPending(ue)
 
 	switch {
 	case msg.EPSBearerContextStatus != nil:
@@ -92,7 +93,7 @@ func handleControlPlaneServiceRequest(ctx context.Context, m *mme.MME, ue *mme.U
 
 		ueConn.SendDownlinkProtected(ctx, accept)
 	case release:
-		if err := ueConn.SendConnectionEstablishmentIndication(ctx); err != nil {
+		if err := ueConn.SendConnectionEstablishmentIndication(ctx, ue.CurrentRadioCapability()); err != nil {
 			logger.From(ctx, logger.MmeLog).Error("failed to send Connection Establishment Indication", zap.Error(err))
 		}
 	default:
@@ -101,6 +102,7 @@ func handleControlPlaneServiceRequest(ctx context.Context, m *mme.MME, ue *mme.U
 
 	m.BindControlPlaneSessions(ctx, ue)
 	m.DeliverBufferedControlPlaneData(ctx, ue, ueConn)
+	m.ControlPlanePagingDelivered(ctx, ue)
 
 	if msg.NASMessageContainer != nil {
 		handleUplinkNASTransport(ctx, m, ue, &eps.UplinkNASTransport{NASMessageContainer: msg.NASMessageContainer})

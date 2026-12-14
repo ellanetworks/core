@@ -96,12 +96,25 @@ func TestESMDataTransportIgnoresUserPlanePDNConnection(t *testing.T) {
 	m := newTestMME(t)
 	ue, cc := connectedBearerUE(t, m)
 	sm := m.Session.(*fakeSessionManager)
+	sent := len(cc.sent)
 
 	HandleEmmMessage(context.Background(), m, ue, ue.Conn(), esmDataTransport(t, nil), true)
 
 	if len(sm.uplinkData) != 0 {
 		t.Fatalf("uplink data = %+v, want none for a PDN connection without control plane only indication", sm.uplinkData)
 	}
+
+	if len(cc.sent) != sent {
+		t.Fatalf("sent %d messages, want the data discarded without an ESM Status for an existing EPS bearer", len(cc.sent)-sent)
+	}
+}
+
+func TestESMDataTransportForUnknownEPSBearerGetsESMStatus(t *testing.T) {
+	m := newTestMME(t)
+	ue, cc := connectedBearerUE(t, m)
+	m.DropPDN(ue, mme.DefaultERABID)
+
+	HandleEmmMessage(context.Background(), m, ue, ue.Conn(), esmDataTransport(t, nil), true)
 
 	status, err := eps.ParseESMStatus(lastDownlinkESM(t, ue, cc))
 	if err != nil {
@@ -145,14 +158,26 @@ func TestControlPlaneServiceRequestAcceptsAndForwardsData(t *testing.T) {
 }
 
 func TestControlPlaneServiceRequestWithoutFurtherDataSkipsServiceAccept(t *testing.T) {
-	m := newTestMME(t)
-	ue, cc := controlPlaneUE(t, m)
+	for _, serviceType := range []eps.ControlPlaneServiceType{eps.ControlPlaneServiceTypeMobileOriginating, 2, 7} {
+		t.Run(serviceType.String(), func(t *testing.T) {
+			m := newTestMME(t)
+			ue, cc := controlPlaneUE(t, m)
 
-	HandleEmmMessage(context.Background(), m, ue, ue.Conn(), controlPlaneServiceRequest(t, esmDataTransport(t, new(eps.DDXNoFurtherData))), true)
+			req, err := (&eps.ControlPlaneServiceRequest{
+				ControlPlaneServiceType: serviceType,
+				ESMMessageContainer:     esmDataTransport(t, new(eps.DDXNoFurtherData)),
+			}).MarshalBinary()
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	got := sentProcedures(t, cc)
-	if len(got) != 2 || got[0] != s1ap.ProcConnectionEstablishmentIndication || got[1] != s1ap.ProcUEContextRelease {
-		t.Fatalf("sent %v, want Connection Establishment Indication then UE Context Release Command", got)
+			HandleEmmMessage(context.Background(), m, ue, ue.Conn(), req, true)
+
+			got := sentProcedures(t, cc)
+			if len(got) != 2 || got[0] != s1ap.ProcConnectionEstablishmentIndication || got[1] != s1ap.ProcUEContextRelease {
+				t.Fatalf("sent %v, want Connection Establishment Indication then UE Context Release Command", got)
+			}
+		})
 	}
 }
 
@@ -254,6 +279,28 @@ func TestMobileTerminatingControlPlaneServiceRequestIsNotReleased(t *testing.T) 
 func controlPlaneTAU(t *testing.T, ue *mme.UeContext, active bool, aut *eps.AdditionalUpdateType) []byte {
 	t.Helper()
 
+	return protectUplink(t, ue, controlPlaneTAURequest(t, ue, active, aut))
+}
+
+func protectUplink(t *testing.T, ue *mme.UeContext, req *eps.TrackingAreaUpdateRequest) []byte {
+	t.Helper()
+
+	b, err := req.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wire, err := eps.Protect(b, eps.SHTIntegrityProtectedCiphered, nas.MakeCount(0, uint8(ue.ULCount())), nas.DirectionUplink, mustSecurityContext(t, ue.EIA(), ue.EEA(), ue.KnasIntForTest(), ue.KnasEncForTest()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return wire
+}
+
+func controlPlaneTAURequest(t *testing.T, ue *mme.UeContext, active bool, aut *eps.AdditionalUpdateType) *eps.TrackingAreaUpdateRequest {
+	t.Helper()
+
 	plain := []byte{0x07, byte(eps.MsgTrackingAreaUpdateRequest), 0x00}
 	plain = append(plain, tauOldGUTI...)
 
@@ -269,17 +316,7 @@ func controlPlaneTAU(t *testing.T, ue *mme.UeContext, active bool, aut *eps.Addi
 	req.ActiveFlag = active
 	req.AdditionalUpdateType = aut
 
-	b, err := req.MarshalBinary()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	wire, err := eps.Protect(b, eps.SHTIntegrityProtectedCiphered, nas.MakeCount(0, uint8(ue.ULCount())), nas.DirectionUplink, mustSecurityContext(t, ue.EIA(), ue.EEA(), ue.KnasIntForTest(), ue.KnasEncForTest()))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return wire
+	return req
 }
 
 func TestTrackingAreaUpdateDecidesControlPlaneCIoT(t *testing.T) {
@@ -291,6 +328,32 @@ func TestTrackingAreaUpdateDecidesControlPlaneCIoT(t *testing.T) {
 
 	if !ue.CIoT().ControlPlane {
 		t.Fatal("control plane CIoT was not accepted in the Tracking Area Update")
+	}
+
+	accept, err := eps.ParseTrackingAreaUpdateAccept(decodeProtectedDownlink(t, ue, cc.sent[len(cc.sent)-1]))
+	if err != nil {
+		t.Fatalf("expected a Tracking Area Update Accept: %v", err)
+	}
+
+	if accept.NetworkFeatureSupport == nil || !accept.NetworkFeatureSupport.CPCIoT {
+		t.Fatalf("network feature support = %+v, want control plane CIoT", accept.NetworkFeatureSupport)
+	}
+}
+
+func TestPeriodicTrackingAreaUpdateKeepsControlPlaneCIoT(t *testing.T) {
+	m := newTestMME(t)
+	ue, cc := connectedBearerUE(t, m)
+	testPDN(ue).ControlPlaneOnly = true
+	ue.SetCIoT(mme.CIoT{ControlPlane: true, S1UData: true})
+
+	req := controlPlaneTAURequest(t, ue, false, nil)
+	req.UENetworkCapability.Rest = []byte{0x00, 0x14}
+	req.EPSUpdateType = eps.EPSUpdateTypePeriodic
+
+	HandleNAS(context.Background(), m, ue.Conn(), protectUplink(t, ue, req))
+
+	if !ue.CIoT().ControlPlane {
+		t.Fatal("a periodic Tracking Area Update withdrew control plane CIoT")
 	}
 
 	accept, err := eps.ParseTrackingAreaUpdateAccept(decodeProtectedDownlink(t, ue, cc.sent[len(cc.sent)-1]))
@@ -349,5 +412,123 @@ func TestDownlinkNotificationForConnectedControlPlaneUEResumesData(t *testing.T)
 
 	if len(sm.boundControlPlane) != 1 || sm.boundControlPlane[0] != "ref-internet" {
 		t.Fatalf("bound = %v, want the buffered data released to the control plane", sm.boundControlPlane)
+	}
+}
+
+func TestControlPlaneServiceRequestAnsweringAPageIsNotReleased(t *testing.T) {
+	m := newTestMME(t)
+	ue, cc := controlPlaneUE(t, m)
+	ue.SetPagedBearerForTest(mme.DefaultERABID)
+
+	HandleEmmMessage(context.Background(), m, ue, ue.Conn(), controlPlaneServiceRequest(t, esmDataTransport(t, new(eps.DDXNoFurtherData))), true)
+
+	for _, pc := range sentProcedures(t, cc) {
+		if pc == s1ap.ProcUEContextRelease {
+			t.Fatalf("sent %v, want the connection kept for the paged downlink data", sentProcedures(t, cc))
+		}
+	}
+
+	if ue.PagingPending() != nil {
+		t.Fatal("the page for control plane data is still pending after the Control Plane Service Request")
+	}
+}
+
+func sentInitiating(t *testing.T, cc *captureConn, proc s1ap.ProcedureCode) [][]byte {
+	t.Helper()
+
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+
+	var out [][]byte
+
+	for _, pdu := range cc.sent {
+		msg, err := s1ap.Unmarshal(pdu)
+		if err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+
+		if im, ok := msg.(*s1ap.InitiatingMessage); ok && im.ProcedureCode == proc {
+			out = append(out, im.Value)
+		}
+	}
+
+	return out
+}
+
+func TestEarlyDataReleaseCarriesEndIndicationAndRadioCapability(t *testing.T) {
+	m := newTestMME(t)
+	ue, cc := controlPlaneUE(t, m)
+	ue.Conn().EDTSession = true
+	ue.StoreRadioCapability([]byte{0x01, 0x02}, nil)
+
+	HandleEmmMessage(context.Background(), m, ue, ue.Conn(), controlPlaneServiceRequest(t, esmDataTransport(t, new(eps.DDXNoFurtherData))), true)
+
+	ceis := sentInitiating(t, cc, s1ap.ProcConnectionEstablishmentIndication)
+	if len(ceis) != 1 {
+		t.Fatalf("Connection Establishment Indications sent = %d, want 1", len(ceis))
+	}
+
+	cei, err := s1ap.ParseConnectionEstablishmentIndication(ceis[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cei.EndIndication == nil || *cei.EndIndication != s1ap.EndIndicationNoFurtherData {
+		t.Fatalf("End Indication = %v, want no further data", cei.EndIndication)
+	}
+
+	if cei.UERadioCapability == nil || !bytes.Equal(*cei.UERadioCapability, []byte{0x01, 0x02}) {
+		t.Fatalf("UE Radio Capability = %v, want the stored capability", cei.UERadioCapability)
+	}
+}
+
+func TestEarlyDataSingleDownlinkCarriesEndIndication(t *testing.T) {
+	m := newTestMME(t)
+	ue, cc := controlPlaneUE(t, m)
+	m.RegisterUEForTest(ue, "001010000000001")
+	ue.Conn().EDTSession = true
+
+	HandleEmmMessage(context.Background(), m, ue, ue.Conn(), controlPlaneServiceRequest(t, esmDataTransport(t, new(eps.DDXSingleDownlinkTransmission))), true)
+
+	sent := len(sentInitiating(t, cc, s1ap.ProcDownlinkNASTransport))
+
+	if err := m.DeliverDownlinkData(context.Background(), "001010000000001", mme.DefaultERABID, testUplinkPacket); err != nil {
+		t.Fatalf("DeliverDownlinkData = %v", err)
+	}
+
+	dls := sentInitiating(t, cc, s1ap.ProcDownlinkNASTransport)
+	if len(dls) != sent+1 {
+		t.Fatalf("Downlink NAS Transports sent = %d, want the downlink data", len(dls)-sent)
+	}
+
+	dl, err := s1ap.ParseDownlinkNASTransport(dls[len(dls)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if dl.EndIndication == nil || *dl.EndIndication != s1ap.EndIndicationNoFurtherData {
+		t.Fatalf("End Indication = %v, want no further data on the single expected downlink", dl.EndIndication)
+	}
+}
+
+func TestBufferedDownlinkForAReleasedPDNConnectionIsNotDelivered(t *testing.T) {
+	m := newTestMME(t)
+	ue, cc := controlPlaneUE(t, m)
+	m.RegisterUEForTest(ue, "001010000000001")
+	conn := ue.Conn()
+
+	m.ReleaseUEContext(context.Background(), ue, conn, mme.CauseNASNormalRelease)
+
+	if err := m.DeliverDownlinkData(context.Background(), "001010000000001", mme.DefaultERABID, testUplinkPacket); err != nil {
+		t.Fatalf("DeliverDownlinkData = %v", err)
+	}
+
+	m.DropPDN(ue, mme.DefaultERABID)
+	m.DeliverBufferedControlPlaneData(context.Background(), ue, conn)
+
+	for _, pc := range sentProcedures(t, cc) {
+		if pc == s1ap.ProcDownlinkNASTransport {
+			t.Fatal("data buffered for a released PDN connection was delivered")
+		}
 	}
 }

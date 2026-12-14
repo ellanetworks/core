@@ -35,8 +35,8 @@ func TestControlPlaneServiceRequestCiphersOnlyTheESMContainer(t *testing.T) {
 		t.Fatalf("unprotect: %v", err)
 	}
 
-	if sht != eps.SHTIntegrityProtected {
-		t.Fatalf("security header type %s, want integrity protected", sht)
+	if sht != eps.SHTIntegrityProtectedPartiallyCiphered {
+		t.Fatalf("security header type %s, want integrity protected and partially ciphered", sht)
 	}
 
 	req, err := eps.ParseControlPlaneServiceRequest(plain)

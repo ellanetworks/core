@@ -107,6 +107,8 @@ type SmfSbi interface {
 	RATChanged(smContextRef string)
 	BindControlPlane(ctx context.Context, smContextRef string) error
 	SendUplinkData(ctx context.Context, smContextRef string, packet []byte) error
+	SessionControlPlaneOnly(smContextRef string) bool
+	ReleaseForReactivation(ctx context.Context, smContextRef string) error
 }
 
 type NetworkFeatureSupport5GS struct {
