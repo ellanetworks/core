@@ -12,7 +12,7 @@ Ella Core serves LTE-M devices on 4G, and on 5G through an ng-eNB. It reports th
 
 ## RedCap
 
-Ella Core serves RedCap devices like other 5G devices. It identifies them from the radio's indication and reports them as RedCap to the home network, so a home network can restrict RedCap separately from NR.
+RedCap (Reduced Capability) is a 5G NR device category with fewer antennas and less bandwidth than a phone, for devices such as wearables, sensors, and cameras. The radio handles what makes RedCap different.
 
 ## NB-IoT
 
