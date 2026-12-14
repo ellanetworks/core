@@ -176,20 +176,26 @@
                   "unknown": false
                 },
                 "active_flag": false,
+                "ms_network_feature_support": true,
+                "voice_domain_preference": {
+                  "usage_setting": {
+                    "type": "enum",
+                    "value": 1,
+                    "label": "data centric",
+                    "unknown": false
+                  },
+                  "voice_domain_preference": {
+                    "type": "enum",
+                    "value": 2,
+                    "label": "CS voice preferred, IMS PS voice as secondary",
+                    "unknown": false
+                  }
+                },
                 "unrecognized_ies": [
                   {
                     "iei": 82,
                     "name": "Last visited registered TAI",
                     "hex": "99f9100001"
-                  },
-                  {
-                    "iei": 93,
-                    "name": "Voice domain preference",
-                    "hex": "06"
-                  },
-                  {
-                    "iei": 192,
-                    "hex": "01"
                   }
                 ]
               }

@@ -1498,3 +1498,48 @@ func TestHandoverForwardingEndpointIsDualStack(t *testing.T) {
 		t.Fatalf("forwarding transport layer address is %v, want the 160-bit dual-stack form", got)
 	}
 }
+
+func TestHandoverTakesTargetCEModeBSupport(t *testing.T) {
+	m := newTestMME(t)
+	ue, source, target := handoverUE(t, m)
+
+	if ue.CEModeBRestricted() != nil {
+		t.Fatal("CE mode B restriction set before any cell reported CE mode B support")
+	}
+
+	handleHandoverRequired(context.Background(), m, mme.NewRadioForTest(source), initiatingValue(t, mustMarshal(t, sampleHandoverRequired(ue).Marshal)))
+
+	targetMME := targetMMEUEID(t, target)
+
+	const targetENBUEID s1ap.ENBUES1APID = 55
+
+	ack := &s1ap.HandoverRequestAcknowledge{
+		MMEUES1APID: s1ap.Ptr(targetMME),
+		ENBUES1APID: s1ap.Ptr(targetENBUEID),
+		ERABAdmitted: []s1ap.ERABAdmittedItem{{
+			ERABID:                s1ap.ERABID(mme.DefaultERABID),
+			TransportLayerAddress: ap.TransportLayerAddressFromOctets([]byte{10, 4, 0, 2}),
+			GTPTEID:               0x99,
+		}},
+		TargetToSource:          s1ap.TransparentContainer{0xaa},
+		CEmodeBSupportIndicator: s1ap.Ptr(s1ap.CEmodeBSupportIndicatorSupported),
+	}
+
+	handleHandoverRequestAcknowledge(context.Background(), m, mme.NewRadioForTest(target), successfulValue(t, mustMarshal(t, ack.Marshal)))
+
+	if ue.CEModeBRestricted() != nil {
+		t.Fatal("target cell's CE mode B support applied before the handover completed")
+	}
+
+	notify := &s1ap.HandoverNotify{
+		MMEUES1APID: targetMME,
+		ENBUES1APID: targetENBUEID,
+		EUTRANCGI:   s1ap.Ptr(s1ap.EUTRANCGI{PLMNIdentity: s1ap.PLMNIdentity{0x00, 0xf1, 0x10}, CellID: 1}),
+		TAI:         s1ap.Ptr(s1ap.TAI{PLMNIdentity: s1ap.PLMNIdentity{0x00, 0xf1, 0x10}, TAC: 1}),
+	}
+	handleHandoverNotify(context.Background(), m, mme.NewRadioForTest(target), initiatingValue(t, mustMarshal(t, notify.Marshal)))
+
+	if r := ue.CEModeBRestricted(); r == nil || *r != s1ap.CEModeBRestrictedNotRestricted {
+		t.Fatalf("CE mode B restriction %v after a handover to a CE mode B cell, want not restricted", r)
+	}
+}

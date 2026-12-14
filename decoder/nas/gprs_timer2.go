@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Ella Networks Inc.
 // SPDX-License-Identifier: BUSL-1.1
 
-package fgs
+package nas
 
 import (
 	"time"
@@ -18,7 +18,7 @@ type GPRSTimer2Value struct {
 	Deactivated bool            `json:"deactivated,omitempty"`
 }
 
-func gprsTimer2(t *naslib.GPRSTimer2) *GPRSTimer2Value {
+func GPRSTimer2(t *naslib.GPRSTimer2) *GPRSTimer2Value {
 	if t == nil {
 		return nil
 	}

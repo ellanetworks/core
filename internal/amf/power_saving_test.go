@@ -244,6 +244,21 @@ func TestPagingCarriesEDRXAndCoverage(t *testing.T) {
 	if cfg.ExpireTime != hyperframe || cfg.MaxRetryTimes != 9 {
 		t.Fatalf("paging supervision %+v, want one page per hyperframe across the cycle and window", cfg)
 	}
+
+	ue.SmContextList[1] = &SmContext{Ref: "ref-1", Emergency: true}
+
+	paging, err = a.buildPaging(pagingTestGuami(), ue)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if paging.EUTRAPagingeDRXInformation != nil {
+		t.Fatal("eDRX information paged for a UE with an emergency PDU session")
+	}
+
+	if got := a.pagingCfgFor(ue); got != a.T3513Cfg {
+		t.Fatalf("paging supervision %+v for a UE with an emergency PDU session, want T3513", got)
+	}
 }
 
 func TestCEModeBAndRATType(t *testing.T) {

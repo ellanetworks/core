@@ -40,9 +40,7 @@ func handleUECapabilityInfoIndication(ctx context.Context, m *mme.MME, radio *mm
 		ue.RadioCapabilityForPaging = msg.UERadioCapabilityForPaging
 	}
 
-	if msg.LTEMIndication != nil {
-		ue.SetLTEM(true)
-	}
+	ue.SetLTEM(msg.LTEMIndication != nil)
 
 	ueConn.Log(ctx).Debug("stored UE Radio Capability",
 		logger.Bytes(uint64(len(ue.RadioCapability))),

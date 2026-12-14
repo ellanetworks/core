@@ -390,6 +390,10 @@ func (f *fakeAMFCallback) AssignEPSBearerIdentity(_ etsi.SUPI, _ uint8, _ string
 func (f *fakeAMFCallback) ReleaseEPSBearerIdentities(_ etsi.SUPI, _ uint8, _ string, _ []uint8) {
 }
 
+func (f *fakeAMFCallback) ExtendedNASTimers(_ etsi.SUPI) bool {
+	return false
+}
+
 // ── Profile test helpers ────────────────────────────────────────────────
 
 type CreateProfileParams struct {

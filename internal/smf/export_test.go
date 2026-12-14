@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ellanetworks/core/etsi"
 	"github.com/ellanetworks/core/internal/models"
 	dto "github.com/prometheus/client_model/go"
 )
@@ -169,4 +170,12 @@ func (s *SMF) AllocateUEAddressesForTest(ctx context.Context, sc *SMContext) err
 	_, err = s.allocateUEAddresses(ctx, dn, sc)
 
 	return err
+}
+
+func (s *SMF) T3591ForTest(supi etsi.SUPI) time.Duration {
+	return s.procedureTimerFor(supi, s.timerT3591())
+}
+
+func (s *SMF) T3592ForTest(supi etsi.SUPI) time.Duration {
+	return s.procedureTimerFor(supi, s.timerT3592())
 }

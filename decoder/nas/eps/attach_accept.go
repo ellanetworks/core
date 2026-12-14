@@ -4,6 +4,7 @@
 package eps
 
 import (
+	nasie "github.com/ellanetworks/core/decoder/nas"
 	"github.com/ellanetworks/core/decoder/utils"
 	"github.com/ellanetworks/core/nas/eps"
 )
@@ -20,6 +21,9 @@ type AttachAccept struct {
 	ESMContainer           *ESMMessage                 `json:"esm_container,omitempty"`
 	AdditionalUpdateResult *utils.EnumField            `json:"additional_update_result,omitempty"`
 	SMSServicesStatus      *utils.EnumField            `json:"sms_services_status,omitempty"`
+	T3324Value             *nasie.GPRSTimer2Value      `json:"t3324_value,omitempty"`
+	T3412ExtendedValue     *nasie.GPRSTimer3Value      `json:"t3412_extended_value,omitempty"`
+	ExtendedDRX            *nasie.ExtendedDRXValue     `json:"extended_drx_parameters,omitempty"`
 
 	UnrecognizedIEs []utils.RawIE `json:"unrecognized_ies,omitempty"`
 }
@@ -42,6 +46,9 @@ func buildAttachAccept(msg *eps.AttachAccept) *AttachAccept {
 	out.MSIdentity = msIdentity(msg.MSIdentity)
 	out.AdditionalUpdateResult = additionalUpdateResult(msg.AdditionalUpdateResult)
 	out.SMSServicesStatus = smsServicesStatus(msg.SMSServicesStatus)
+	out.T3324Value = nasie.GPRSTimer2(msg.T3324)
+	out.T3412ExtendedValue = nasie.GPRSTimer3(msg.T3412Extended)
+	out.ExtendedDRX = nasie.ExtendedDRX(msg.ExtendedDRX)
 	out.UnrecognizedIEs = utils.RawIEs(msg.Unrecognized)
 
 	return out

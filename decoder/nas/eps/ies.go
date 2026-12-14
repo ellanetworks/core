@@ -6,6 +6,7 @@ package eps
 import (
 	"encoding/hex"
 
+	nasie "github.com/ellanetworks/core/decoder/nas"
 	"github.com/ellanetworks/core/decoder/utils"
 	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/nas/eps"
@@ -206,4 +207,29 @@ func smsServicesStatus(s *eps.SMSServicesStatus) *utils.EnumField {
 	e := utils.NamedEnum(uint8(*s), s.Name())
 
 	return &e
+}
+
+type VoiceDomainPreference struct {
+	UsageSetting          utils.EnumField `json:"usage_setting"`
+	VoiceDomainPreference utils.EnumField `json:"voice_domain_preference"`
+}
+
+var voiceDomainPreferenceNames = [...]string{
+	"CS voice only",
+	"IMS PS voice only",
+	"CS voice preferred, IMS PS voice as secondary",
+	"IMS PS voice preferred, CS voice as secondary",
+}
+
+func voiceDomainPreference(v *eps.VoiceDomainPreference) *VoiceDomainPreference {
+	if v == nil {
+		return nil
+	}
+
+	usage := v.UsageSetting
+
+	return &VoiceDomainPreference{
+		UsageSetting:          *nasie.UsageSetting(&usage),
+		VoiceDomainPreference: utils.NamedEnum(v.VoiceDomainPreference, voiceDomainPreferenceNames[v.VoiceDomainPreference&0x03]),
+	}
 }

@@ -138,8 +138,16 @@ func (m *MME) onActiveTimerExpiry(ue *UeContext, gen uint64) {
 	logger.MmeLog.Debug("active timer expired, UE entered power saving mode", logger.SUPI(ue.Supi().String()))
 }
 
+func (ue *UeContext) pagingExtendedDRX() *nas.ExtendedDRXParameters {
+	if ue.hasEmergencyPDN() {
+		return nil
+	}
+
+	return ue.PowerSaving().ExtendedDRX
+}
+
 func (m *MME) pagingCfgFor(ue *UeContext) guard.TimerValue {
-	edrx := ue.PowerSaving().ExtendedDRX
+	edrx := ue.pagingExtendedDRX()
 	if edrx == nil || edrx.WBS1Cycle() < hyperframe {
 		return m.pagingCfg
 	}

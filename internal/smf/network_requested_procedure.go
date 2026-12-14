@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ellanetworks/core/etsi"
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/models"
 	"github.com/ellanetworks/core/internal/smf/nas"
@@ -119,7 +120,7 @@ func (s *SMF) armRetransmit(ctx context.Context, smContext *SMContext, timer smP
 
 	link := trace.SpanContextFromContext(ctx)
 
-	smContext.procedureTimer.Arm(timer.d, maxSMProcedureRetransmissions,
+	smContext.procedureTimer.Arm(s.procedureTimerFor(supi, timer), maxSMProcedureRetransmissions,
 		func(expiry int32) {
 			if s.GetSession(ref) == nil {
 				return
@@ -153,6 +154,16 @@ func (s *SMF) armRetransmit(ctx context.Context, smContext *SMContext, timer smP
 type smProcedureTimer struct {
 	name string
 	d    time.Duration
+}
+
+const extendedSMProcedureTimer = 24 * time.Second
+
+func (s *SMF) procedureTimerFor(supi etsi.SUPI, timer smProcedureTimer) time.Duration {
+	if s.amf != nil && s.amf.ExtendedNASTimers(supi) {
+		return max(timer.d, extendedSMProcedureTimer)
+	}
+
+	return timer.d
 }
 
 func (s *SMF) timerT3591() smProcedureTimer { return smProcedureTimer{name: "T3591", d: s.t3591} }

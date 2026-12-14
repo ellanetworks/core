@@ -288,7 +288,7 @@ func (m *MME) buildPaging(ctx context.Context, ue *UeContext) (*s1ap.Paging, err
 		// Replay the eNB-reported paging capability so it can apply paging
 		// optimisations (TS 36.413 §9.1.6.1); omitted when none was reported.
 		UERadioCapabilityForPaging: ue.RadioCapabilityForPaging,
-		PagingeDRXInformation:      pagingEDRXInformation(ue.PowerSaving().ExtendedDRX),
+		PagingeDRXInformation:      pagingEDRXInformation(ue.pagingExtendedDRX()),
 		AssistanceDataForPaging:    ue.pagingAssistance(),
 		CEModeBRestricted:          ue.CEModeBRestricted(),
 	}, nil

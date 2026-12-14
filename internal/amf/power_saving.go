@@ -162,8 +162,16 @@ func (a *AMF) onActiveTimerExpiry(ue *UeContext, gen uint64) {
 	logger.AmfLog.Debug("active timer expired, UE entered MICO mode", logger.SUPI(ue.supi.String()))
 }
 
+func (ue *UeContext) pagingExtendedDRX() *nas.ExtendedDRXParameters {
+	if ue.HasEmergencySession() {
+		return nil
+	}
+
+	return ue.PowerSaving().ExtendedDRX
+}
+
 func (a *AMF) pagingCfgFor(ue *UeContext) guard.TimerValue {
-	edrx := ue.PowerSaving().ExtendedDRX
+	edrx := ue.pagingExtendedDRX()
 	if edrx == nil || edrx.WBS1Cycle() < hyperframe {
 		return a.T3513Cfg
 	}

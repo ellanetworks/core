@@ -274,7 +274,7 @@ func (amf *AMF) buildPaging(guami *models.Guami, ue *UeContext) (*ngap.Paging, e
 		// optimisations (TS 38.413 §9.3.1.68); omitted when none was reported.
 		UERadioCapabilityForPaging: util.RadioCapabilityForPagingToNGAP(ue.RadioCapabilityForPaging),
 		AssistanceDataForPaging:    ue.pagingAssistance(),
-		EUTRAPagingeDRXInformation: eutraPagingEDRXInformation(ue.PowerSaving().ExtendedDRX),
+		EUTRAPagingeDRXInformation: eutraPagingEDRXInformation(ue.pagingExtendedDRX()),
 		CEmodeBrestricted:          ue.CEModeBRestricted(),
 	}, nil
 }

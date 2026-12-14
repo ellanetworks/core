@@ -43,8 +43,7 @@ func (ue *UeContext) setCEModeBSupportedLocked(supported bool) {
 }
 
 func (ue *UeContext) refreshExtendedNASTimersLocked() {
-	r := ue.ceModeBRestrictedLocked()
-	ue.extendedNASTimers.Store(r != nil && *r == s1ap.CEModeBRestrictedNotRestricted)
+	ue.extendedNASTimers.Store(ue.coverage.ceModeBSupported)
 }
 
 func (ue *UeContext) CEModeBRestricted() *s1ap.CEModeBRestricted {

@@ -256,6 +256,21 @@ func TestPagingCarriesExtendedDRX(t *testing.T) {
 		t.Fatalf("paging supervision %+v, want one page per hyperframe across the cycle and window", cfg)
 	}
 
+	testPDN(ue).Emergency = true
+
+	paging, err = m.buildPaging(t.Context(), ue)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if paging.PagingeDRXInformation != nil {
+		t.Fatal("eDRX information paged for a UE with an emergency PDN connection")
+	}
+
+	if got := m.pagingCfgFor(ue); got != m.pagingCfg {
+		t.Fatalf("paging supervision %+v for a UE with an emergency PDN connection, want the default", got)
+	}
+
 	ue.SetPowerSaving(PowerSaving{PeriodicTAU: T3412PeriodicTAU, ExtendedDRX: &nas.ExtendedDRXParameters{Value: 0}})
 
 	if got := m.pagingCfgFor(ue); got != m.pagingCfg {
@@ -303,8 +318,8 @@ func TestCEModeBRestriction(t *testing.T) {
 		t.Fatalf("CE mode B restriction %v for a voice centric UE, want restricted", r)
 	}
 
-	if ue.extendedNASTimers.Load() {
-		t.Fatal("extended NAS timers on for a restricted UE")
+	if !ue.extendedNASTimers.Load() {
+		t.Fatal("extended NAS timers off for a voice centric UE whose enhanced coverage is not restricted")
 	}
 
 	ue.SetUsageSetting(eps.UsageSettingDataCentric)

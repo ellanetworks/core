@@ -71,12 +71,14 @@ type RegistrationAccept struct {
 	PDUSessionReactivationResult    []PDUSessionReactivateResultPDU    `json:"pdu_session_reactivation_result,omitempty"`
 	MICOIndication                  *MICOIndication                    `json:"mico_indication,omitempty"`
 	T3512Value                      *nasie.GPRSTimer3Value             `json:"t3512_value,omitempty"`
-	Non3GppDeregistrationTimerValue *GPRSTimer2Value                   `json:"non_3gpp_deregistration_timer_value,omitempty"`
-	T3502Value                      *GPRSTimer2Value                   `json:"t3502_value,omitempty"`
+	Non3GppDeregistrationTimerValue *nasie.GPRSTimer2Value             `json:"non_3gpp_deregistration_timer_value,omitempty"`
+	T3502Value                      *nasie.GPRSTimer2Value             `json:"t3502_value,omitempty"`
 	SORTransparentContainer         *utils.RawOctets                   `json:"sor_transparent_container,omitempty"`
 	EAPMessage                      *utils.RawOctets                   `json:"eap_message,omitempty"`
 	NegotiatedDRXParameters         *DRXParameter                      `json:"negotiated_drx_parameters,omitempty"`
 	EPSBearerContextStatus          []nasie.EPSBearerContextStatusItem `json:"eps_bearer_context_status,omitempty"`
+	NegotiatedExtendedDRX           *nasie.ExtendedDRXValue            `json:"negotiated_extended_drx_parameters,omitempty"`
+	T3324Value                      *nasie.GPRSTimer3Value             `json:"t3324_value,omitempty"`
 
 	UnrecognizedIEs []utils.RawIE `json:"unrecognized_ies,omitempty"`
 }
@@ -124,8 +126,10 @@ func buildRegistrationAccept(msg *fgs.RegistrationAccept) *RegistrationAccept {
 	out.MICOIndication = micoIndication(msg.MICOIndication)
 	out.NegotiatedDRXParameters = drxParameter(msg.NegotiatedDRX)
 	out.T3512Value = nasie.GPRSTimer3(msg.T3512)
-	out.Non3GppDeregistrationTimerValue = gprsTimer2(msg.Non3GppDeregistrationTimer)
-	out.T3502Value = gprsTimer2(msg.T3502)
+	out.Non3GppDeregistrationTimerValue = nasie.GPRSTimer2(msg.Non3GppDeregistrationTimer)
+	out.T3502Value = nasie.GPRSTimer2(msg.T3502)
+	out.NegotiatedExtendedDRX = nasie.ExtendedDRX(msg.NegotiatedExtendedDRX)
+	out.T3324Value = nasie.GPRSTimer3(msg.T3324)
 	out.PDUSessionStatus = decodePDUSessionStatus(msg.PDUSessionStatus)
 	out.PDUSessionReactivationResult = decodePDUSessionReactivationResult(msg.PDUSessionReactivationResult)
 
