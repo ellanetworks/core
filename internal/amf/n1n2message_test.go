@@ -1290,3 +1290,11 @@ func TestReleasingAConnectionKeepsTheGBRFlowsOfSessionsIdleOnIt(t *testing.T) {
 		t.Errorf("session with no AN resources on the connection: deactivated %v, GBR flows kept %v; want its GBR flows kept (TS 23.502 §4.2.6 step 5)", ok, preserved)
 	}
 }
+
+func (*fakeSmf) BindControlPlane(context.Context, string) error { return nil }
+
+func (*fakeSmf) SessionControlPlaneOnly(string) bool { return false }
+
+func (*fakeSmf) ReleaseForReactivation(context.Context, string) error { return nil }
+
+func (*fakeSmf) SendUplinkData(context.Context, string, []byte) error { return nil }

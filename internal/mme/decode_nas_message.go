@@ -41,6 +41,7 @@ func silentDecode(reason nasreply.Reason, format string, args ...any) error {
 var (
 	errNewContextHeaderMismatch        = errors.New("new-context security header type used on a message other than SECURITY MODE COMPLETE, or missing from it")
 	errUncipheredAfterCipheringStarted = errors.New("unciphered NAS message after ciphering started")
+	errPartiallyCipheredHeaderMismatch = errors.New("partially ciphered security header type used on a message other than CONTROL PLANE SERVICE REQUEST")
 )
 
 // DecodeResult is the outcome of decoding an inbound EMM NAS PDU: the plaintext
@@ -114,7 +115,7 @@ func DecodeNASMessageOn(ue *UeContext, conn *UeConn, nas []byte) (*DecodeResult,
 	// Verify against the UE's security context. Replay protection: a stale or
 	// replayed message estimates to a NAS COUNT whose MAC fails to verify, so it
 	// is dropped (TS 24.301).
-	permitted := []eps.SecurityHeaderType{eps.SHTIntegrityProtected, eps.SHTIntegrityProtectedCiphered}
+	permitted := []eps.SecurityHeaderType{eps.SHTIntegrityProtected, eps.SHTIntegrityProtectedCiphered, eps.SHTIntegrityProtectedPartiallyCiphered}
 
 	if spm.SecurityHeaderType == eps.SHTIntegrityProtectedCipheredNewContext {
 		if ue.RegStep() != RegStepSecurityMode {
@@ -128,6 +129,12 @@ func DecodeNASMessageOn(ue *UeContext, conn *UeConn, nas []byte) (*DecodeResult,
 	p, err := ue.AcceptUplink(nas, func(p []byte) error {
 		if requiresNewContextSecurityHeader(p) != (spm.SecurityHeaderType == eps.SHTIntegrityProtectedCipheredNewContext) {
 			return errNewContextHeaderMismatch
+		}
+
+		if spm.SecurityHeaderType == eps.SHTIntegrityProtectedPartiallyCiphered {
+			if mt, _ := eps.PeekMessageType(p); mt != eps.MsgControlPlaneServiceRequest {
+				return errPartiallyCipheredHeaderMismatch
+			}
 		}
 
 		if conn.CipheringStarted() && spm.SecurityHeaderType == eps.SHTIntegrityProtected && cipheringRequiredFor(p) {
@@ -144,6 +151,12 @@ func DecodeNASMessageOn(ue *UeContext, conn *UeConn, nas []byte) (*DecodeResult,
 
 		return nil, silentDecode(nasreply.ReasonIntegrityFail,
 			"NAS discarded: new-context security header type on a message other than SECURITY MODE COMPLETE, or missing from it (TS 24.301 table 9.3.1)")
+	case errors.Is(err, errPartiallyCipheredHeaderMismatch):
+		logger.MmeLog.Warn("discarding NAS message: the partially ciphered security header type is reserved for CONTROL PLANE SERVICE REQUEST",
+			logger.SUPI(ue.Supi().String()))
+
+		return nil, silentDecode(nasreply.ReasonIntegrityFail,
+			"NAS discarded: partially ciphered security header type on a message other than CONTROL PLANE SERVICE REQUEST (TS 24.301 table 9.3.1)")
 	case errors.Is(err, errUncipheredAfterCipheringStarted):
 		logger.MmeLog.Warn("discarding unciphered NAS message received after ciphering started",
 			logger.SUPI(ue.Supi().String()))

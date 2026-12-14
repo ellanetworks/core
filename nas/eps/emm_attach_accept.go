@@ -55,24 +55,24 @@ var attachAcceptIEs = []nas.OptionalIE{
 
 // NetworkFeatureSupport is the EPS network feature support IE (TS 24.301 §9.9.3.12A).
 type NetworkFeatureSupport struct {
-	IMSVoPS     bool  // IMS voice over PS session in S1 mode (octet 3, bit 1)
-	EMCBS       bool  // emergency bearer services in S1 mode (octet 3, bit 2)
-	EPCLCS      bool  // location services via EPC (octet 3, bit 3)
-	CSLCS       uint8 // location services via the CS domain (octet 3, bits 4-5)
-	ESRPS       bool  // EXTENDED SERVICE REQUEST for packet services (octet 3, bit 6)
-	ERwoPDN     bool  // attach without PDN connectivity (octet 3, bit 7)
-	CPCIoT      bool  // control plane CIoT EPS optimisation (octet 3, bit 8)
-	IWKN26      bool
-	EPCO        bool
-	HasOctet4   bool
-	Octet4Spare uint8
-	Rest        []byte
+	IMSVoPS      bool  // IMS voice over PS session in S1 mode (octet 3, bit 1)
+	EMCBS        bool  // emergency bearer services in S1 mode (octet 3, bit 2)
+	EPCLCS       bool  // location services via EPC (octet 3, bit 3)
+	CSLCS        uint8 // location services via the CS domain (octet 3, bits 4-5)
+	ESRPS        bool  // EXTENDED SERVICE REQUEST for packet services (octet 3, bit 6)
+	ERwoPDN      bool  // attach without PDN connectivity (octet 3, bit 7)
+	CPCIoT       bool  // control plane CIoT EPS optimisation (octet 3, bit 8)
+	UPCIoT       bool
+	S1UData      bool
+	HCCPCIoT     bool
+	EPCO         bool
+	RestrictEC   bool
+	RestrictDCNR bool
+	IWKN26       bool
+	Bearers15    bool
+	HasOctet4    bool
+	Rest         []byte
 }
-
-const (
-	iwkN26Bit = 1 << 6
-	epcoBit4  = 1 << 3
-)
 
 // maxNetworkFeatureSupportLen is the element's longest value: TS 24.301
 // §9.9.3.12A caps the element at 5 octets, two of which are its IEI and length.
@@ -102,9 +102,14 @@ func ParseNetworkFeatureSupport(b []byte) (NetworkFeatureSupport, error) {
 
 	if len(b) > 1 {
 		out.HasOctet4 = true
-		out.IWKN26 = b[1]&iwkN26Bit != 0
-		out.EPCO = b[1]&epcoBit4 != 0
-		out.Octet4Spare = b[1] &^ (iwkN26Bit | epcoBit4)
+		out.UPCIoT = b[1]&0x01 != 0
+		out.S1UData = b[1]>>1&0x01 != 0
+		out.HCCPCIoT = b[1]>>2&0x01 != 0
+		out.EPCO = b[1]>>3&0x01 != 0
+		out.RestrictEC = b[1]>>4&0x01 != 0
+		out.RestrictDCNR = b[1]>>5&0x01 != 0
+		out.IWKN26 = b[1]>>6&0x01 != 0
+		out.Bearers15 = b[1]>>7&0x01 != 0
 	}
 
 	if len(b) > 2 {
@@ -116,7 +121,8 @@ func ParseNetworkFeatureSupport(b []byte) (NetworkFeatureSupport, error) {
 
 // AppendBinary encodes the EPS network feature support IE value onto b.
 func (n NetworkFeatureSupport) AppendBinary(b []byte) ([]byte, error) {
-	hasOctet4 := n.HasOctet4 || n.IWKN26 || n.EPCO || n.Octet4Spare != 0
+	hasOctet4 := n.HasOctet4 || n.UPCIoT || n.S1UData || n.HCCPCIoT || n.EPCO ||
+		n.RestrictEC || n.RestrictDCNR || n.IWKN26 || n.Bearers15
 
 	if len(n.Rest) > 0 && !hasOctet4 {
 		return b, fmt.Errorf("nas/eps: EPS network feature support: octet 5 onwards requires octet 4")
@@ -138,14 +144,8 @@ func (n NetworkFeatureSupport) AppendBinary(b []byte) ([]byte, error) {
 		return b, nil
 	}
 
-	octet4 := n.Octet4Spare &^ (iwkN26Bit | epcoBit4)
-	if n.EPCO {
-		octet4 |= epcoBit4
-	}
-
-	if n.IWKN26 {
-		octet4 |= iwkN26Bit
-	}
+	octet4 := boolBit(n.UPCIoT, 0) | boolBit(n.S1UData, 1) | boolBit(n.HCCPCIoT, 2) | boolBit(n.EPCO, 3) |
+		boolBit(n.RestrictEC, 4) | boolBit(n.RestrictDCNR, 5) | boolBit(n.IWKN26, 6) | boolBit(n.Bearers15, 7)
 
 	return append(append(b, octet4), n.Rest...), nil
 }

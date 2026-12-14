@@ -52,11 +52,12 @@ func handlePDUSessionEstablishmentAccept(ue *UE, payload []byte) error {
 	)
 
 	ue.SetPDUSession(PDUSessionInfo{
-		PDUSessionID: uint8(acc.PDUSessionID),
-		UEIPv4:       ueIP,
-		UEIPv6:       ueIPV6,
-		MTU:          mtu,
-		QFI:          qfi,
+		PDUSessionID:     uint8(acc.PDUSessionID),
+		UEIPv4:           ueIP,
+		UEIPv6:           ueIPV6,
+		MTU:              mtu,
+		QFI:              qfi,
+		ControlPlaneOnly: acc.ControlPlaneOnly,
 	})
 
 	return nil

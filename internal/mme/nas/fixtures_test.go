@@ -79,6 +79,7 @@ func initiatingValue(t *testing.T, b []byte) []byte {
 }
 
 type fakeSessionManager struct {
+	onUplink          func()
 	forwardingTEID    uint32
 	forwardingIPv6    netip.Addr
 	forwardingErr     error
@@ -92,6 +93,13 @@ type fakeSessionManager struct {
 	idleTransfers     []idleEPSTransfer
 	idleTransferErr   error
 	concluded         []bearerModificationOutcome
+	boundControlPlane []string
+	uplinkData        []uplinkPacket
+}
+
+type uplinkPacket struct {
+	ref    string
+	packet []byte
 }
 
 type bearerModificationOutcome struct {
@@ -145,7 +153,7 @@ func (f *fakeSessionManager) CreateEPSSession(_ context.Context, req models.EPSB
 		pdnType = 1
 	}
 
-	bearer := models.EPSBearer{PDNType: eps.PDNType(pdnType), SGW: testSGWFTEID, QoS: testBearerQoS}
+	bearer := models.EPSBearer{PDNType: eps.PDNType(pdnType), SGW: testSGWFTEID, QoS: testBearerQoS, ControlPlaneOnly: req.ControlPlaneOnly}
 	if pdnType == 1 || pdnType == 3 {
 		bearer.IPv4 = testUEIP
 	}
@@ -464,6 +472,22 @@ func (f *fakeSessionManager) OpenEPSForwardingTunnel(_ context.Context, ref stri
 
 func (f *fakeSessionManager) CloseEPSForwardingTunnel(_ context.Context, ref string) error {
 	f.forwardingClosed = append(f.forwardingClosed, ref)
+
+	return nil
+}
+
+func (f *fakeSessionManager) BindControlPlane(_ context.Context, ref string) error {
+	f.boundControlPlane = append(f.boundControlPlane, ref)
+
+	return nil
+}
+
+func (f *fakeSessionManager) SendUplinkData(_ context.Context, ref string, packet []byte) error {
+	f.uplinkData = append(f.uplinkData, uplinkPacket{ref: ref, packet: packet})
+
+	if f.onUplink != nil {
+		f.onUplink()
+	}
 
 	return nil
 }

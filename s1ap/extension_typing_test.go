@@ -62,6 +62,7 @@ func typedExtensionTables() []extTableCase {
 		extTable("CriticalityDiagnostics-ExtIEs", extIEsCriticalityDiagnostics),
 		extTable("CriticalityDiagnostics-IE-Item-ExtIEs", extIEsCriticalityDiagnosticsIEItem),
 		extTable("DAPSRequestInfo-ExtIEs", extIEsDAPSRequestInfo),
+		extTable("DL-CP-SecurityInformation-ExtIEs", extIEsDLCPSecurityInformation),
 		extTable("ENBX2ExtTLA-ExtIEs", extIEsENBX2ExtTLA),
 		extTable("E-RABAdmittedItem-ExtIEs", extIEsERABAdmittedItem),
 		extTable("E-RABDataForwardingItem-ExtIEs", extIEsERABDataForwardingItem),

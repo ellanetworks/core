@@ -75,6 +75,7 @@ enum outer_header_creation_values {
 	/* Modifier bit ORed onto a GTP-U creation value: emit a plain G-PDU with
 	 * no PDU Session Container (4G S1-U), since that container is N3/N9-only. */
 	OHC_NO_PSC = 0x10,
+	OHC_TO_CP = 0x20,
 };
 
 #define PDR_F_SDF 0x01

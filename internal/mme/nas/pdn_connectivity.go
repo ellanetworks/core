@@ -212,6 +212,7 @@ func activatePDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, u
 		RequestedPDNType:  uint8(pdnType),
 		RequestType:       ueConn.ESMRequest.Type,
 		Subscription:      subscription,
+		ControlPlaneOnly:  ue.CIoT().ControlPlane,
 	})
 	if err != nil {
 		logger.From(ctx, logger.MmeLog).Info("PDN connectivity rejected: session setup failed", zap.String("apn", apn), zap.Error(err))
@@ -251,6 +252,19 @@ func activatePDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, u
 	if err != nil {
 		logger.From(ctx, logger.MmeLog).Error("failed to build Activate Default EPS Bearer Context Request", zap.Error(err))
 		m.ReleasePDN(ctx, ue, p, models.ReleaseFor(models.ReleaseEstablishmentFailure))
+
+		return nasreply.Handled()
+	}
+
+	if p.ControlPlaneOnly {
+		logger.From(ctx, logger.MmeLog).Info("opening additional PDN connection", zap.String("apn", apn), zap.Uint8("ebi", p.Ebi))
+
+		m.BeginPDNActivation(ctx, ue, p, uint8(pti), request, esm)
+
+		if err := ueConn.SendProtectedNASTransport(ctx, esm, eps.SHTIntegrityProtectedCiphered); err != nil {
+			mme.ReportProtectFailure(ctx, ueConn, "Activate Default EPS Bearer Context Request", err)
+			m.ReleasePDN(ctx, ue, p, models.ReleaseFor(models.ReleaseEstablishmentFailure))
+		}
 
 		return nasreply.Handled()
 	}
@@ -374,6 +388,12 @@ func handleActivateDefaultBearerAccept(ctx context.Context, m *mme.MME, ue *mme.
 	}
 
 	m.CompletePDNActivation(ue, p)
+
+	if p.ControlPlaneOnly {
+		if err := m.Session.BindControlPlane(ctx, p.SessionRef); err != nil {
+			logger.From(ctx, logger.MmeLog).Warn("could not bind the PDN connection to the control plane", zap.Uint8("ebi", p.Ebi), zap.Error(err))
+		}
+	}
 
 	if cause, ok := fiveGSMCauseFromPCOs(accept.ProtocolConfigurationOptions, accept.ExtendedProtocolConfigurationOptions); ok {
 		logger.From(ctx, logger.MmeLog).Warn("UE discarded the mapped 5GS QoS parameters of the PDN connection", zap.String("apn", p.Apn), logger.FiveGSMCause(cause))

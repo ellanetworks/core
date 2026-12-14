@@ -21,6 +21,7 @@ func handleRegistrationComplete(ctx context.Context, amfInstance *amf.AMF, ue *a
 	}
 
 	amfInstance.MarkRegistered(ctx, ue)
+	amfInstance.ReleaseInapplicableControlPlaneSessions(ctx, ue)
 
 	var sor []byte
 	if msg != nil {

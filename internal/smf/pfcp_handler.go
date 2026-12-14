@@ -44,6 +44,7 @@ func (s *SMF) notifyDownlinkWaitingOn(ctx context.Context, smContext *SMContext,
 	pduSessionType, supi, pduSessionID, snssai := smContext.PDUSessionType, smContext.Supi, smContext.PDUSessionID, smContext.Snssai
 	defaultEBI := smContext.EBI
 	ebi := defaultEBI
+	controlPlaneOnly := smContext.ControlPlaneOnly
 	flows := smContext.heldFlowsLocked()
 
 	var arp *models.Arp
@@ -88,6 +89,10 @@ func (s *SMF) notifyDownlinkWaitingOn(ctx context.Context, smContext *SMContext,
 
 	if policy == nil || tunnel == nil {
 		return fmt.Errorf("session for seid %d has no user plane to page for", seid)
+	}
+
+	if controlPlaneOnly {
+		return s.amf.PageForControlPlaneData(ctx, supi, pduSessionID)
 	}
 
 	n2Pdu, err := ngap.BuildPDUSessionResourceSetupRequestTransfer(&policy.Ambr, &policy.QosData, tunnel.N3TEID, tunnel.N3IPv4, tunnel.N3IPv6, nasToNgapPDUSessionType(pduSessionType), defaultEBI, flows)

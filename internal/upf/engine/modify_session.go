@@ -560,6 +560,16 @@ func restampReferencingPDRs(session *Session, touched map[uint32]struct{}, match
 func farInfoFromMerge(far models.FAR, localIPv4 netip.Addr, localIPv6 netip.Addr, existing ebpf.FarInfo) ebpf.FarInfo {
 	existing.Action = encodeApplyAction(far.ApplyAction)
 
+	if fp := far.ForwardingParameters; fp != nil && fp.DestinationInterface == models.InterfaceCPFunction {
+		existing.OuterHeaderCreation = uint8(models.OuterHeaderCreationGtpUUdpIpv4>>8) | ohcToCP
+		existing.TeID = 0
+		existing.RemoteIP = [16]byte{}
+		existing.LocalIP = [16]byte{}
+		existing.TransportLevelMarking = 0
+
+		return existing
+	}
+
 	if fp := far.ForwardingParameters; fp != nil {
 		existing.TransportLevelMarking = fp.TransportLevelMarking
 

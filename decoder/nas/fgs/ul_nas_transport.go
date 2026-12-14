@@ -30,7 +30,8 @@ type ULNASTransport struct {
 	SNSSAI                                *SNSSAI          `json:"snssai,omitempty"`
 	DNN                                   *string          `json:"dnn,omitempty"`
 
-	AdditionalInformation *utils.RawOctets `json:"additional_information,omitempty"`
+	AdditionalInformation       *utils.RawOctets `json:"additional_information,omitempty"`
+	ReleaseAssistanceIndication *utils.EnumField `json:"release_assistance_indication,omitempty"`
 
 	UnrecognizedIEs []utils.RawIE `json:"unrecognized_ies,omitempty"`
 }
@@ -65,6 +66,7 @@ func buildULNASTransport(msg *fgs.ULNASTransport) *ULNASTransport {
 	}
 
 	out.AdditionalInformation = utils.NewRawOctets(msg.AdditionalInformation)
+	out.ReleaseAssistanceIndication = downlinkDataExpected(msg.ReleaseAssistanceIndication)
 	out.UnrecognizedIEs = utils.RawIEs(msg.Unrecognized)
 
 	return out
@@ -91,6 +93,8 @@ func buildULPayloadContainer(containerType fgs.PayloadContainerType, contents []
 
 	case fgs.PayloadContainerTypeLPP:
 		payloadContainer.LppMessage = nasie.DecodeLPP(contents)
+
+	case fgs.PayloadContainerTypeCIoTUserData:
 
 	default:
 		payloadContainer.Error = fmt.Sprintf("payload container type %d not yet implemented", containerType)

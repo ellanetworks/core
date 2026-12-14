@@ -114,6 +114,8 @@ func continueMobilityRegistration(ctx context.Context, amfInstance *amf.AMF, ue 
 		return
 	}
 
+	ue.UpdateCIoT(conn.RegistrationRequest.UpdateType5GS)
+
 	if err := amfInstance.ConfirmRegistration(ctx, ue); err != nil {
 		logger.From(ctx, logger.AmfLog).Warn("failed to register the UE on registration update", zap.Error(err))
 	}

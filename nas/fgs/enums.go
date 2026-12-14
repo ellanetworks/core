@@ -65,8 +65,18 @@ var payloadContainerTypeNames = map[uint8]string{
 	uint8(PayloadContainerTypeSOR):               "SOR transparent container",
 	uint8(PayloadContainerTypeUEPolicy):          "UE policy container",
 	uint8(PayloadContainerTypeUEParameterUpdate): "UE parameters update transparent container",
+	uint8(PayloadContainerTypeLocationServices):  "Location services message container",
+	uint8(PayloadContainerTypeCIoTUserData):      "CIoT user data container",
+	uint8(PayloadContainerTypeServiceLevelAA):    "Service-level-AA container",
+	uint8(PayloadContainerTypeEventNotification): "Event notification",
+	uint8(PayloadContainerTypeUPPCMIP):           "UPP-CMI container",
+	uint8(PayloadContainerTypeSLPP):              "SLPP message container",
 	uint8(PayloadContainerTypeMultiplePayload):   "Multiple payloads",
 }
+
+// Name returns the value's spec description, or the empty string when the value
+// is not one TS 24.501 assigns.
+func (t PayloadContainerType) Name() string { return payloadContainerTypeNames[uint8(t)] }
 
 func (t PayloadContainerType) String() string {
 	return enumString(uint8(t), payloadContainerTypeNames)

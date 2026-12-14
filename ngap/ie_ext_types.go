@@ -3539,6 +3539,50 @@ func (v *MaskedIMEISV) UnmarshalPER(r *per.Reader, enc per.Encoding) error {
 	return nil
 }
 
+type DLCPSecurityInformation struct {
+	DLNASMAC     DLNASMAC
+	iEExtensions extensionMeta          `per:",exttable"`
+	extensions   per.ExtensionAdditions `per:",extraw"`
+}
+
+type DLNASMAC uint16
+
+func (v DLNASMAC) MarshalPER(w *per.Writer, enc per.Encoding) error {
+	return encodeBitStringUint(w, enc, uint64(v), 16)
+}
+
+func (v *DLNASMAC) UnmarshalPER(r *per.Reader, enc per.Encoding) error {
+	n, err := decodeBitStringUint(r, enc, 16)
+	if err != nil {
+		return err
+	}
+
+	*v = DLNASMAC(n)
+
+	return nil
+}
+
+type NBIoTUEPriority int64
+
+func (v NBIoTUEPriority) MarshalPER(w *per.Writer, enc per.Encoding) error {
+	return per.EncodeInteger(w, enc, per.Bounds{LB: 0, HasLB: true, UB: 255, HasUB: true, Extensible: true}, int64(v))
+}
+
+func (v *NBIoTUEPriority) UnmarshalPER(r *per.Reader, enc per.Encoding) error {
+	n, err := per.DecodeInteger(r, enc, per.Bounds{LB: 0, HasLB: true, UB: 255, HasUB: true, Extensible: true})
+	if err != nil {
+		return err
+	}
+
+	*v = NBIoTUEPriority(n)
+
+	return nil
+}
+
+func (v NBIoTUEPriority) Diagnose(*ap.Diagnosis[ProtocolIEID]) bool {
+	return outsideRoot(int64(v), 0, 255)
+}
+
 type RRCInactiveTransitionReportRequest uint8
 
 const (

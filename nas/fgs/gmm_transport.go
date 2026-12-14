@@ -169,14 +169,15 @@ func (m *DLNASTransport) MarshalBinary() ([]byte, error) { return marshalMessage
 // tunnels a payload container (typically a 5GSM message) to the network, with
 // optional routing IEs identifying the PDU session, slice and DNN.
 type ULNASTransport struct {
-	PayloadContainerType  PayloadContainerType // bits 1-4 (TS 24.501 §9.11.3.40)
-	PayloadContainer      []byte               // LV-E
-	PDUSessionID          *PDUSessionID        // optional (IEI 0x12)
-	OldPDUSessionID       *PDUSessionID        // optional (IEI 0x59)
-	RequestType           *RequestType         // optional (IEI 0x8-, type 1): bits 1-3 (TS 24.501 §9.11.3.47)
-	SNSSAI                *SNSSAI              // optional (IEI 0x22)
-	DNN                   *DNN                 // optional (IEI 0x25)
-	AdditionalInformation []byte               // optional (IEI 0x24)
+	PayloadContainerType        PayloadContainerType // bits 1-4 (TS 24.501 §9.11.3.40)
+	PayloadContainer            []byte               // LV-E
+	PDUSessionID                *PDUSessionID        // optional (IEI 0x12)
+	OldPDUSessionID             *PDUSessionID        // optional (IEI 0x59)
+	RequestType                 *RequestType         // optional (IEI 0x8-, type 1): bits 1-3 (TS 24.501 §9.11.3.47)
+	SNSSAI                      *SNSSAI              // optional (IEI 0x22)
+	DNN                         *DNN                 // optional (IEI 0x25)
+	AdditionalInformation       []byte               // optional (IEI 0x24)
+	ReleaseAssistanceIndication *DownlinkDataExpected
 
 	// Unrecognized carries the optional information elements this message does
 	// not model, so they survive decoding and re-encode unchanged.
@@ -235,6 +236,10 @@ func (m *ULNASTransport) AppendBinary(b []byte) ([]byte, error) {
 
 	if m.AdditionalInformation != nil {
 		o.TLV(ieiAdditionalInfo, m.AdditionalInformation)
+	}
+
+	if m.ReleaseAssistanceIndication != nil {
+		o.TV1(ieiReleaseAssistanceIndication, uint8(*m.ReleaseAssistanceIndication)&0x03)
 	}
 
 	o.Raw(m.Unrecognized...)
@@ -309,6 +314,14 @@ func ParseULNASTransport(b []byte) (*ULNASTransport, error) {
 			out.DNN = &parsed
 		case ieiAdditionalInfo:
 			out.AdditionalInformation = value
+		case ieiReleaseAssistanceIndication:
+			v := tv1Value(value)
+			if v == nil {
+				return false, nil
+			}
+
+			ddx := DownlinkDataExpected(*v & 0x03)
+			out.ReleaseAssistanceIndication = &ddx
 		default:
 			return false, nil
 		}

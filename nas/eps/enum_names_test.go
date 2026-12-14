@@ -23,6 +23,12 @@ func TestEnumNames(t *testing.T) {
 		{"MsgPDNConnectivityRequest", MsgPDNConnectivityRequest.Name(), "PDN CONNECTIVITY REQUEST"},
 		{"ESMMessageType(0)", ESMMessageType(0).Name(), ""},
 
+		{"ControlPlaneServiceTypeMobileTerminating", ControlPlaneServiceTypeMobileTerminating.Name(), "mobile terminating request"},
+		{"ControlPlaneServiceType(2)", ControlPlaneServiceType(2).Name(), ""},
+
+		{"DDXNoFurtherData", DDXNoFurtherData.Name(), "No further uplink and no further downlink data transmission subsequent to the uplink data transmission is expected"},
+		{"DownlinkDataExpected(4)", DownlinkDataExpected(4).Name(), ""},
+
 		{"PDEMM", PDEMM.Name(), "EMM"},
 		{"ProtocolDiscriminator(0)", ProtocolDiscriminator(0).Name(), ""},
 

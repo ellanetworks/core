@@ -67,8 +67,17 @@ struct {
  */
 static __always_inline enum ctx_action
 send_to_gtp_tunnel(struct packet_context *ctx, const struct far_info *far,
-		   __u8 tos, __u8 qfi)
+		   __u8 tos, __u8 qfi, __u64 seid)
 {
+	if (far->outer_header_creation & OHC_TO_CP) {
+		if (!cp_deliver(ctx, seid))
+			return drop_with(ctx, UPF_DROP_CP_DELIVERY_FAILED);
+
+		ctx->statistics->packet_counters.tx++;
+
+		return CTX_ACT_SLOW_PATH;
+	}
+
 	if (far->outer_header_creation & OHC_GTP_U_UDP_IPv6) {
 		PROFILE_START(PROF_N6_GTP_MANIP);
 		__u32 encap_result =
@@ -248,8 +257,9 @@ static __always_inline __u16 handle_n6_packet_ipv4(struct packet_context *ctx)
 		encap_size -=
 			GTP_PSC_EXT_SIZE; /* S1-U: no PDU session container */
 	}
-	ret = bpf_check_mtu(ctx->ctx_buff, n3_mtu_ifindex(), &mtu_len, encap_size,
-			    0);
+	if (!(sel->target.far.outer_header_creation & OHC_TO_CP))
+		ret = bpf_check_mtu(ctx->ctx_buff, n3_mtu_ifindex(), &mtu_len,
+				    encap_size, 0);
 	PROFILE_END(PROF_N6_MTU_CHECK);
 	if (ret < 0) {
 		return abort_with(ctx, UPF_DROP_INTERNAL_MTU_CHECK_FAILED);
@@ -369,7 +379,7 @@ static __always_inline __u16 handle_n6_packet_ipv4(struct packet_context *ctx)
 
 	/* Only if the frame leaves: encapsulation and routing can still fail. */
 	enum ctx_action tunnel_ret = send_to_gtp_tunnel(
-		ctx, &sel->target.far, tos, sel->target.qer.qfi);
+		ctx, &sel->target.far, tos, sel->target.qer.qfi, sel->seid);
 
 	if (ctx_action_forwards(tunnel_ret)) {
 		/* Exported throughput follows the verdict, as billing does. */
@@ -443,8 +453,10 @@ handle_n6_packet_ipv6(struct packet_context *ctx)
 			GTP_PSC_EXT_SIZE; /* S1-U: no PDU session container */
 	}
 	__u32 mtu_len = 0;
-	long ret = bpf_check_mtu(ctx->ctx_buff, n3_mtu_ifindex(), &mtu_len,
-				 encap_size, 0);
+	long ret = 0;
+	if (!(sel->target.far.outer_header_creation & OHC_TO_CP))
+		ret = bpf_check_mtu(ctx->ctx_buff, n3_mtu_ifindex(), &mtu_len,
+				    encap_size, 0);
 	if (ret < 0) {
 		return abort_with(ctx, UPF_DROP_INTERNAL_MTU_CHECK_FAILED);
 	}
@@ -548,7 +560,7 @@ handle_n6_packet_ipv6(struct packet_context *ctx)
 
 	/* As in the IPv4 path: billing follows the verdict. */
 	enum ctx_action tunnel_ret = send_to_gtp_tunnel(
-		ctx, &sel->target.far, tos, sel->target.qer.qfi);
+		ctx, &sel->target.far, tos, sel->target.qer.qfi, sel->seid);
 
 	if (ctx_action_forwards(tunnel_ret)) {
 		/* Exported throughput follows the verdict, as billing does. */

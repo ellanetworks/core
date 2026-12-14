@@ -58,6 +58,8 @@ type SMContext struct {
 	Snssai        *models.Snssai
 	Emergency     bool
 
+	ControlPlaneOnly bool
+
 	emergencyMedia           bool
 	emergencyInactivityTimer *time.Timer
 	emergencyInactivityGen   uint64

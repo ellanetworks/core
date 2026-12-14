@@ -24,6 +24,7 @@ type InitialUEMessageOpts struct {
 	RRCEstablishmentCause ngap.RRCEstablishmentCause
 	CEModeB               bool
 	LTEM                  bool
+	NoUEContextRequest    bool
 }
 
 func BuildInitialUEMessage(opts *InitialUEMessageOpts) ([]byte, error) {
@@ -61,7 +62,10 @@ func BuildInitialUEMessage(opts *InitialUEMessageOpts) ([]byte, error) {
 		NASPDU:                  ngap.NASPDU(opts.NasPDU),
 		UserLocationInformation: uli,
 		RRCEstablishmentCause:   ngap.Ptr(opts.RRCEstablishmentCause),
-		UEContextRequest:        ngap.Ptr(ngap.UEContextRequested),
+	}
+
+	if !opts.NoUEContextRequest {
+		msg.UEContextRequest = ngap.Ptr(ngap.UEContextRequested)
 	}
 
 	if opts.CEModeB {

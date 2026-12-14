@@ -41,6 +41,8 @@ type epsSessionManager interface {
 	OpenEPSForwardingTunnel(ctx context.Context, ref string, ebi uint8, target models.FTEID) (models.ForwardingTunnel, error)
 	CloseEPSForwardingTunnel(ctx context.Context, ref string) error
 	DeactivateEPSSession(ctx context.Context, ref string) error
+	BindControlPlane(ctx context.Context, ref string) error
+	SendUplinkData(ctx context.Context, ref string, packet []byte) error
 	HandleEPSPagingFailure(ctx context.Context, imsi string, ebi uint8, cause models.EPSPagingFailureCause) error
 	ClearEPSPagingSuppression(ctx context.Context, imsi string, ebi uint8) error
 	ReleaseEPSSession(ctx context.Context, ref string, cause models.SessionReleaseRequest) error
@@ -246,7 +248,7 @@ func New(cred credentialProvider, bearer bearerStore, session epsSessionManager)
 	return m
 }
 
-func (m *MME) NetworkFeatureSupport(ueCap eps.UENetworkCapability, imsVoPS, emergency bool) *eps.NetworkFeatureSupport {
+func (m *MME) NetworkFeatureSupport(ueCap eps.UENetworkCapability, ciot CIoT, imsVoPS, emergency bool) *eps.NetworkFeatureSupport {
 	nfs := eps.NetworkFeatureSupport{}
 	if m.EPSNetworkFeatureSupport != nil {
 		nfs = *m.EPSNetworkFeatureSupport
@@ -258,6 +260,9 @@ func (m *MME) NetworkFeatureSupport(ueCap eps.UENetworkCapability, imsVoPS, emer
 	nfs.EPCO = ueCap.SupportsEPCO()
 
 	nfs.IWKN26 = false
+
+	nfs.CPCIoT = ciot.ControlPlane
+	nfs.S1UData = ciot.S1UData
 
 	return &nfs
 }

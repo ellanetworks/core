@@ -30,6 +30,7 @@ func TestEncodeBodyGolden(t *testing.T) {
 		body func(*per.Writer, per.Encoding) error
 		want string
 	}{
+		{"ConnectionEstablishmentIndication", (&ConnectionEstablishmentIndication{MMEUES1APID: new(MMEUES1APID), ENBUES1APID: new(ENBUES1APID)}).encodeBody, "000002000040020000000840020000"},
 		{"DownlinkNASTransport", (&DownlinkNASTransport{NASPDU: NASPDU{0x07}}).encodeBody, "000003000000020000000800020000001a00020107"},
 		{"DownlinkUEAssociatedLPPaTransport", (&DownlinkUEAssociatedLPPaTransport{}).encodeBody, "00000400000002000000080002000000940001000093000100"},
 		{"ENBConfigurationUpdate", (&ENBConfigurationUpdate{}).encodeBody, "000000"},

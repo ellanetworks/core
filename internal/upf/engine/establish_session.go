@@ -30,6 +30,8 @@ var tracer = otel.Tracer("ella-core/upf")
 // Container, as required on 4G S1-U.
 const ohcNoPSC uint8 = 0x10
 
+const ohcToCP uint8 = 0x20
+
 // EstablishSession creates a new UPF session from typed Go structs,
 // bypassing PFCP message encoding/decoding.
 func (conn *SessionEngine) EstablishSession(ctx context.Context, req *models.EstablishRequest) (*models.EstablishResponse, error) {

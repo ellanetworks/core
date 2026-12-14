@@ -386,11 +386,13 @@ func (f *fakeStore) InsertFlowReports(_ context.Context, reports []*models.FlowR
 }
 
 type fakeUPF struct {
+	injected         []injectedUplink
 	mu               sync.Mutex
 	teardownSeq      *teardownRecorder
 	establishResult  *models.EstablishResponse
 	lastEstablish    *models.EstablishRequest
 	modifyErrBySEID  map[uint64]error
+	modifyErr        error
 	modifyCalls      []*models.ModifyRequest
 	deleteCalls      []deletionCall
 	suppressDDNCalls []uint64
@@ -424,6 +426,10 @@ func (f *fakeUPF) ModifySession(_ context.Context, req *models.ModifyRequest) (*
 
 	if err, ok := f.modifyErrBySEID[req.SEID]; ok {
 		return nil, err
+	}
+
+	if f.modifyErr != nil {
+		return nil, f.modifyErr
 	}
 
 	if f.err != nil {
@@ -557,6 +563,7 @@ type fakeAMF struct {
 	pageCalls         []pageCall
 	extendedNASTimers bool
 	nbIoT             bool
+	controlPlaneOnly  bool
 	pageARPs          []*models.Arp
 
 	accessReleases   []uint8
@@ -724,6 +731,7 @@ func (f *fakeAMF) N2TransferOrPage(_ context.Context, supi etsi.SUPI, pduSession
 
 // fakeMME records 4G paging calls, standing in for the MME's smf.MMECallback.
 type fakeMME struct {
+	delivered           []deliveredDownlink
 	mu                  sync.Mutex
 	pagedIMSI           []string
 	notifyCauses        []models.DownlinkDataNotificationCause
@@ -1240,4 +1248,41 @@ func TestSMProcedureTimersExtendedForCEModeB(t *testing.T) {
 	if got := s.T3592ForTest(supi); got != 24*time.Second {
 		t.Fatalf("T3592 %v for a UE in WB-N1/CE mode, want 24s", got)
 	}
+}
+
+func (f *fakeUPF) InjectUplink(teid uint32, qfi uint8, s1u bool, packet []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.injected = append(f.injected, injectedUplink{teid: teid, qfi: qfi, s1u: s1u, packet: packet})
+
+	return nil
+}
+
+type injectedUplink struct {
+	teid   uint32
+	qfi    uint8
+	s1u    bool
+	packet []byte
+}
+
+type deliveredDownlink struct {
+	imsi   string
+	ebi    uint8
+	packet []byte
+}
+
+func (f *fakeAMF) ControlPlaneOnly(etsi.SUPI) bool { return f.controlPlaneOnly }
+
+func (*fakeAMF) DeliverDownlinkData(context.Context, etsi.SUPI, uint8, []byte) error { return nil }
+
+func (*fakeAMF) PageForControlPlaneData(context.Context, etsi.SUPI, uint8) error { return nil }
+
+func (f *fakeMME) DeliverDownlinkData(_ context.Context, imsi string, ebi uint8, packet []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.delivered = append(f.delivered, deliveredDownlink{imsi: imsi, ebi: ebi, packet: packet})
+
+	return nil
 }

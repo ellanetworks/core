@@ -805,13 +805,13 @@ func TestNetworkFeatureSupportAdvertisesEmergencyBearerServices(t *testing.T) {
 	m := newTestMME(t)
 	ue, _ := securedUE(t, m)
 
-	if nfs := m.NetworkFeatureSupport(eps.UENetworkCapability{}, true, m.DecideEmergencySupport(context.Background(), ue)); nfs.EMCBS {
+	if nfs := m.NetworkFeatureSupport(eps.UENetworkCapability{}, mme.CIoT{}, true, m.DecideEmergencySupport(context.Background(), ue)); nfs.EMCBS {
 		t.Fatal("EMC BS advertised without an emergency data network")
 	}
 
 	m.Emergency = fixedEmergency{}
 
-	if nfs := m.NetworkFeatureSupport(eps.UENetworkCapability{}, true, m.DecideEmergencySupport(context.Background(), ue)); !nfs.EMCBS {
+	if nfs := m.NetworkFeatureSupport(eps.UENetworkCapability{}, mme.CIoT{}, true, m.DecideEmergencySupport(context.Background(), ue)); !nfs.EMCBS {
 		t.Fatal("EMC BS not advertised with an emergency data network")
 	}
 

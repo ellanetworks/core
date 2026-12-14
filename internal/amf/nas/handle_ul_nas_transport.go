@@ -401,6 +401,10 @@ func handleULNASTransport(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeC
 		transport5GSMMessage(ctx, amfInstance, ue, msg)
 	case fgs.PayloadContainerTypeSMS:
 		amfInstance.ForwardSMS(ctx, ue, msg.PayloadContainer)
+	case fgs.PayloadContainerTypeCIoTUserData:
+		amf.ExpectSingleDownlink(ue.Conn(), msg.ReleaseAssistanceIndication)
+		forwardControlPlaneData(ctx, amfInstance, ue, msg.PDUSessionID, msg.PayloadContainer)
+		amfInstance.ApplyReleaseAssistance(ctx, ue.Conn(), msg.ReleaseAssistanceIndication, !ue.DownlinkPending())
 	case fgs.PayloadContainerTypeLPP:
 		lppData := msg.PayloadContainer
 
@@ -412,13 +416,7 @@ func handleULNASTransport(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeC
 
 		logger.From(ctx, logger.AmfLog).Debug("UL NAS Transport carries LPP payload", zap.Int("length", len(lppData)))
 
-		if amfInstance.LPPHandler != nil {
-			if err := amfInstance.LPPHandler.ForwardLPP(ctx, ue.Supi(), correlationID, lppData); err != nil {
-				logger.From(ctx, logger.AmfLog).Error("failed to forward LPP to LMF", zap.Error(err))
-			}
-		} else {
-			logger.From(ctx, logger.AmfLog).Error("LPP handler not configured")
-		}
+		forwardLPP(ctx, amfInstance, ue, correlationID, lppData)
 	case fgs.PayloadContainerTypeSOR:
 		amfInstance.AcknowledgeSoRTransport(ctx, ue, msg.PayloadContainer)
 	case fgs.PayloadContainerTypeUEPolicy:
@@ -454,4 +452,16 @@ func dnnRejectCause(err error) fgs.GMMCause {
 	}
 
 	return fgs.GMMCausePayloadNotForwarded
+}
+
+func forwardLPP(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeContext, correlationID, lppData []byte) {
+	if amfInstance.LPPHandler == nil {
+		logger.From(ctx, logger.AmfLog).Error("LPP handler not configured")
+
+		return
+	}
+
+	if err := amfInstance.LPPHandler.ForwardLPP(ctx, ue.Supi(), correlationID, lppData); err != nil {
+		logger.From(ctx, logger.AmfLog).Error("failed to forward LPP to LMF", zap.Error(err))
+	}
 }

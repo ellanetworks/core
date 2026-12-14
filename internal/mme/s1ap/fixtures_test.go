@@ -160,7 +160,7 @@ func (f *fakeSessionManager) CreateEPSSession(_ context.Context, req models.EPSB
 		pdnType = 1
 	}
 
-	bearer := models.EPSBearer{PDNType: eps.PDNType(pdnType), SGW: testSGWFTEID}
+	bearer := models.EPSBearer{PDNType: eps.PDNType(pdnType), SGW: testSGWFTEID, ControlPlaneOnly: req.ControlPlaneOnly}
 	if pdnType == 1 || pdnType == 3 {
 		bearer.IPv4 = testUEIP
 	}
@@ -445,3 +445,7 @@ func requirePDNDisconnected(t *testing.T, m *mme.MME, ue *mme.UeContext, ebi uin
 		t.Fatalf("PDN connection %d is neither released nor being disconnected (TS 23.401 §5.10.3)", ebi)
 	}
 }
+
+func (*fakeSessionManager) BindControlPlane(context.Context, string) error { return nil }
+
+func (*fakeSessionManager) SendUplinkData(context.Context, string, []byte) error { return nil }

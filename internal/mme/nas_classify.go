@@ -43,9 +43,9 @@ func requiresNewContextSecurityHeader(plain []byte) bool {
 // NAS, or received integrity-protected with a failed MAC. The spec's plain and
 // MAC-failed lists coincide for Ella Core: TRACKING AREA UPDATE REQUEST and SERVICE
 // REQUEST are integrity-verified at their S1AP Initial UE Message (S-TMSI resume /
-// short-MAC) before a context is bound, so they never reach this EMM dispatch path;
-// EXTENDED and CONTROL PLANE SERVICE REQUEST are CS-fallback/CIoT procedures Ella Core
-// does not implement.
+// short-MAC) before a context is bound, so they never reach this EMM dispatch path; a
+// CONTROL PLANE SERVICE REQUEST is verified the same way, and EXTENDED SERVICE REQUEST
+// is a CS-fallback procedure Ella Core does not implement.
 func plainNasAllowed(mt eps.MessageType) bool {
 	switch mt {
 	case eps.MsgAttachRequest,

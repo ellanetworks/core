@@ -274,6 +274,7 @@ var gmmParsers = map[MessageType]func([]byte) (Message, error){
 	MsgAuthenticationResponse:      gmmParser(ParseAuthenticationResponse),
 	MsgConfigurationUpdateCommand:  gmmParser(ParseConfigurationUpdateCommand),
 	MsgConfigurationUpdateComplete: gmmParser(ParseConfigurationUpdateComplete),
+	MsgControlPlaneServiceRequest:  gmmParser(ParseControlPlaneServiceRequest),
 	MsgDLNASTransport:              gmmParser(ParseDLNASTransport),
 	MsgDeregistrationAcceptUEOrig:  gmmParser(ParseDeregistrationAcceptUEOriginating),
 	MsgDeregistrationAcceptUETerm:  gmmParser(ParseDeregistrationAcceptUETerminated),

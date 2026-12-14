@@ -83,16 +83,22 @@ func ueStatus(s *eps.UEStatus) *UEStatus {
 }
 
 type NetworkFeatureSupport struct {
-	IMSVoPS bool            `json:"ims_vops"`
-	EMCBS   bool            `json:"emc_bs"`
-	EPCLCS  bool            `json:"epc_lcs"`
-	CSLCS   utils.EnumField `json:"cs_lcs"`
-	ESRPS   bool            `json:"esr_ps"`
-	ERwoPDN bool            `json:"er_wo_pdn"`
-	CPCIoT  bool            `json:"cp_ciot"`
-	IWKN26  bool            `json:"iwk_n26,omitempty"`
-	EPCO    bool            `json:"epco,omitempty"`
-	RestHex string          `json:"rest_hex,omitempty"`
+	IMSVoPS      bool            `json:"ims_vops"`
+	EMCBS        bool            `json:"emc_bs"`
+	EPCLCS       bool            `json:"epc_lcs"`
+	CSLCS        utils.EnumField `json:"cs_lcs"`
+	ESRPS        bool            `json:"esr_ps"`
+	ERwoPDN      bool            `json:"er_wo_pdn"`
+	CPCIoT       bool            `json:"cp_ciot"`
+	UPCIoT       bool            `json:"up_ciot,omitempty"`
+	S1UData      bool            `json:"s1u_data,omitempty"`
+	HCCPCIoT     bool            `json:"hc_cp_ciot,omitempty"`
+	IWKN26       bool            `json:"iwk_n26,omitempty"`
+	EPCO         bool            `json:"epco,omitempty"`
+	RestrictEC   bool            `json:"restrict_ec,omitempty"`
+	RestrictDCNR bool            `json:"restrict_dcnr,omitempty"`
+	Bearers15    bool            `json:"bearers_15,omitempty"`
+	RestHex      string          `json:"rest_hex,omitempty"`
 }
 
 func networkFeatureSupport(n *eps.NetworkFeatureSupport) *NetworkFeatureSupport {
@@ -103,7 +109,9 @@ func networkFeatureSupport(n *eps.NetworkFeatureSupport) *NetworkFeatureSupport 
 	return &NetworkFeatureSupport{
 		IMSVoPS: n.IMSVoPS, EMCBS: n.EMCBS, EPCLCS: n.EPCLCS, CSLCS: utils.NamedEnum(n.CSLCS, n.CSLCSName()),
 		ESRPS: n.ESRPS, ERwoPDN: n.ERwoPDN, CPCIoT: n.CPCIoT,
-		IWKN26: n.IWKN26, EPCO: n.EPCO, RestHex: hex.EncodeToString(n.Rest),
+		UPCIoT: n.UPCIoT, S1UData: n.S1UData, HCCPCIoT: n.HCCPCIoT,
+		IWKN26: n.IWKN26, EPCO: n.EPCO, RestrictEC: n.RestrictEC, RestrictDCNR: n.RestrictDCNR,
+		Bearers15: n.Bearers15, RestHex: hex.EncodeToString(n.Rest),
 	}
 }
 

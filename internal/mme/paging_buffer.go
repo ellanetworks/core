@@ -50,4 +50,5 @@ func (b *pagingBuffer[T]) pending() bool {
 func (ue *UeContext) clearPagingBuffers() {
 	ue.lppaBuf.clear()
 	ue.lppBuf.clear()
+	ue.controlPlaneDownlink.take()
 }

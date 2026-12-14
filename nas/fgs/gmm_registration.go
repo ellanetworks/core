@@ -910,25 +910,38 @@ func ParseRegistrationComplete(b []byte) (*RegistrationComplete, error) {
 }
 
 // NetworkFeatureSupport is the 5GS network feature support IE (TS 24.501
-// §9.11.3.5): a 1-to-3 octet content whose fields report the network's emergency,
+// §9.11.3.5): a 1-to-4 octet content whose fields report the network's emergency,
 // IMS-voice and interworking capabilities. Octets beyond those present read as
 // zero.
 type NetworkFeatureSupport struct {
-	IMSVoPS3GPP  bool  // IMS voice over PS session over 3GPP access (octet 3, bit 1)
-	IMSVoPSN3GPP bool  // IMS voice over PS session over non-3GPP access (octet 3, bit 2)
-	EMC          uint8 // emergency service support (octet 3, bits 3-4)
-	EMF          uint8 // emergency service fallback (octet 3, bits 5-6)
-	IWKN26       bool  // interworking without N26 (octet 3, bit 7)
-	MPSI         bool  // MPS indicator (octet 3, bit 8)
-	EMCN3        bool  // emergency service support over non-3GPP (octet 4, bit 1)
-	MCSI         bool  // MCS indicator (octet 4, bit 2)
+	IMSVoPS3GPP        bool  // IMS voice over PS session over 3GPP access (octet 3, bit 1)
+	IMSVoPSN3GPP       bool  // IMS voice over PS session over non-3GPP access (octet 3, bit 2)
+	EMC                uint8 // emergency service support (octet 3, bits 3-4)
+	EMF                uint8 // emergency service fallback (octet 3, bits 5-6)
+	IWKN26             bool  // interworking without N26 (octet 3, bit 7)
+	MPSI               bool  // MPS indicator (octet 3, bit 8)
+	EMCN3              bool  // emergency service support over non-3GPP (octet 4, bit 1)
+	MCSI               bool  // MCS indicator (octet 4, bit 2)
+	RestrictEC         uint8
+	CPCIoT5G           bool
+	N3DataNotSupported bool
+	IPHCCPCIoT5G       bool
+	UPCIoT5G           bool
+	LCS5G              bool
+	ATSIND             bool
+	EHCCPCIoT5G        bool
+	NCR                bool
+	PIV                bool
+	RPR                bool
+	PR                 bool
+	UNPER              bool
 
 	// HasOctet4 records whether the sender included octet 4, so the element
-	// re-encodes at the length it arrived with; Octet4Spare and Rest carry the
-	// bits and octets this codec does not interpret.
-	HasOctet4   bool
-	Octet4Spare uint8
-	Rest        []byte
+	// re-encodes at the length it arrived with; Rest carries the octets this
+	// codec does not interpret.
+	HasOctet4 bool
+	HasOctet5 bool
+	Rest      []byte
 }
 
 // maxNetworkFeatureSupportLen is the element's longest value: TS 24.501
@@ -960,24 +973,53 @@ func ParseNetworkFeatureSupport(b []byte) (NetworkFeatureSupport, error) {
 		out.HasOctet4 = true
 		out.EMCN3 = b[1]&0x01 != 0
 		out.MCSI = b[1]>>1&0x01 != 0
-		out.Octet4Spare = b[1] >> 2 & 0x3F
+		out.RestrictEC = b[1] >> 2 & 0x03
+		out.CPCIoT5G = b[1]>>4&0x01 != 0
+		out.N3DataNotSupported = b[1]>>5&0x01 != 0
+		out.IPHCCPCIoT5G = b[1]>>6&0x01 != 0
+		out.UPCIoT5G = b[1]>>7&0x01 != 0
 	}
 
-	if len(b) > 2 {
-		out.Rest = bytes.Clone(b[2:])
+	if len(b) >= 3 {
+		out.HasOctet5 = true
+		out.LCS5G = b[2]&0x01 != 0
+		out.ATSIND = b[2]>>1&0x01 != 0
+		out.EHCCPCIoT5G = b[2]>>2&0x01 != 0
+		out.NCR = b[2]>>3&0x01 != 0
+		out.PIV = b[2]>>4&0x01 != 0
+		out.RPR = b[2]>>5&0x01 != 0
+		out.PR = b[2]>>6&0x01 != 0
+		out.UNPER = b[2]>>7&0x01 != 0
+	}
+
+	if len(b) > 3 {
+		out.Rest = bytes.Clone(b[3:])
 	}
 
 	return out, nil
 }
 
-// AppendBinary encodes the network feature support IE value as two octets.
+func (n NetworkFeatureSupport) octet4Set() bool {
+	return n.EMCN3 || n.MCSI || n.RestrictEC != 0 || n.CPCIoT5G || n.N3DataNotSupported ||
+		n.IPHCCPCIoT5G || n.UPCIoT5G
+}
+
+func (n NetworkFeatureSupport) octet5Set() bool {
+	return n.LCS5G || n.ATSIND || n.EHCCPCIoT5G || n.NCR || n.PIV || n.RPR || n.PR || n.UNPER
+}
+
+// AppendBinary encodes the network feature support IE value.
 // The encoding is appended to b.
 func (n NetworkFeatureSupport) AppendBinary(b []byte) ([]byte, error) {
-	if !n.HasOctet4 && (n.EMCN3 || n.MCSI || n.Octet4Spare != 0 || len(n.Rest) > 0) {
+	if !n.HasOctet4 && (n.octet4Set() || n.HasOctet5 || len(n.Rest) > 0) {
 		return b, fmt.Errorf("nas/fgs: network feature support: octet 4 content requires octet 4")
 	}
 
-	if n2 := 2 + len(n.Rest); n.HasOctet4 && n2 > maxNetworkFeatureSupportLen {
+	if !n.HasOctet5 && (n.octet5Set() || len(n.Rest) > 0) {
+		return b, fmt.Errorf("nas/fgs: network feature support: octet 5 content requires octet 5")
+	}
+
+	if n2 := 3 + len(n.Rest); n.HasOctet5 && n2 > maxNetworkFeatureSupportLen {
 		return b, fmt.Errorf(
 			"nas/fgs: network feature support is %d octets, want at most %d", n2, maxNetworkFeatureSupportLen)
 	}
@@ -990,7 +1032,15 @@ func (n NetworkFeatureSupport) AppendBinary(b []byte) ([]byte, error) {
 		return b, nil
 	}
 
-	b = append(b, boolBit(n.EMCN3, 0)|boolBit(n.MCSI, 1)|n.Octet4Spare&0x3F<<2)
+	b = append(b, boolBit(n.EMCN3, 0)|boolBit(n.MCSI, 1)|(n.RestrictEC&0x03)<<2|boolBit(n.CPCIoT5G, 4)|
+		boolBit(n.N3DataNotSupported, 5)|boolBit(n.IPHCCPCIoT5G, 6)|boolBit(n.UPCIoT5G, 7))
+
+	if !n.HasOctet5 {
+		return b, nil
+	}
+
+	b = append(b, boolBit(n.LCS5G, 0)|boolBit(n.ATSIND, 1)|boolBit(n.EHCCPCIoT5G, 2)|boolBit(n.NCR, 3)|
+		boolBit(n.PIV, 4)|boolBit(n.RPR, 5)|boolBit(n.PR, 6)|boolBit(n.UNPER, 7))
 
 	return append(b, n.Rest...), nil
 }

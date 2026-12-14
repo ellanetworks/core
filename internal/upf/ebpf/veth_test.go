@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/cilium/ebpf/ringbuf"
 )
 
 const (
@@ -352,4 +354,42 @@ func routerAdvertisement(src, dst [16]byte) []byte {
 	ra[0] = 134
 
 	return icmpv6Checksummed(src, dst, ra)
+}
+
+func TestVethRAForControlPlaneOnlySessionReachesTheControlPlane(t *testing.T) {
+	requireProgTestRun(t)
+
+	injPeer, _, vobj := setupVethRA(t)
+
+	const seid = uint64(0xC1A0)
+
+	putRASession(t, vobj, raSessionPrefix, cpDeliveryPDR(seid))
+
+	reader, err := ringbuf.NewReader(vobj.CpDeliveryMap)
+	if err != nil {
+		t.Fatalf("open cp_delivery_map reader: %v", err)
+	}
+
+	defer func() { _ = reader.Close() }()
+
+	ueDst := netip.MustParseAddr("fe80::1")
+	ra := ipv6Packet(testUPFN3v6, ueDst.As16(), 58, routerAdvertisement(testUPFN3v6, ueDst.As16()))
+	inject(t, injPeer.Index, raInjectionFrame(raSessionPrefix, ra))
+
+	sample := readRingRecord(t, reader)
+	if sample == nil {
+		t.Fatal("no record in cp_delivery_map")
+	}
+
+	if got := binary.NativeEndian.Uint64(sample[0:8]); got != seid {
+		t.Errorf("record SEID = %#x, want %#x", got, seid)
+	}
+
+	if got := sample[13]; got != 6 {
+		t.Errorf("record family = %d, want 6", got)
+	}
+
+	if !bytes.Equal(sample[16:], ra) {
+		t.Errorf("delivered RA differs from the injected one:\n got %x\nwant %x", sample[16:], ra)
+	}
 }
