@@ -203,3 +203,23 @@ func TestDownlinkDataDuringReleaseIsHeldForPaging(t *testing.T) {
 		t.Fatal("downlink data for a connection being released was not buffered")
 	}
 }
+
+func TestDownlinkNotificationForConnectedControlPlaneUEResumesData(t *testing.T) {
+	_, ue, _, smf := controlPlaneAMFUE(t)
+	ue.SetSupiForTest(mustSUPIFromPrefixed("imsi-001019756139935"))
+
+	connAMF := ue.Conn().AMFForTest()
+	connAMF.Session = smf
+
+	if err := connAMF.AddUeContextToPoolForTest(ue); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := connAMF.PageForControlPlaneData(t.Context(), ue.Supi(), 1); err != nil {
+		t.Fatalf("PageForControlPlaneData = %v", err)
+	}
+
+	if len(smf.BoundControlPlane) != 1 || smf.BoundControlPlane[0] != "ref-1" {
+		t.Fatalf("bound = %v, want the buffered data released to the control plane", smf.BoundControlPlane)
+	}
+}

@@ -45,6 +45,18 @@ func (m *MME) NotifyDownlinkData(ctx context.Context, imsi string, ebi uint8, ca
 		return nil
 	}
 
+	if p := m.LookupPDN(ue, ebi); p != nil && p.ControlPlaneOnly {
+		if m.holdUntilReleased(ue, req, nil) {
+			return nil
+		}
+
+		if ue.Connected() {
+			m.BindControlPlaneSessions(ctx, ue)
+
+			return nil
+		}
+	}
+
 	arm := func() error { return ue.beginPaging(req) }
 
 	err := m.page(ctx, ue, arm)

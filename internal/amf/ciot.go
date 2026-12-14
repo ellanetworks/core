@@ -64,15 +64,23 @@ func (amf *AMF) PageForControlPlaneData(ctx context.Context, supi etsi.SUPI, pdu
 		return fmt.Errorf("ue context not found")
 	}
 
-	if ue.Conn() != nil {
+	req := &MTRequest{Req: models.N1N2MessageTransferRequest{N1Class: models.N1ClassSM, PduSessionID: pduSessionID}, Signalling: true}
+
+	if conn := ue.Conn(); conn != nil {
+		if amf.ReleaseClaimed(conn) {
+			if _, err := amf.holdUntilReleased(ctx, ue, conn, req); !errors.Is(err, errUEConnected) {
+				return err
+			}
+		}
+
+		amf.BindControlPlaneSessions(ctx, ue)
+
 		return nil
 	}
 
 	if err := guardIdlePaging(ue); err != nil {
 		return err
 	}
-
-	req := &MTRequest{Req: models.N1N2MessageTransferRequest{N1Class: models.N1ClassSM, PduSessionID: pduSessionID}, Signalling: true}
 
 	_, err := amf.pageIdleUE(ctx, ue, req)
 

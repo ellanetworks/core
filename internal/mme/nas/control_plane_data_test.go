@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ellanetworks/core/internal/mme"
+	"github.com/ellanetworks/core/internal/models"
 	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/nas/eps"
 	"github.com/ellanetworks/core/s1ap"
@@ -332,5 +333,21 @@ func TestTrackingAreaUpdateKeepsTheConnectionForControlPlaneCIoT(t *testing.T) {
 				t.Fatal("the NAS signalling connection would be released after the Tracking Area Update")
 			}
 		})
+	}
+}
+
+func TestDownlinkNotificationForConnectedControlPlaneUEResumesData(t *testing.T) {
+	m := newTestMME(t)
+	ue, _ := controlPlaneUE(t, m)
+	m.RegisterUEForTest(ue, "001010000000001")
+
+	sm := m.Session.(*fakeSessionManager)
+
+	if err := m.NotifyDownlinkData(context.Background(), "001010000000001", mme.DefaultERABID, models.DownlinkDataArrived); err != nil {
+		t.Fatalf("NotifyDownlinkData = %v", err)
+	}
+
+	if len(sm.boundControlPlane) != 1 || sm.boundControlPlane[0] != "ref-internet" {
+		t.Fatalf("bound = %v, want the buffered data released to the control plane", sm.boundControlPlane)
 	}
 }
