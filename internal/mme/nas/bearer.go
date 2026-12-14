@@ -419,7 +419,7 @@ func buildAttachAccept(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 
 	nfs := m.NetworkFeatureSupport(ue.UeNetCap(), m.DecideIMSVoPS(ctx, ue), m.DecideEmergencySupport(ctx, ue))
 
-	powerSaving, grant := mme.DecidePowerSaving(ueConn.PowerSavingRequest, p.Emergency, ue.NBIoT())
+	powerSaving, grant := mme.DecidePowerSaving(ueConn.PowerSavingRequest, ue.PowerSaving().NBS1DRX, p.Emergency, ue.NBIoT())
 	ue.SetPowerSaving(powerSaving)
 
 	accept := &eps.AttachAccept{

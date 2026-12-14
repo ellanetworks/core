@@ -122,7 +122,7 @@ func EnbSupportedTAIs(tas s1ap.SupportedTAs) ([]SupportedTAI, error) {
 		// TS 23.003: the 16-bit LTE TAC is the two least-significant octets of the
 		// 6-hex-digit TAC, matching how gNB TAIs render theirs.
 		tac := fmt.Sprintf("%06x", uint16(ta.TAC))
-		nbIoT := ta.RATType != nil && *ta.RATType == s1ap.RATTypeNBIoT
+		nbIoT := ta.RATType != nil && nbIoTRATType(*ta.RATType)
 
 		for _, plmn := range ta.BroadcastPLMNs {
 			p, err := decodePLMN(plmn)

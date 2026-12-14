@@ -53,7 +53,7 @@ func buildTrackingAreaUpdateAccept(msg *eps.TrackingAreaUpdateAccept) *TrackingA
 	out.T3324Value = nasie.GPRSTimer2(msg.T3324)
 	out.T3412ExtendedValue = nasie.GPRSTimer3(msg.T3412Extended)
 	out.ExtendedDRX = nasie.ExtendedDRX(msg.ExtendedDRX)
-	out.NBS1DRX = nasie.NBDRX(msg.NBS1DRX)
+	out.NBS1DRX = nasie.NBDRX(msg.NBS1DRX, "cell specific")
 	out.UnrecognizedIEs = utils.RawIEs(msg.Unrecognized)
 
 	return out

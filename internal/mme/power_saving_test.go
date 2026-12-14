@@ -80,7 +80,7 @@ func TestDecidePowerSaving(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ps, grant := DecidePowerSaving(c.req, c.emergency, false)
+			ps, grant := DecidePowerSaving(c.req, nil, c.emergency, false)
 
 			if (ps.ActiveTime == nil) != (c.wantActive == nil) || (ps.ActiveTime != nil && *ps.ActiveTime != *c.wantActive) {
 				t.Errorf("active time %v, want %v", ps.ActiveTime, c.wantActive)

@@ -73,7 +73,7 @@ func buildRegistrationRequest(msg *fgs.RegistrationRequest) *RegistrationRequest
 	out.UEUsageSetting = nasie.UsageSetting(msg.UEUsageSetting)
 	out.RequestedExtendedDRX = nasie.ExtendedDRX(msg.RequestedExtendedDRX)
 	out.T3324Value = nasie.GPRSTimer3(msg.T3324)
-	out.RequestedNBN1DRX = nasie.NBDRX(msg.RequestedNBN1DRX)
+	out.RequestedNBN1DRX = nasie.NBDRX(msg.RequestedNBN1DRX, "not specified")
 	out.RequestedT3512Value = nasie.GPRSTimer3(msg.RequestedT3512)
 
 	out.UnrecognizedIEs = utils.RawIEs(msg.Unrecognized)

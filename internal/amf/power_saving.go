@@ -33,8 +33,8 @@ type PowerSavingGrant struct {
 	NBN1DRX        *fgs.NBN1DRXParameter
 }
 
-func DecidePowerSaving(req *fgs.RegistrationRequest, emergency, eutra, nbIoT bool, periodic time.Duration) (PowerSaving, PowerSavingGrant) {
-	ps := PowerSaving{PeriodicRegistration: periodic}
+func DecidePowerSaving(req *fgs.RegistrationRequest, storedNBN1DRX *fgs.NBN1DRXParameter, emergency, eutra, nbIoT bool, periodic time.Duration) (PowerSaving, PowerSavingGrant) {
+	ps := PowerSaving{PeriodicRegistration: periodic, NBN1DRX: storedNBN1DRX}
 
 	var grant PowerSavingGrant
 
@@ -42,7 +42,7 @@ func DecidePowerSaving(req *fgs.RegistrationRequest, emergency, eutra, nbIoT boo
 		return ps, grant
 	}
 
-	if d := req.RequestedNBN1DRX; d != nil && nbIoT {
+	if d := req.RequestedNBN1DRX; d != nil {
 		drx := *d
 		if drx.CycleT() == 0 {
 			drx = 0
@@ -195,9 +195,14 @@ func (ue *UeContext) pagingExtendedDRX() *nas.ExtendedDRXParameters {
 }
 
 func (a *AMF) pagingCfgFor(ue *UeContext) guard.TimerValue {
+	base := a.T3513Cfg
+	if ue.NBIoT() {
+		base.ExpireTime = max(base.ExpireTime, hyperframe)
+	}
+
 	edrx := ue.pagingExtendedDRX()
 	if edrx == nil {
-		return a.T3513Cfg
+		return base
 	}
 
 	cycle, window := edrx.WBS1Cycle(), edrx.WBS1PagingTimeWindow()
@@ -206,7 +211,7 @@ func (a *AMF) pagingCfgFor(ue *UeContext) guard.TimerValue {
 	}
 
 	if cycle < hyperframe {
-		return a.T3513Cfg
+		return base
 	}
 
 	span := cycle + window
@@ -231,7 +236,7 @@ func ApplyPowerSavingRequest(a *AMF, ue *UeContext, req *fgs.RegistrationRequest
 		ue.SetUsageSetting(*req.UEUsageSetting)
 	}
 
-	ps, grant := DecidePowerSaving(req, ue.HasEmergencySession(), ue.OnEUTRA(), ue.NBIoT(), a.T3512Value)
+	ps, grant := DecidePowerSaving(req, ue.PowerSaving().NBN1DRX, ue.HasEmergencySession(), ue.OnEUTRA(), ue.NBIoT(), a.T3512Value)
 	ue.SetPowerSaving(ps, grant)
 }
 

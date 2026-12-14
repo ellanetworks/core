@@ -62,6 +62,15 @@ func TestNBIoTTrackingAreas(t *testing.T) {
 		t.Fatalf("NB-N1 registration area %+v, want TAC 2", got)
 	}
 
+	conn := &UeConn{Tai: nbIoTTestTAI("000002")}
+	ue.active.Store(conn)
+
+	if got := a.RegistrationAreaFor(ue, []models.Tai{nbIoTTestTAI("000001"), nbIoTTestTAI("000003")}); len(got) != 1 || got[0].Tac != "000002" {
+		t.Fatalf("NB-N1 registration area %+v with no other NB-IoT TA served, want only the current TAC 2", got)
+	}
+
+	ue.active.Store(nil)
+
 	if ue.RATType() != wire.RatNBIoT {
 		t.Fatalf("RAT type %v, want NB-IoT", ue.RATType())
 	}
@@ -81,6 +90,16 @@ func TestNBIoTNASTimers(t *testing.T) {
 	}
 }
 
+func TestNBIoTPagingSupervisionCoversTheDRXCycle(t *testing.T) {
+	a := New(nil, nil, nil)
+	ue := NewUeContext()
+	ue.nbIoT.Store(true)
+
+	if cfg := a.pagingCfgFor(ue); cfg.ExpireTime != hyperframe || cfg.MaxRetryTimes != a.T3513Cfg.MaxRetryTimes {
+		t.Fatalf("paging supervision %+v, want %v between pages", cfg, hyperframe)
+	}
+}
+
 func TestDecidePowerSavingNBN1(t *testing.T) {
 	req := func(drx fgs.NBN1DRXParameter, edrx uint8) *fgs.RegistrationRequest {
 		return &fgs.RegistrationRequest{
@@ -89,7 +108,7 @@ func TestDecidePowerSavingNBN1(t *testing.T) {
 		}
 	}
 
-	ps, grant := DecidePowerSaving(req(7, 4), false, true, true, time.Hour)
+	ps, grant := DecidePowerSaving(req(7, 4), nil, false, true, true, time.Hour)
 	if grant.NBN1DRX == nil || *grant.NBN1DRX != 7 || ps.NBN1DRX == nil || *ps.NBN1DRX != 7 {
 		t.Fatalf("NB-N1 DRX granted %v, stored %v, want 7", grant.NBN1DRX, ps.NBN1DRX)
 	}
@@ -98,7 +117,7 @@ func TestDecidePowerSavingNBN1(t *testing.T) {
 		t.Fatalf("NB-N1 eDRX granted %+v, want the value read as 0010", grant.ExtendedDRX)
 	}
 
-	_, grant = DecidePowerSaving(req(6, 0), true, true, true, time.Hour)
+	_, grant = DecidePowerSaving(req(6, 0), nil, true, true, true, time.Hour)
 	if grant.NBN1DRX == nil || *grant.NBN1DRX != 0 {
 		t.Fatalf("NB-N1 DRX granted %v for an invalid value, want 0", grant.NBN1DRX)
 	}
@@ -107,9 +126,16 @@ func TestDecidePowerSavingNBN1(t *testing.T) {
 		t.Fatalf("eDRX granted %+v in an emergency", grant.ExtendedDRX)
 	}
 
-	_, grant = DecidePowerSaving(req(3, 4), false, true, false, time.Hour)
-	if grant.NBN1DRX != nil || grant.ExtendedDRX == nil || grant.ExtendedDRX.Value != 4 {
-		t.Fatalf("WB-N1 grant %+v, want no NB-N1 DRX and the requested eDRX", grant)
+	_, grant = DecidePowerSaving(req(3, 4), nil, false, true, false, time.Hour)
+	if grant.NBN1DRX == nil || *grant.NBN1DRX != 3 || grant.ExtendedDRX == nil || grant.ExtendedDRX.Value != 4 {
+		t.Fatalf("grant %+v when the radio did not report NB-IoT, want NB-N1 DRX 3 and the requested eDRX", grant)
+	}
+
+	stored := fgs.NBN1DRXParameter(5)
+
+	ps, grant = DecidePowerSaving(&fgs.RegistrationRequest{}, &stored, false, true, true, time.Hour)
+	if grant.NBN1DRX != nil || ps.NBN1DRX == nil || *ps.NBN1DRX != 5 {
+		t.Fatalf("periodic registration granted %v and stored %v, want the stored NB-N1 DRX kept and none granted", grant.NBN1DRX, ps.NBN1DRX)
 	}
 }
 
@@ -213,5 +239,29 @@ func TestNBIoTWithholdsVoiceAndEmergency(t *testing.T) {
 
 	if ue.emergencySupported.Load() {
 		t.Fatal("emergency services indicated to an NB-N1 UE")
+	}
+}
+
+func TestEnteringNBIoTNotifiesTheSMF(t *testing.T) {
+	sm := &deregisterTestSmf{}
+	a := New(nil, nil, sm)
+	ue := NewUeContext()
+
+	if err := ue.CreateSmContext(1, "ref-1", &models.Snssai{Sst: 1}, "internet"); err != nil {
+		t.Fatal(err)
+	}
+
+	enter := func(nbIoT bool) {
+		ue.setNBIoT(nbIoT)
+		a.NotifyRATChange(ue)
+	}
+
+	enter(false)
+	enter(true)
+	enter(true)
+	enter(false)
+
+	if len(sm.ratChanges) != 1 || sm.ratChanges[0] != "ref-1" {
+		t.Fatalf("RAT change notifications %v, want one for ref-1 on entering NB-IoT (TS 23.501 §5.31.11)", sm.ratChanges)
 	}
 }

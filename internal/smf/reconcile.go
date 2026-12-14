@@ -283,6 +283,10 @@ func (s *SMF) resumeDeferredReconcile(sc *SMContext) {
 	})
 }
 
+func (s *SMF) RATChanged(ref string) {
+	s.reconcileAfter(ref, 0)
+}
+
 func (s *SMF) replanBearers(ctx context.Context, ref string) {
 	sc := s.GetSession(ref)
 	if sc == nil {

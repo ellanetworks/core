@@ -61,6 +61,19 @@ func TestNBIoTAttachAcceptWithoutSMS(t *testing.T) {
 	}
 }
 
+func TestNBIoTAttachAcceptWithoutSMSFunction(t *testing.T) {
+	m := newTestMME(t)
+	ue, _ := securedUE(t, m)
+	ue.SetNBIoTForTest(true)
+	ue.Conn().SMSOnlyRequested = true
+
+	accept := smsAttachAccept(t, m, ue)
+
+	if accept.SMSServicesStatus == nil || *accept.SMSServicesStatus != eps.SMSServicesNotAvailableInPLMN {
+		t.Fatalf("SMS services status = %v, want SMS services not available in this PLMN", accept.SMSServicesStatus)
+	}
+}
+
 func TestNBIoTTrackingAreaUpdateAcceptForSMSOnly(t *testing.T) {
 	m := newTestMME(t)
 	m.SMS = &fakeSMSHandler{allowed: true}

@@ -22,12 +22,18 @@ func (ue *UeContext) NBIoT() bool {
 }
 
 func (m *MME) NBIoTTAI(tai s1ap.TAI) bool {
+	t, ok := modelsTAI(tai)
+
+	return ok && m.nbIoTTAI(t)
+}
+
+func modelsTAI(tai s1ap.TAI) (models.Tai, bool) {
 	plmn, err := decodePLMN(tai.PLMNIdentity)
 	if err != nil {
-		return false
+		return models.Tai{}, false
 	}
 
-	return m.nbIoTTAI(models.Tai{PlmnID: &plmn, Tac: fmt.Sprintf("%06x", uint16(tai.TAC))})
+	return models.Tai{PlmnID: &plmn, Tac: fmt.Sprintf("%06x", uint16(tai.TAC))}, true
 }
 
 func (m *MME) nbIoTTAI(tai models.Tai) bool {
@@ -55,11 +61,17 @@ func (m *MME) RegistrationAreaFor(ue *UeContext, served []models.Tai) []models.T
 		}
 	}
 
-	if len(area) == 0 {
-		return served
+	if len(area) > 0 {
+		return area
 	}
 
-	return area
+	if c := ue.Conn(); c != nil {
+		if t, ok := modelsTAI(c.ServingTAI); ok {
+			return []models.Tai{t}
+		}
+	}
+
+	return nil
 }
 
 func (ue *UeContext) StoreRadioCapability(capability, forPaging []byte) {
@@ -114,4 +126,13 @@ func nbIoTUEIdentityIndex(imsi string) s1ap.NBIoTUEIdentityIndexValue {
 	n, _ := strconv.ParseUint(imsi, 10, 64)
 
 	return s1ap.NBIoTUEIdentityIndexValue(n % 4096)
+}
+
+func nbIoTRATType(t s1ap.RATType) bool {
+	switch t {
+	case s1ap.RATTypeNBIoT, s1ap.RATTypeNBIoTLEO, s1ap.RATTypeNBIoTMEO, s1ap.RATTypeNBIoTGEO, s1ap.RATTypeNBIoTOtherSat:
+		return true
+	default:
+		return false
+	}
 }

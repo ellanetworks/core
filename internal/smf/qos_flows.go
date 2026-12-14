@@ -20,8 +20,6 @@ import (
 	"go.uber.org/zap"
 )
 
-var errQoSFlowOnNBIoT = errors.New("a PDU session in NB-N1 mode has only the default QoS rule")
-
 const (
 	defaultMaxPacketFilters      uint16 = 16
 	minSignalledMaxPacketFilters uint16 = 17
@@ -335,6 +333,12 @@ func (s *SMF) planFlowsLocked(ctx context.Context, sc *SMContext) []RuleReport {
 
 	enforceable, failed := sc.enforceableRulesLocked()
 	failed = append(failed, unmoved...)
+
+	if s.amf != nil && s.amf.NBIoT(sc.Supi) {
+		failed = append(failed, enforceable...)
+		enforceable = nil
+	}
+
 	onDefault, enforceable := sc.splitDefaultRules(enforceable)
 	failed = append(failed, s.bindDefaultLocked(ctx, sc, onDefault)...)
 	want := bindRules(enforceable)
@@ -429,10 +433,6 @@ func (s *SMF) planFlowsLocked(ctx context.Context, sc *SMContext) []RuleReport {
 }
 
 func (s *SMF) newFlowLocked(ctx context.Context, sc *SMContext, binding bearerBinding) (*dedicatedBearer, error) {
-	if s.amf != nil && s.amf.NBIoT(sc.Supi) {
-		return nil, errQoSFlowOnNBIoT
-	}
-
 	slot, ok := sc.freeDedicatedSlot()
 	if !ok {
 		return nil, fmt.Errorf("all %d dedicated QoS flows are in use", maxDedicatedBearers)

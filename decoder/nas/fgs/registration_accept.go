@@ -131,7 +131,7 @@ func buildRegistrationAccept(msg *fgs.RegistrationAccept) *RegistrationAccept {
 	out.T3502Value = nasie.GPRSTimer2(msg.T3502)
 	out.NegotiatedExtendedDRX = nasie.ExtendedDRX(msg.NegotiatedExtendedDRX)
 	out.T3324Value = nasie.GPRSTimer3(msg.T3324)
-	out.NegotiatedNBN1DRX = nasie.NBDRX(msg.NegotiatedNBN1DRX)
+	out.NegotiatedNBN1DRX = nasie.NBDRX(msg.NegotiatedNBN1DRX, "not specified")
 	out.PDUSessionStatus = decodePDUSessionStatus(msg.PDUSessionStatus)
 	out.PDUSessionReactivationResult = decodePDUSessionReactivationResult(msg.PDUSessionReactivationResult)
 

@@ -309,7 +309,7 @@ func buildTrackingAreaUpdateAccept(ctx context.Context, m *mme.MME, ue *mme.UeCo
 		return nil, fmt.Errorf("encode T3412: %w", err)
 	}
 
-	powerSaving, grant := mme.DecidePowerSaving(opts.powerSaving, hasEmergencyPDN(m, ue), ue.NBIoT())
+	powerSaving, grant := mme.DecidePowerSaving(opts.powerSaving, ue.PowerSaving().NBS1DRX, hasEmergencyPDN(m, ue), ue.NBIoT())
 	ue.SetPowerSaving(powerSaving)
 
 	accept := &eps.TrackingAreaUpdateAccept{
@@ -391,11 +391,13 @@ func bearerContextStatus(m *mme.MME, ue *mme.UeContext) nas.EPSBearerContextStat
 }
 
 func nbIoTSMSOnlyResult(ctx context.Context, m *mme.MME, ue *mme.UeContext) eps.NonEPSServices {
-	switch m.DecideSMS(ctx, ue, true) {
-	case mme.SMSGranted:
+	switch decision := m.DecideSMS(ctx, ue, true); {
+	case decision == mme.SMSGranted:
 		return eps.NonEPSServices{AdditionalUpdateResult: new(eps.AdditionalUpdateResultSMSOnly)}
-	case mme.SMSUnavailable:
+	case decision == mme.SMSUnavailable:
 		return eps.NonEPSServices{SMSServicesStatus: new(eps.SMSServicesNetworkFailure)}
+	case m.SMS == nil || ue.IsVisitor():
+		return eps.NonEPSServices{SMSServicesStatus: new(eps.SMSServicesNotAvailableInPLMN)}
 	default:
 		return eps.NonEPSServices{SMSServicesStatus: new(eps.SMSServicesNotAvailable)}
 	}

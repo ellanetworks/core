@@ -138,6 +138,7 @@ type UeContext struct {
 	coverage          coverage
 	extendedNASTimers atomic.Bool
 	nbIoT             atomic.Bool
+	enteredNBIoT      atomic.Bool
 
 	radioMu           sync.RWMutex
 	radioMeasurements *lmfmodels.RadioMeasurements
@@ -295,7 +296,7 @@ func (a *AMF) attachUeConnLocked(ctx context.Context, ue *UeContext, ueConn *UeC
 	if ueConn.AccessReported {
 		ue.mu.Lock()
 		ue.setRadioAccessLocked(ueConn.CEModeBSupported, ueConn.LTEM)
-		ue.nbIoT.Store(ueConn.NBIoT)
+		ue.setNBIoT(ueConn.NBIoT)
 		ue.mu.Unlock()
 	}
 

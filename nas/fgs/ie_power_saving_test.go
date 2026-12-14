@@ -145,3 +145,24 @@ func TestNBN1DRXParameterCycle(t *testing.T) {
 		}
 	}
 }
+
+func TestGMMCapabilityMultipleUP(t *testing.T) {
+	for _, tc := range []struct {
+		value []byte
+		want  bool
+	}{
+		{[]byte{0x00}, false},
+		{[]byte{0x00, 0x00}, false},
+		{[]byte{0x00, 0x00, 0x04}, true},
+		{[]byte{0x00, 0x00, 0xfb}, false},
+	} {
+		c, err := ParseGMMCapability(tc.value)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := c.MultipleUP(); got != tc.want {
+			t.Errorf("MultipleUP() of % x = %t, want %t", tc.value, got, tc.want)
+		}
+	}
+}

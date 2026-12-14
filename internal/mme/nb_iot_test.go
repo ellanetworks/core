@@ -55,7 +55,7 @@ func s1apTAI(tac uint16) s1ap.TAI {
 	return s1ap.TAI{PLMNIdentity: s1ap.PLMNIdentity{0x00, 0xf1, 0x10}, TAC: s1ap.TAC(tac)}
 }
 
-func modelsTAI(tac uint16) models.Tai {
+func testTAI(tac uint16) models.Tai {
 	return models.Tai{PlmnID: &models.PlmnID{Mcc: "001", Mnc: "01"}, Tac: "00000" + strconv.Itoa(int(tac))}
 }
 
@@ -74,13 +74,25 @@ func TestNBIoTTrackingAreasFromRadio(t *testing.T) {
 	if m.NBIoTTAI(s1apTAI(3)) {
 		t.Fatal("an unknown tracking area counted as NB-IoT")
 	}
+
+	tais, err := EnbSupportedTAIs(s1ap.SupportedTAs{
+		{TAC: 4, BroadcastPLMNs: s1ap.BPLMNs{s1ap.PLMNIdentity{0x00, 0xf1, 0x10}}, RATType: s1ap.Ptr(s1ap.RATTypeNBIoTLEO)},
+		{TAC: 5, BroadcastPLMNs: s1ap.BPLMNs{s1ap.PLMNIdentity{0x00, 0xf1, 0x10}}, RATType: s1ap.Ptr(s1ap.RATTypeEUTRANLEO)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !tais[0].NBIoT || tais[1].NBIoT {
+		t.Fatalf("satellite tracking areas %+v, want only the NB-IoT LEO one counted as NB-IoT", tais)
+	}
 }
 
 func TestRegistrationAreaPerRAT(t *testing.T) {
 	m := newTestMME(t)
 	trackNBIoTRadio(t, m, map[uint16]bool{1: false, 2: true})
 
-	served := []models.Tai{modelsTAI(1), modelsTAI(2), modelsTAI(3)}
+	served := []models.Tai{testTAI(1), testTAI(2), testTAI(3)}
 	ue := NewUeContext()
 
 	if got := m.RegistrationAreaFor(ue, served); len(got) != 2 || got[0].Tac != "000001" || got[1].Tac != "000003" {
@@ -91,6 +103,14 @@ func TestRegistrationAreaPerRAT(t *testing.T) {
 
 	if got := m.RegistrationAreaFor(ue, served); len(got) != 1 || got[0].Tac != "000002" {
 		t.Fatalf("NB-IoT registration area %+v, want TAC 2", got)
+	}
+
+	serving, _ := securedUE(t, m)
+	serving.nbIoT.Store(true)
+	serving.Conn().ServingTAI = s1apTAI(2)
+
+	if got := m.RegistrationAreaFor(serving, []models.Tai{testTAI(1), testTAI(3)}); len(got) != 1 || got[0].Tac != "000002" {
+		t.Fatalf("NB-IoT registration area %+v with no other NB-IoT TA served, want only the current TAC 2", got)
 	}
 }
 
@@ -133,6 +153,16 @@ func TestNBIoTNASTimers(t *testing.T) {
 	}
 }
 
+func TestNBIoTPagingSupervisionCoversTheDRXCycle(t *testing.T) {
+	m := newTestMME(t)
+	ue := NewUeContext()
+	ue.nbIoT.Store(true)
+
+	if cfg := m.pagingCfgFor(ue); cfg.ExpireTime != hyperframe || cfg.MaxRetryTimes != m.pagingCfg.MaxRetryTimes {
+		t.Fatalf("paging supervision %+v, want %v between pages", cfg, hyperframe)
+	}
+}
+
 func TestDecidePowerSavingNBIoT(t *testing.T) {
 	req := func(drx *eps.NBS1DRXParameter, edrx uint8) PowerSavingRequest {
 		return PowerSavingRequest{PowerSavingRequest: eps.PowerSavingRequest{
@@ -141,7 +171,7 @@ func TestDecidePowerSavingNBIoT(t *testing.T) {
 		}}
 	}
 
-	ps, grant := DecidePowerSaving(req(new(eps.NBS1DRXParameter(4)), 4), false, true)
+	ps, grant := DecidePowerSaving(req(new(eps.NBS1DRXParameter(4)), 4), nil, false, true)
 	if grant.NBS1DRX == nil || *grant.NBS1DRX != 4 || ps.NBS1DRX == nil || *ps.NBS1DRX != 4 {
 		t.Fatalf("NB-S1 DRX granted %v, stored %v, want 4", grant.NBS1DRX, ps.NBS1DRX)
 	}
@@ -150,7 +180,7 @@ func TestDecidePowerSavingNBIoT(t *testing.T) {
 		t.Fatalf("NB-S1 eDRX granted %+v, want the value read as 0010", grant.ExtendedDRX)
 	}
 
-	_, grant = DecidePowerSaving(req(new(eps.NBS1DRXParameter(9)), 1), false, true)
+	_, grant = DecidePowerSaving(req(new(eps.NBS1DRXParameter(9)), 1), nil, false, true)
 	if grant.NBS1DRX == nil || *grant.NBS1DRX != 0 {
 		t.Fatalf("NB-S1 DRX granted %v for an unused value, want 0", grant.NBS1DRX)
 	}
@@ -159,13 +189,18 @@ func TestDecidePowerSavingNBIoT(t *testing.T) {
 		t.Fatalf("NB-S1 eDRX granted %+v for a value read as absent", grant.ExtendedDRX)
 	}
 
-	_, grant = DecidePowerSaving(req(new(eps.NBS1DRXParameter(4)), 4), false, false)
-	if grant.NBS1DRX != nil {
-		t.Fatal("NB-S1 DRX granted to a UE in WB-S1 mode")
+	_, grant = DecidePowerSaving(req(new(eps.NBS1DRXParameter(4)), 4), nil, false, false)
+	if grant.NBS1DRX == nil || *grant.NBS1DRX != 4 {
+		t.Fatalf("NB-S1 DRX granted %v when the radio did not report NB-IoT, want 4", grant.NBS1DRX)
 	}
 
 	if grant.ExtendedDRX == nil || grant.ExtendedDRX.Value != 4 {
 		t.Fatalf("WB-S1 eDRX granted %+v, want the requested value", grant.ExtendedDRX)
+	}
+
+	ps, grant = DecidePowerSaving(PowerSavingRequest{}, new(eps.NBS1DRXParameter(4)), false, true)
+	if grant.NBS1DRX != nil || ps.NBS1DRX == nil || *ps.NBS1DRX != 4 {
+		t.Fatalf("periodic TAU granted %v and stored %v, want the stored NB-S1 DRX kept and none granted", grant.NBS1DRX, ps.NBS1DRX)
 	}
 }
 
@@ -206,6 +241,10 @@ func TestNBIoTPaging(t *testing.T) {
 	imsi, _ := strconv.ParseUint(ue.imsiOrEmpty(), 10, 64)
 	if paging.NBIoTUEIdentityIndexValue == nil || uint64(*paging.NBIoTUEIdentityIndexValue) != imsi%4096 {
 		t.Fatalf("NB-IoT UE identity index %v, want IMSI mod 4096", paging.NBIoTUEIdentityIndexValue)
+	}
+
+	if paging.ExtendedUEIdentityIndexValue == nil || uint64(*paging.ExtendedUEIdentityIndexValue) != imsi%16384 {
+		t.Fatalf("extended UE identity index %v, want IMSI mod 16384", paging.ExtendedUEIdentityIndexValue)
 	}
 
 	if string(paging.UERadioCapabilityForPaging) != "\x02" {

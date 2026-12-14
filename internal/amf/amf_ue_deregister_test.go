@@ -16,6 +16,7 @@ import (
 )
 
 type deregisterTestSmf struct {
+	ratChanges            []string
 	barredReleases        []string
 	releaseCalls          []string
 	releaseCauses         []models.SessionReleaseRequest
@@ -68,6 +69,8 @@ func (s *deregisterTestSmf) HandleN1N2TransferFailure(_ context.Context, _ etsi.
 
 	return nil
 }
+
+func (s *deregisterTestSmf) RATChanged(ref string) { s.ratChanges = append(s.ratChanges, ref) }
 
 func (s *deregisterTestSmf) ClearPagingSuppression(_ context.Context, _ etsi.SUPI, _ uint8) error {
 	s.clearSuppressionCalls++

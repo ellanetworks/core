@@ -108,6 +108,13 @@ func openPDNConnection(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 	}
 
 	if ueConn.ESMRequest.Type == eps.RequestTypeEmergency {
+		if ue.NBIoT() {
+			logger.From(ctx, logger.MmeLog).Info("emergency PDN connectivity rejected: emergency bearer services are not available in NB-S1 mode")
+			rejectPDNConnectivity(ctx, ueConn, uint8(pti), eps.ESMCauseServiceOptionNotSupported)
+
+			return nasreply.Handled()
+		}
+
 		config, ok := m.EmergencyConfig(ctx)
 		if !ok {
 			logger.From(ctx, logger.MmeLog).Info("emergency PDN connectivity rejected: no data network serves emergency calls")

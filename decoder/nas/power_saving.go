@@ -52,12 +52,12 @@ func UsageSetting[T ~uint8](v *T) *utils.EnumField {
 func NBDRX[T interface {
 	~uint8
 	CycleT() uint16
-}](p *T) *utils.EnumField {
+}](p *T, unspecified string) *utils.EnumField {
 	if p == nil {
 		return nil
 	}
 
-	name := "cell specific"
+	name := unspecified
 	if t := (*p).CycleT(); t != 0 {
 		name = fmt.Sprintf("T = %d", t)
 	}

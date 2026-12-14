@@ -30,12 +30,12 @@ type PowerSavingRequest struct {
 	ExtendedPeriodicTimer bool
 }
 
-func DecidePowerSaving(req PowerSavingRequest, emergency, nbIoT bool) (PowerSaving, eps.PowerSavingGrant) {
-	ps := PowerSaving{PeriodicTAU: T3412PeriodicTAU}
+func DecidePowerSaving(req PowerSavingRequest, storedNBS1DRX *eps.NBS1DRXParameter, emergency, nbIoT bool) (PowerSaving, eps.PowerSavingGrant) {
+	ps := PowerSaving{PeriodicTAU: T3412PeriodicTAU, NBS1DRX: storedNBS1DRX}
 
 	var grant eps.PowerSavingGrant
 
-	if d := req.NBS1DRX; d != nil && nbIoT {
+	if d := req.NBS1DRX; d != nil {
 		drx := *d
 		if drx.CycleT() == 0 {
 			drx = 0
@@ -166,9 +166,14 @@ func (ue *UeContext) pagingExtendedDRX() *nas.ExtendedDRXParameters {
 }
 
 func (m *MME) pagingCfgFor(ue *UeContext) guard.TimerValue {
+	base := m.pagingCfg
+	if ue.NBIoT() {
+		base.ExpireTime = max(base.ExpireTime, hyperframe)
+	}
+
 	edrx := ue.pagingExtendedDRX()
 	if edrx == nil {
-		return m.pagingCfg
+		return base
 	}
 
 	cycle, window := edrx.WBS1Cycle(), edrx.WBS1PagingTimeWindow()
@@ -177,7 +182,7 @@ func (m *MME) pagingCfgFor(ue *UeContext) guard.TimerValue {
 	}
 
 	if cycle < hyperframe {
-		return m.pagingCfg
+		return base
 	}
 
 	span := cycle + window

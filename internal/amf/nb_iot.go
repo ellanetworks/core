@@ -16,6 +16,12 @@ func (ue *UeContext) NBIoT() bool {
 	return ue.nbIoT.Load()
 }
 
+func (ue *UeContext) setNBIoT(nbIoT bool) {
+	if !ue.nbIoT.Swap(nbIoT) && nbIoT {
+		ue.enteredNBIoT.Store(true)
+	}
+}
+
 func (a *AMF) NBIoTTAI(tai models.Tai) bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -41,11 +47,17 @@ func (a *AMF) RegistrationAreaFor(ue *UeContext, served []models.Tai) []models.T
 		}
 	}
 
-	if len(area) == 0 {
-		return served
+	if len(area) > 0 {
+		return area
 	}
 
-	return area
+	if c := ue.Conn(); c != nil {
+		if _, t := c.ServingLocation(); t.PlmnID != nil {
+			return []models.Tai{t}
+		}
+	}
+
+	return nil
 }
 
 func (ue *UeContext) pagingRadioCapability() *models.UERadioCapabilityForPaging {
@@ -68,4 +80,26 @@ func (a *AMF) NBIoTNGAPTAI(t ngap.TAI) bool {
 	tai, err := taiToModels(t)
 
 	return err == nil && a.NBIoTTAI(*tai)
+}
+
+func (ue *UeContext) UserPlaneResourceLimit() (int, bool) {
+	if !ue.NBIoT() {
+		return 0, false
+	}
+
+	if c := ue.GMMCapability(); c != nil && c.MultipleUP() {
+		return 2, true
+	}
+
+	return 1, true
+}
+
+func (a *AMF) NotifyRATChange(ue *UeContext) {
+	if !ue.enteredNBIoT.Swap(false) {
+		return
+	}
+
+	for _, sc := range ue.SmContextRefs() {
+		a.Session.RATChanged(sc.Ref)
+	}
 }

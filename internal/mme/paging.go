@@ -284,10 +284,11 @@ func (m *MME) buildPaging(ctx context.Context, ue *UeContext) (*s1ap.Paging, err
 	edrx := ue.pagingExtendedDRX()
 
 	paging := &s1ap.Paging{
-		UEIdentityIndexValue: s1ap.Ptr(ueIdentityIndex(ue.imsiOrEmpty())),
-		UEPagingID:           &s1ap.UEPagingID{STMSI: &s1ap.STMSI{MMEC: s1ap.MMECode(mmeCode), MTMSI: s1ap.MTMSI(mtmsi)}},
-		CNDomain:             s1ap.Ptr(s1ap.CNDomainPS),
-		TAIList:              taiList,
+		UEIdentityIndexValue:         s1ap.Ptr(ueIdentityIndex(ue.imsiOrEmpty())),
+		UEPagingID:                   &s1ap.UEPagingID{STMSI: &s1ap.STMSI{MMEC: s1ap.MMECode(mmeCode), MTMSI: s1ap.MTMSI(mtmsi)}},
+		CNDomain:                     s1ap.Ptr(s1ap.CNDomainPS),
+		TAIList:                      taiList,
+		ExtendedUEIdentityIndexValue: s1ap.Ptr(extendedUEIdentityIndex(ue.imsiOrEmpty())),
 		// Replay the eNB-reported paging capability so it can apply paging
 		// optimisations (TS 36.413 §9.1.6.1); omitted when none was reported.
 		UERadioCapabilityForPaging: ue.currentRadioCapabilityForPaging(),
@@ -505,4 +506,10 @@ func (m *MME) CancelBufferedLPPa(supi etsi.SUPI, measID int64) {
 	}
 
 	ue.ClearLPPaBufferedIf(measID)
+}
+
+func extendedUEIdentityIndex(imsi string) s1ap.ExtendedUEIdentityIndexValue {
+	n, _ := strconv.ParseUint(imsi, 10, 64)
+
+	return s1ap.ExtendedUEIdentityIndexValue(n % 16384)
 }
