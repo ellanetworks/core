@@ -103,13 +103,11 @@ Cell identity and E-CID positioning: LPPa on 4G, NRPPa on 5G. GNSS positioning i
 
 ### Public warnings
 
-Ella Core is the cell broadcast centre for its radios. See the [Public Warnings API](api/public_warnings.md) and [Emergency Services](../explanation/emergency_services.md#public-warnings).
+Ella Core is the cell broadcast centre for its radios. See the [Public Warnings API](api/public_warnings.md).
 
-- **Warning systems.** ETWS, CMAS, EU-Alert and KPAS warnings in the local language (TS 23.041 table 9.4.1.2.2-1).
-- **Warning message delivery and cancel.** 4G: Write-Replace Warning and Kill (TS 23.041 §9.1.3.4, TS 36.413 §8.12). 5G: Write-Replace Warning and PWS Cancel (TS 23.041 §9.1.3.5, TS 38.413 §8.9). Concurrent warning messages.
-- **Warning areas.** A list of tracking areas, or every radio.
-- **PWS restart.** Ella Core reloads the active warnings into a radio that sends a PWS Restart Indication (TS 23.007 §15A.1.2, TS 23.527 §7.3).
-- **PWS failure.** Ella Core logs PWS Failure Indications.
+- **Warning systems.** ETWS, CMAS, EU-Alert and KPAS in the local language (TS 23.041 table 9.4.1.2.2-1).
+- **Delivery and cancel.** 4G: Write-Replace Warning and Kill (TS 36.413 §8.12). 5G: Write-Replace Warning and PWS Cancel (TS 38.413 §8.9).
+- **PWS restart.** Active warnings are reloaded into a restarted radio (TS 23.007 §15A.1.2, TS 23.527 §7.3).
 
 ## Limitations
 

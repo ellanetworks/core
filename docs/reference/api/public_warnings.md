@@ -61,8 +61,6 @@ A warning is `finished` once `repetition_period` × `number_of_broadcasts` secon
 
 This path creates a public warning and broadcasts it through the online radios that serve its tracking areas.
 
-Requires the admin or network manager role.
-
 | Method | Path                   |
 | ------ | ---------------------- |
 | POST   | `/api/v1/ran/warnings` |
@@ -152,8 +150,6 @@ This path returns a public warning.
 ## Cancel a Public Warning
 
 This path cancels a public warning and stops its broadcast. The warning stays in the list in the `cancelled` state.
-
-Requires the admin or network manager role.
 
 | Method | Path                        |
 | ------ | --------------------------- |
