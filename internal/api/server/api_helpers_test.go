@@ -657,3 +657,13 @@ func editSlice(url string, client *http.Client, name string, token string, data 
 func deleteSlice(url string, client *http.Client, token string, name string) (int, *DeleteSliceResponse, error) {
 	return apiDo[DeleteSliceResponse](client, "DELETE", url+"/api/v1/slices/"+name, token, nil)
 }
+
+func (*fakeUPFClient) InjectUplink(uint32, uint8, bool, []byte) error { return nil }
+
+func (*fakeAMFCallback) ControlPlaneOnly(etsi.SUPI) bool { return false }
+
+func (*fakeAMFCallback) DeliverDownlinkData(context.Context, etsi.SUPI, uint8, []byte) error {
+	return nil
+}
+
+func (*fakeAMFCallback) PageForControlPlaneData(context.Context, etsi.SUPI, uint8) error { return nil }

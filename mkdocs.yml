@@ -175,6 +175,7 @@ nav:
     - Emergency Services: explanation/emergency_services.md
     - SMS Integration: explanation/sms_integration.md
     - Roaming: explanation/roaming.md
+    - Cellular IoT: explanation/cellular_iot.md
 plugins:
   - search
   - glightbox

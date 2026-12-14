@@ -83,6 +83,7 @@ type Interface uint8
 const (
 	InterfaceAccess Interface = iota
 	InterfaceCore
+	InterfaceCPFunction
 )
 
 // PDI describes the Packet Detection Information for a PDR.
@@ -116,6 +117,7 @@ type EPSBearerRequest struct {
 	RequestedPDNType  uint8
 	RequestType       eps.RequestType
 	Subscription      *APNSubscription
+	ControlPlaneOnly  bool
 }
 
 type APNSubscription struct {

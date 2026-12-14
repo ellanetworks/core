@@ -81,6 +81,7 @@ type UE struct {
 	resyncPending             bool
 	selectedPLMN              *s1ap.PLMNIdentity
 	emergencyBearer           uint8
+	controlPlaneCIoT          bool
 }
 
 func (e *ENB) NewUE(imsi string, k, opc [16]byte) *UE {
@@ -272,6 +273,14 @@ func (ue *UE) attachRequest() (*eps.AttachRequest, error) {
 
 	if ue.smsOnly {
 		attach.AdditionalUpdateType = &eps.AdditionalUpdateType{AUTV: true}
+	}
+
+	if ue.controlPlaneCIoT {
+		if attach.AdditionalUpdateType == nil {
+			attach.AdditionalUpdateType = &eps.AdditionalUpdateType{}
+		}
+
+		attach.AdditionalUpdateType.PNBCIoT = eps.CIoTControlPlane
 	}
 
 	attach.PowerSavingRequest = ue.powerSaving
@@ -741,6 +750,16 @@ func (ue *UE) ueNetworkCapability() eps.UENetworkCapability {
 	if ue.n1Mode {
 		c.HasUMTS = true
 		c.Rest = []byte{0x00, 0x00, 0x20}
+	}
+
+	if ue.controlPlaneCIoT {
+		c.HasUMTS = true
+
+		if len(c.Rest) < 2 {
+			c.Rest = append(c.Rest, make([]byte, 2-len(c.Rest))...)
+		}
+
+		c.Rest[1] |= ciotCapabilityBits
 	}
 
 	return c

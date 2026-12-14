@@ -111,6 +111,7 @@ type UPFClient interface {
 	UpdateFilters(ctx context.Context, policyID string, direction models.Direction, rules []models.FilterRule) error
 	RegisterIPv6Session(ctx context.Context, reg *models.IPv6SessionRegistration) error
 	UnregisterIPv6Session(ctx context.Context, ulTEID uint32) error
+	InjectUplink(teid uint32, qfi uint8, s1u bool, packet []byte) error
 }
 
 // AMFCallback abstracts the SMF → AMF communication.
@@ -127,6 +128,9 @@ type AMFCallback interface {
 	ReleaseEPSBearerIdentities(supi etsi.SUPI, pduSessionID uint8, ref string, ebis []uint8)
 	ExtendedNASTimers(supi etsi.SUPI) bool
 	NBIoT(supi etsi.SUPI) bool
+	ControlPlaneOnly(supi etsi.SUPI) bool
+	PageForControlPlaneData(ctx context.Context, supi etsi.SUPI, pduSessionID uint8) error
+	DeliverDownlinkData(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, packet []byte) error
 }
 
 type MMECallback interface {
@@ -137,6 +141,7 @@ type MMECallback interface {
 	ActivateDedicatedBearer(ctx context.Context, imsi string, req models.DedicatedBearerRequest) error
 	ModifyDedicatedBearer(ctx context.Context, imsi string, ebi uint8, mod models.DedicatedBearerModification) error
 	DeactivateDedicatedBearer(ctx context.Context, imsi string, ebi uint8, sgwTEID uint32) error
+	DeliverDownlinkData(ctx context.Context, imsi string, ebi uint8, packet []byte) error
 }
 
 // Policy contains the QoS parameters and DNN configuration the SMF enforces for

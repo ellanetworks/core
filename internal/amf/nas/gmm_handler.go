@@ -42,6 +42,8 @@ func HandleGmmMessage(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeConte
 		return handleRegistrationRequest(ctx, amfInstance, ue, msg, plain, integrityVerified, arrivedPlain)
 	case *fgs.ServiceRequest:
 		return handleServiceRequest(ctx, amfInstance, ue, plain, integrityVerified)
+	case *fgs.ControlPlaneServiceRequest:
+		return handleControlPlaneServiceRequest(ctx, amfInstance, ue, msg, integrityVerified)
 	case *fgs.ULNASTransport:
 		return handleULNASTransport(ctx, amfInstance, ue, msg)
 	case *fgs.ConfigurationUpdateComplete:

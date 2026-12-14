@@ -122,6 +122,7 @@ func ingestAttachRequest(ctx context.Context, ue *mme.UeContext, ueConn *mme.UeC
 	ue.SetUESecurityCapability(req.UENetworkCapability, req.MSNetworkCapability, mme.MintAuthProofForAttachRequest())
 	ue.CombinedAttach = req.EPSAttachType == eps.AttachTypeCombined
 	ueConn.SMSOnlyRequested = req.AdditionalUpdateType != nil && req.AdditionalUpdateType.AUTV
+	ue.SetCIoT(mme.DecideCIoT(req.UENetworkCapability, req.AdditionalUpdateType))
 	// The DRX parameter is not modelled by the codec, so it arrives among the
 	// message's preserved elements (TS 24.301 §8.2.4.5).
 	ue.DRXParameter = preservedValue(req.Unrecognized, ieiDRXParameter)

@@ -58,6 +58,8 @@ const releaseGuardTimeout = 5 * time.Second
 // capture the returned pointer in a local and reuse it — the pointer may change between
 // calls.
 type UeConn struct {
+	releaseAfterDownlink atomic.Bool
+
 	ranUeNgapID  atomic.Int64
 	AmfUeNgapID  models.AmfUeNgapID
 	HandOverType ngap.HandoverType
@@ -744,7 +746,7 @@ func (a *AMF) deactivateReleasedSessions(ctx context.Context, ueConn *UeConn, am
 		ueConn.Log(ctx).Info("Pdu Session IDs not received from gNB, Releasing the UE Context with SMF using local context")
 
 		for _, sr := range amfUe.SmContextRefs() {
-			if ueConn.N2SessionInactive(sr.PduSessionID) {
+			if ueConn.N2SessionInactive(sr.PduSessionID) && !sr.ControlPlane {
 				ueConn.Log(ctx).Info("Pdu Session is inactive so not sending deactivate to SMF", logger.PDUSessionID(sr.PduSessionID))
 
 				continue
@@ -806,7 +808,7 @@ func (a *AMF) ReleaseUeConnServedBy(ctx context.Context, ueConn *UeConn, served 
 	registered := amfUe.State() == Registered
 	if registered {
 		for _, sr := range amfUe.SmContextRefs() {
-			activeHere := slices.Contains(served, sr.PduSessionID) || !ueConn.N2SessionInactive(sr.PduSessionID)
+			activeHere := slices.Contains(served, sr.PduSessionID) || !ueConn.N2SessionInactive(sr.PduSessionID) || sr.ControlPlane
 			if len(served) > 0 && !activeHere {
 				continue
 			}

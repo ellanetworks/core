@@ -138,6 +138,7 @@ func leaf(v any) (any, bool) {
 }
 
 var bitStringWidths = map[reflect.Type]int{
+	reflect.TypeFor[ngap.DLNASMAC]():                                              16,
 	reflect.TypeFor[ngap.NRCellIdentity]():                                        ngap.NRCellIdentityBits,
 	reflect.TypeFor[ngap.EUTRACellIdentity]():                                     ngap.EUTRACellIdentityBits,
 	reflect.TypeFor[ngap.MessageIdentifier]():                                     16,

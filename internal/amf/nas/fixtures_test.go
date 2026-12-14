@@ -125,6 +125,7 @@ type fakeNGAPSender struct {
 	SentUEContextReleaseCommand            []*ngap.UEContextReleaseCommand
 	SentPDUSessionResourceReleaseCommand   []*ngap.PDUSessionResourceReleaseCommand
 	SentDownlinkUEAssociatedNRPPaTransport []*ngap.DownlinkUEAssociatedNRPPaTransport
+	SentConnectionEstablishmentIndication  []*ngap.ConnectionEstablishmentIndication
 }
 
 func capture[M any](bucket *[]*M, parse func([]byte) (*M, error), value []byte, name string) {
@@ -158,6 +159,8 @@ func (fng *fakeNGAPSender) WriteMsg(b []byte, _ *sctp.SndRcvInfo) (int, error) {
 		capture(&fng.SentPDUSessionResourceReleaseCommand, ngap.ParsePDUSessionResourceReleaseCommand, m.Value, "PDU Session Resource Release Command")
 	case ngap.ProcUEContextRelease:
 		capture(&fng.SentUEContextReleaseCommand, ngap.ParseUEContextReleaseCommand, m.Value, "UE Context Release Command")
+	case ngap.ProcConnectionEstablishmentIndication:
+		capture(&fng.SentConnectionEstablishmentIndication, ngap.ParseConnectionEstablishmentIndication, m.Value, "Connection Establishment Indication")
 	case ngap.ProcDownlinkUEAssociatedNRPPaTransport:
 		capture(&fng.SentDownlinkUEAssociatedNRPPaTransport, ngap.ParseDownlinkUEAssociatedNRPPaTransport, m.Value, "Downlink UE-Associated NRPPa Transport")
 	}
@@ -264,6 +267,8 @@ type SmfReleaseSmContextCall struct {
 }
 
 type fakeSmf struct {
+	BoundControlPlane         []string
+	UplinkData                []smfUplinkPacket
 	Error                     error
 	RATChangedRefs            []string
 	ReleasedSmContext         []string
@@ -522,4 +527,21 @@ func (*fakeSmf) UpdateSmContextN2InfoPduResModifyFail(context.Context, string, [
 
 func (*fakeSmf) UpdateSmContextN2InfoNotify(context.Context, string, []byte) error {
 	return nil
+}
+
+func (s *fakeSmf) BindControlPlane(_ context.Context, ref string) error {
+	s.BoundControlPlane = append(s.BoundControlPlane, ref)
+
+	return nil
+}
+
+func (s *fakeSmf) SendUplinkData(_ context.Context, ref string, packet []byte) error {
+	s.UplinkData = append(s.UplinkData, smfUplinkPacket{Ref: ref, Packet: packet})
+
+	return nil
+}
+
+type smfUplinkPacket struct {
+	Ref    string
+	Packet []byte
 }

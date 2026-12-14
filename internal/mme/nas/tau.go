@@ -317,7 +317,7 @@ func buildTrackingAreaUpdateAccept(ctx context.Context, m *mme.MME, ue *mme.UeCo
 		T3412:                 &t3412,
 		GUTI:                  &guti,
 		TAIList:               &taiList,
-		NetworkFeatureSupport: m.NetworkFeatureSupport(ue.UeNetCap(), m.DecideIMSVoPS(ctx, ue), m.DecideEmergencySupport(ctx, ue)),
+		NetworkFeatureSupport: m.NetworkFeatureSupport(ue.UeNetCap(), ue.CIoT(), m.DecideIMSVoPS(ctx, ue), m.DecideEmergencySupport(ctx, ue)),
 		PowerSavingGrant:      grant,
 	}
 

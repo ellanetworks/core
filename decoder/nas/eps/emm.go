@@ -53,6 +53,7 @@ type EMMMessage struct {
 	UplinkGenericNASTransport   *GenericNASTransport        `json:"uplink_generic_nas_transport,omitempty"`
 	DownlinkNASTransport        *NASTransport               `json:"downlink_nas_transport,omitempty"`
 	UplinkNASTransport          *NASTransport               `json:"uplink_nas_transport,omitempty"`
+	ControlPlaneServiceRequest  *ControlPlaneServiceRequest `json:"control_plane_service_request,omitempty"`
 }
 
 type GUTI struct {
@@ -156,6 +157,8 @@ func buildEMMMessage(b []byte) *EMMMessage {
 		m.DownlinkNASTransport = buildNASTransport(msg.NASMessageContainer, msg.Unrecognized)
 	case *eps.UplinkNASTransport:
 		m.UplinkNASTransport = buildNASTransport(msg.NASMessageContainer, msg.Unrecognized)
+	case *eps.ControlPlaneServiceRequest:
+		m.ControlPlaneServiceRequest = buildControlPlaneServiceRequest(msg)
 	}
 
 	return m

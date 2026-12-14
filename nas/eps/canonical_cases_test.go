@@ -132,7 +132,26 @@ func canonicalCases(t *testing.T) []canonicalCase {
 				EPSBearerIdentity: 5,
 				AccessPointName:   APN("internet"),
 			},
-			order: []canonicalIE{{ieiAPNAMBR, nas.IETLV}, {ieiESMCause, nas.IETV3}, {ieiProtocolConfigurationOptions, nas.IETLV}},
+			order:  []canonicalIE{{ieiAPNAMBR, nas.IETLV}, {ieiESMCause, nas.IETV3}, {ieiProtocolConfigurationOptions, nas.IETLV}, {ieiControlPlaneOnlyIndication, nas.IETV1}},
+			values: map[uint8][]byte{ieiControlPlaneOnlyIndication: {0x01}},
+		},
+		{
+			name: "ControlPlaneServiceRequest (TS 24.301 §8.2.33)",
+			bare: &ControlPlaneServiceRequest{NASKeySetIdentifier: nas.KeySetIdentifier{Value: 1}},
+			order: []canonicalIE{
+				{ieiESMMessageContainer, nas.IETLVE},
+				{ieiNASMessageContainer, nas.IETLV},
+				{ieiEPSBearerContextStatus, nas.IETLV},
+				{ieiDeviceProperties, nas.IETV1},
+				{ieiUERequestType, nas.IETLV},
+				{ieiPagingRestriction, nas.IETLV},
+			},
+			values: map[uint8][]byte{
+				ieiNASMessageContainer: {0x09, 0x01},
+				ieiDeviceProperties:    {0x01},
+				ieiUERequestType:       {0x01},
+				ieiPagingRestriction:   {0x01},
+			},
 		},
 		{
 			name:  "ESMInformationResponse (TS 24.301 §8.3.14)",

@@ -92,6 +92,13 @@ type fakeSessionManager struct {
 	idleTransfers     []idleEPSTransfer
 	idleTransferErr   error
 	concluded         []bearerModificationOutcome
+	boundControlPlane []string
+	uplinkData        []uplinkPacket
+}
+
+type uplinkPacket struct {
+	ref    string
+	packet []byte
 }
 
 type bearerModificationOutcome struct {
@@ -464,6 +471,18 @@ func (f *fakeSessionManager) OpenEPSForwardingTunnel(_ context.Context, ref stri
 
 func (f *fakeSessionManager) CloseEPSForwardingTunnel(_ context.Context, ref string) error {
 	f.forwardingClosed = append(f.forwardingClosed, ref)
+
+	return nil
+}
+
+func (f *fakeSessionManager) BindControlPlane(_ context.Context, ref string) error {
+	f.boundControlPlane = append(f.boundControlPlane, ref)
+
+	return nil
+}
+
+func (f *fakeSessionManager) SendUplinkData(_ context.Context, ref string, packet []byte) error {
+	f.uplinkData = append(f.uplinkData, uplinkPacket{ref: ref, packet: packet})
 
 	return nil
 }

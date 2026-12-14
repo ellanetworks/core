@@ -53,6 +53,9 @@ type AttachResult struct {
 	PowerSaving         eps.PowerSavingGrant
 	T3412               *nas.GPRSTimer2
 	CEModeBRestricted   *s1ap.CEModeBRestricted
+	ControlPlaneOnly    bool
+	CPCIoT              bool
+	S1UData             bool
 }
 
 // Attach drives a full EPS attach for ue (TS 24.301 §5.5.1.2), returning once
@@ -105,6 +108,10 @@ func (e *ENB) finishAttach(ue *UE, enbUEID int64, identityRequested bool, timeou
 }
 
 func (e *ENB) awaitAttachAccept(ue *UE, enbUEID int64, identityRequested bool, timeout time.Duration) (*AttachResult, error) {
+	if ue.controlPlaneCIoT {
+		return e.awaitControlPlaneAttachAccept(ue, enbUEID, identityRequested, timeout)
+	}
+
 	icsFrame, err := e.WaitForMessage(enbUEID, Initiating, s1ap.ProcInitialContextSetup, timeout)
 	if err != nil {
 		return nil, fmt.Errorf("await Initial Context Setup Request: %w", err)
@@ -193,43 +200,51 @@ func (e *ENB) awaitAttachAccept(ue *UE, enbUEID int64, identityRequested bool, t
 		CEModeBRestricted: ics.CEModeBRestricted,
 	}
 
-	if act, err := eps.ParseActivateDefaultEPSBearerContextRequest(accept.ESMMessageContainer); err == nil {
-		res.QCI = act.EPSQoS.QCI
-		res.ESMCause = act.Cause
+	res.applyDefaultBearer(accept.ESMMessageContainer)
 
-		res.APN = string(act.AccessPointName)
+	return res, nil
+}
 
-		for _, pco := range []*nas.ProtocolConfigurationOptions{act.ProtocolConfigurationOptions, act.ExtendedProtocolConfigurationOptions} {
-			if pco != nil {
-				res.PCSCF = append(res.PCSCF, pco.PCSCFAddresses()...)
-			}
-		}
+func (res *AttachResult) applyDefaultBearer(esm []byte) {
+	act, err := eps.ParseActivateDefaultEPSBearerContextRequest(esm)
+	if err != nil {
+		return
+	}
 
-		if act.APNAMBR != nil {
-			dlKbps, ulKbps, _ := act.APNAMBR.Kbps()
-			res.SessAmbrDownlinkBps, res.SessAmbrUplinkBps = dlKbps*1000, ulKbps*1000
-		}
+	res.QCI = act.EPSQoS.QCI
+	res.ControlPlaneOnly = act.ControlPlaneOnly
+	res.ESMCause = act.Cause
 
-		{
-			pdn := act.PDNAddress
-			res.PDNType = eps.PDNType(uint8(pdn.PDNType))
+	res.APN = string(act.AccessPointName)
 
-			if pdn.IPv4 != ([4]byte{}) {
-				res.UEIPv4 = netip.AddrFrom4(pdn.IPv4).String()
-			}
-
-			if pdn.IPv6IID != ([8]byte{}) {
-				// The PDN address carries only the interface identifier; the UE
-				// forms a link-local from it and obtains the global prefix via
-				// the UPF's Router Advertisement (SLAAC).
-				a := [16]byte{0: 0xfe, 1: 0x80}
-				copy(a[8:], pdn.IPv6IID[:])
-				res.UEIPv6 = netip.AddrFrom16(a).String()
-			}
+	for _, pco := range []*nas.ProtocolConfigurationOptions{act.ProtocolConfigurationOptions, act.ExtendedProtocolConfigurationOptions} {
+		if pco != nil {
+			res.PCSCF = append(res.PCSCF, pco.PCSCFAddresses()...)
 		}
 	}
 
-	return res, nil
+	if act.APNAMBR != nil {
+		dlKbps, ulKbps, _ := act.APNAMBR.Kbps()
+		res.SessAmbrDownlinkBps, res.SessAmbrUplinkBps = dlKbps*1000, ulKbps*1000
+	}
+
+	{
+		pdn := act.PDNAddress
+		res.PDNType = eps.PDNType(uint8(pdn.PDNType))
+
+		if pdn.IPv4 != ([4]byte{}) {
+			res.UEIPv4 = netip.AddrFrom4(pdn.IPv4).String()
+		}
+
+		if pdn.IPv6IID != ([8]byte{}) {
+			// The PDN address carries only the interface identifier; the UE
+			// forms a link-local from it and obtains the global prefix via
+			// the UPF's Router Advertisement (SLAAC).
+			a := [16]byte{0: 0xfe, 1: 0x80}
+			copy(a[8:], pdn.IPv6IID[:])
+			res.UEIPv6 = netip.AddrFrom16(a).String()
+		}
+	}
 }
 
 func (e *ENB) attachUntilSecured(ue *UE, timeout time.Duration) (enbUEID int64, identityRequested bool, err error) {

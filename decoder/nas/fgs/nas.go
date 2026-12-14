@@ -46,6 +46,7 @@ type GmmMessage struct {
 	GMMStatus                          *GMMCauseOnly                       `json:"gmm_status,omitempty"`
 	SecurityModeReject                 *GMMCauseOnly                       `json:"security_mode_reject,omitempty"`
 	NotificationResponse               *NotificationResponse               `json:"notification_response,omitempty"`
+	ControlPlaneServiceRequest         *ControlPlaneServiceRequest         `json:"control_plane_service_request,omitempty"`
 }
 
 type GsmHeader struct {
@@ -252,6 +253,8 @@ func buildGmmMessage(raw []byte) *GmmMessage {
 		gmmMessage.SecurityModeComplete = buildSecurityModeComplete(msg)
 	case *fgs.ServiceRequest:
 		gmmMessage.ServiceRequest = buildServiceRequest(msg)
+	case *fgs.ControlPlaneServiceRequest:
+		gmmMessage.ControlPlaneServiceRequest = buildControlPlaneServiceRequest(msg)
 	case *fgs.ServiceAccept:
 		gmmMessage.ServiceAccept = buildServiceAccept(msg)
 	case *fgs.ServiceReject:

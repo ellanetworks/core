@@ -58,6 +58,7 @@ func BuildGSMPDUSessionEstablishmentAccept(
 	addrs *PDUSessionAddresses,
 	alwaysOn *bool,
 	epsBearerIdentity uint8,
+	controlPlaneOnly bool,
 ) ([]byte, error) {
 	pduSessionType := fgs.PDUSessionTypeIPv4
 	if addrs != nil {
@@ -97,6 +98,7 @@ func BuildGSMPDUSessionEstablishmentAccept(
 		QoSFlowDescriptions: fgs.QoSFlowDescriptions{flow},
 		AlwaysOn:            alwaysOn,
 		DNN:                 dnnIE,
+		ControlPlaneOnly:    controlPlaneOnly,
 	}
 
 	if addrs != nil {

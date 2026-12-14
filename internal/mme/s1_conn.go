@@ -68,6 +68,7 @@ type UeConn struct {
 	HashMMERequired           bool
 	esmInfoWait               atomic.Pointer[ESMInfoWait]
 	resyncTried               atomic.Bool
+	releaseAfterDownlink      atomic.Bool
 	releaseCause              atomic.Pointer[s1ap.Cause]
 	AttachRequestPlain        []byte
 	AttachAcceptPlain         []byte

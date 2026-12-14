@@ -24,24 +24,25 @@ const (
 	NGAPProcedureDownlinkRANConfigurationTransfer  NGAPProcedure = "DownlinkRANConfigurationTransfer"
 
 	// UE-associated NGAP procedures
-	NGAPProcedureInitialContextSetupRequest       NGAPProcedure = "InitialContextSetupRequest"
-	NGAPProcedurePDUSessionResourceModifyRequest  NGAPProcedure = "PDUSessionResourceModifyRequest"
-	NGAPProcedurePDUSessionResourceModifyConfirm  NGAPProcedure = "PDUSessionResourceModifyConfirm"
-	NGAPProcedurePDUSessionResourceSetupRequest   NGAPProcedure = "PDUSessionResourceSetupRequest"
-	NGAPProcedurePDUSessionResourceReleaseCommand NGAPProcedure = "PDUSessionResourceReleaseCommand"
-	NGAPProcedureDownlinkNASTransport             NGAPProcedure = "DownlinkNASTransport"
-	NGAPProcedureLocationReportingControl         NGAPProcedure = "LocationReportingControl"
-	NGAPProcedurePathSwitchRequestFailure         NGAPProcedure = "PathSwitchRequestFailure"
-	NGAPProcedurePathSwitchRequestAcknowledge     NGAPProcedure = "PathSwitchRequestAcknowledge"
-	NGAPProcedureHandoverRequest                  NGAPProcedure = "HandoverRequest"
-	NGAPProcedureHandoverCommand                  NGAPProcedure = "HandoverCommand"
-	NGAPProcedureHandoverCancelAcknowledge        NGAPProcedure = "HandoverCancelAcknowledge"
-	NGAPProcedureHandoverPreparationFailure       NGAPProcedure = "HandoverPreparationFailure"
-	NGAPProcedureUEContextReleaseCommand          NGAPProcedure = "UEContextReleaseCommand"
-	NGAPProcedureUEContextModificationRequest     NGAPProcedure = "UEContextModificationRequest"
-	NGAPProcedureDownlinkNRPPaTransport           NGAPProcedure = "DownlinkNRPPaTransport"
-	NGAPProcedureDownlinkRANStatusTransfer        NGAPProcedure = "DownlinkRANStatusTransfer"
-	NGAPProcedureTraceStart                       NGAPProcedure = "TraceStart"
+	NGAPProcedureInitialContextSetupRequest        NGAPProcedure = "InitialContextSetupRequest"
+	NGAPProcedurePDUSessionResourceModifyRequest   NGAPProcedure = "PDUSessionResourceModifyRequest"
+	NGAPProcedurePDUSessionResourceModifyConfirm   NGAPProcedure = "PDUSessionResourceModifyConfirm"
+	NGAPProcedurePDUSessionResourceSetupRequest    NGAPProcedure = "PDUSessionResourceSetupRequest"
+	NGAPProcedurePDUSessionResourceReleaseCommand  NGAPProcedure = "PDUSessionResourceReleaseCommand"
+	NGAPProcedureDownlinkNASTransport              NGAPProcedure = "DownlinkNASTransport"
+	NGAPProcedureConnectionEstablishmentIndication NGAPProcedure = "ConnectionEstablishmentIndication"
+	NGAPProcedureLocationReportingControl          NGAPProcedure = "LocationReportingControl"
+	NGAPProcedurePathSwitchRequestFailure          NGAPProcedure = "PathSwitchRequestFailure"
+	NGAPProcedurePathSwitchRequestAcknowledge      NGAPProcedure = "PathSwitchRequestAcknowledge"
+	NGAPProcedureHandoverRequest                   NGAPProcedure = "HandoverRequest"
+	NGAPProcedureHandoverCommand                   NGAPProcedure = "HandoverCommand"
+	NGAPProcedureHandoverCancelAcknowledge         NGAPProcedure = "HandoverCancelAcknowledge"
+	NGAPProcedureHandoverPreparationFailure        NGAPProcedure = "HandoverPreparationFailure"
+	NGAPProcedureUEContextReleaseCommand           NGAPProcedure = "UEContextReleaseCommand"
+	NGAPProcedureUEContextModificationRequest      NGAPProcedure = "UEContextModificationRequest"
+	NGAPProcedureDownlinkNRPPaTransport            NGAPProcedure = "DownlinkNRPPaTransport"
+	NGAPProcedureDownlinkRANStatusTransfer         NGAPProcedure = "DownlinkRANStatusTransfer"
+	NGAPProcedureTraceStart                        NGAPProcedure = "TraceStart"
 )
 
 func GetSCTPStreamID(msgType NGAPProcedure) (uint16, error) {
@@ -55,7 +56,7 @@ func GetSCTPStreamID(msgType NGAPProcedure) (uint16, error) {
 		return 0, nil
 
 	case NGAPProcedureInitialContextSetupRequest, NGAPProcedureUEContextReleaseCommand,
-		NGAPProcedureDownlinkNASTransport, NGAPProcedurePDUSessionResourceSetupRequest,
+		NGAPProcedureDownlinkNASTransport, NGAPProcedureConnectionEstablishmentIndication, NGAPProcedurePDUSessionResourceSetupRequest,
 		NGAPProcedurePDUSessionResourceReleaseCommand, NGAPProcedureHandoverRequest,
 		NGAPProcedureHandoverCommand, NGAPProcedureHandoverPreparationFailure,
 		NGAPProcedurePathSwitchRequestAcknowledge, NGAPProcedurePDUSessionResourceModifyRequest,

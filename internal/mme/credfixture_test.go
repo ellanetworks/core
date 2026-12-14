@@ -473,3 +473,7 @@ func (f *fakeSessionManager) releaseCausesSnapshot() []models.SessionReleaseRequ
 
 	return slices.Clone(f.releaseCauses)
 }
+
+func (f *fakeSessionManager) BindControlPlane(_ context.Context, _ string) error { return nil }
+
+func (f *fakeSessionManager) SendUplinkData(_ context.Context, _ string, _ []byte) error { return nil }

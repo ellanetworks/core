@@ -63,6 +63,9 @@ const (
 	ieiUEStatus                       uint8 = 0x6D
 	ieiExtendedDRXParameters          uint8 = 0x6E
 	ieiUEAdditionalSecurityCap        uint8 = 0x6F
+	ieiNASMessageContainer            uint8 = 0x67
+	ieiUERequestType                  uint8 = 0x29
+	ieiPagingRestriction              uint8 = 0x28
 
 	// Type-1 (TV, ½ octet) IEs: the IEI is the high nibble, the value the low nibble.
 	ieiTMSIStatus              uint8 = 0x90

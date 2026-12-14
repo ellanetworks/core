@@ -90,6 +90,8 @@ type PdnConnection struct {
 	SgwN3IPv6     netip.Addr   // S-GW S1-U IPv6 N3 endpoint, when the N3 has one
 	EnbFTEID      models.FTEID // eNB S1-U endpoint, learned from the ICS Response
 
+	ControlPlaneOnly bool
+
 	// Deactivating is set while an EPS bearer deactivation (reactivation
 	// requested) is in flight, so a duplicate reconcile does not re-send it.
 	Deactivating bool
@@ -220,6 +222,7 @@ type UeContext struct {
 
 	extendedNASTimers atomic.Bool
 	nbIoT             atomic.Bool
+	ciot              CIoT
 
 	paging pagingProc
 
@@ -513,7 +516,7 @@ func (ue *UeContext) publishPDNLocked(ebi uint8, apn string, bearer models.EPSBe
 		ue.Pdns = make(map[uint8]*PdnConnection)
 	}
 
-	p := &PdnConnection{Ebi: ebi}
+	p := &PdnConnection{Ebi: ebi, ControlPlaneOnly: ue.ciot.ControlPlane}
 
 	fillBearerLocked(p, apn, bearer)
 

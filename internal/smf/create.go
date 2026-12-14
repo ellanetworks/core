@@ -230,6 +230,7 @@ func (s *SMF) CreateSmContext(ctx context.Context, supi etsi.SUPI, pduSessionID 
 
 		MaxPacketFilters: requestedMaxPacketFilters(req),
 		BackoffAllowed:   !emergencyRequest(requestType) && !highPriorityAccess(ctx),
+		ControlPlaneOnly: s.amf != nil && s.amf.ControlPlaneOnly(supi),
 	})
 	hplmnBound = hplmnSub != nil && sc != nil
 
@@ -425,19 +426,30 @@ func (s *SMF) sendPduSessionEstablishmentAccept(
 
 	smContext.Mutex.Lock()
 	smContext.establishmentPTI = pti
-	smContext.establishmentOutstanding = true
+	smContext.establishmentOutstanding = !smContext.ControlPlaneOnly
 	smContext.Mutex.Unlock()
 
 	smContext.Mutex.Lock()
 	mapped := smContext.hplmnSnssaiLocked()
 	smContext.Mutex.Unlock()
 
-	n1Msg, err := smfNas.BuildGSMPDUSessionEstablishmentAccept(&policy.Ambr, &policy.QosData, smContext.PDUSessionID, pti, smContext.Snssai, mapped, smContext.Dnn, pco, policy.DNS, policy.PCSCF, policy.MTU, cause, addrs, alwaysOn, epsBearerIdentity)
+	n1Msg, err := smfNas.BuildGSMPDUSessionEstablishmentAccept(&policy.Ambr, &policy.QosData, smContext.PDUSessionID, pti, smContext.Snssai, mapped, smContext.Dnn, pco, policy.DNS, policy.PCSCF, policy.MTU, cause, addrs, alwaysOn, epsBearerIdentity, smContext.ControlPlaneOnly)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "failed to build PDU session establishment accept")
 
 		return fmt.Errorf("build GSM PDUSessionEstablishmentAccept failed: %v", err)
+	}
+
+	if smContext.ControlPlaneOnly {
+		if err := s.amf.TransferN1(ctx, smContext.Supi, n1Msg, smContext.PDUSessionID); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "failed to transfer N1 message")
+
+			return fmt.Errorf("failed to send the PDU session establishment accept: %v", err)
+		}
+
+		return s.BindControlPlane(ctx, smContext.Ref)
 	}
 
 	ngapPDUType := nasToNgapPDUSessionType(smContext.PDUSessionType)

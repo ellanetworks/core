@@ -308,6 +308,14 @@ var typedCodecs = map[typedKey]func([]byte) (typedMessage, error){
 
 		return m, nil
 	},
+	{TriggeringInitiatingMessage, ProcConnectionEstablishmentIndication}: func(v []byte) (typedMessage, error) {
+		m, err := ParseConnectionEstablishmentIndication(v)
+		if err != nil {
+			return nil, err
+		}
+
+		return m, nil
+	},
 	{TriggeringInitiatingMessage, ProcDownlinkNASTransport}: func(v []byte) (typedMessage, error) {
 		m, err := ParseDownlinkNASTransport(v)
 		if err != nil {
@@ -576,6 +584,7 @@ var typedCodecs = map[typedKey]func([]byte) (typedMessage, error){
 
 func sampleMessages() []typedMessage {
 	return []typedMessage{
+		&ConnectionEstablishmentIndication{MMEUES1APID: new(MMEUES1APID), ENBUES1APID: new(ENBUES1APID)},
 		&DownlinkNASTransport{NASPDU: NASPDU{0x07}},
 		&DownlinkUEAssociatedLPPaTransport{},
 		&ENBConfigurationUpdate{},

@@ -459,6 +459,28 @@ func TestWireCriticality(t *testing.T) {
 			},
 		},
 		{
+			"ConnectionEstablishmentIndication §9.2.2.11",
+			goldConnectionEstablishmentIndicationAllIEs().encodeBody,
+			[]wireIE{
+				{IDAMFUENGAPID, CriticalityReject},
+				{IDRANUENGAPID, CriticalityReject},
+				{IDUERadioCapability, CriticalityIgnore},
+				{IDEndIndication, CriticalityIgnore},
+				{IDSNSSAI, CriticalityIgnore},
+				{IDAllowedNSSAI, CriticalityIgnore},
+				{IDUEDifferentiationInfo, CriticalityIgnore},
+				{IDDLCPSecurityInformation, CriticalityIgnore},
+				{IDNBIoTUEPriority, CriticalityIgnore},
+				{IDEnhancedCoverageRestriction, CriticalityIgnore},
+				{IDCEmodeBrestricted, CriticalityIgnore},
+				{IDUERadioCapabilityID, CriticalityReject},
+				{IDMaskedIMEISV, CriticalityIgnore},
+				{IDOldAMF, CriticalityReject},
+				{IDPartiallyAllowedNSSAI, CriticalityIgnore},
+				{IDExtendedOldAMF, CriticalityIgnore},
+			},
+		},
+		{
 			"InitialUEMessage §9.2.5.1 GUAMI, GUAMI Type, Requested NSSAI",
 			goldInitialUEMessageFemto().encodeBody,
 			[]wireIE{

@@ -17,3 +17,4 @@ The following explanations provide context and clarification on key-topics relat
 - [Emergency Services](emergency_services.md)
 - [SMS Integration](sms_integration.md)
 - [Roaming](roaming.md)
+- [Cellular IoT](cellular_iot.md)

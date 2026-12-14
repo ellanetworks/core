@@ -458,6 +458,7 @@ type N3N6EntrypointUrrKey struct {
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
 	N3N6EntrypointMapClassifierScratch         = "classifier_scratch"
+	N3N6EntrypointMapCpDeliveryMap             = "cp_delivery_map"
 	N3N6EntrypointMapCsumScratch               = "csum_scratch"
 	N3N6EntrypointMapDlBufferCountersMap       = "dl_buffer_counters_map"
 	N3N6EntrypointMapDlBufferMap               = "dl_buffer_map"
@@ -574,6 +575,7 @@ type N3N6EntrypointProgramSpecs struct {
 // It can be passed ebpf.CollectionSpec.Assign.
 type N3N6EntrypointMapSpecs struct {
 	ClassifierScratch         *ebpf.MapSpec `ebpf:"classifier_scratch"`
+	CpDeliveryMap             *ebpf.MapSpec `ebpf:"cp_delivery_map"`
 	CsumScratch               *ebpf.MapSpec `ebpf:"csum_scratch"`
 	DlBufferCountersMap       *ebpf.MapSpec `ebpf:"dl_buffer_counters_map"`
 	DlBufferMap               *ebpf.MapSpec `ebpf:"dl_buffer_map"`
@@ -656,6 +658,7 @@ func (o *N3N6EntrypointObjects) Close() error {
 // It can be passed to LoadN3N6EntrypointObjects or ebpf.CollectionSpec.LoadAndAssign.
 type N3N6EntrypointMaps struct {
 	ClassifierScratch         *ebpf.Map `ebpf:"classifier_scratch"`
+	CpDeliveryMap             *ebpf.Map `ebpf:"cp_delivery_map"`
 	CsumScratch               *ebpf.Map `ebpf:"csum_scratch"`
 	DlBufferCountersMap       *ebpf.Map `ebpf:"dl_buffer_counters_map"`
 	DlBufferMap               *ebpf.Map `ebpf:"dl_buffer_map"`
@@ -702,6 +705,7 @@ type N3N6EntrypointMaps struct {
 func (m *N3N6EntrypointMaps) Close() error {
 	return _N3N6EntrypointClose(
 		m.ClassifierScratch,
+		m.CpDeliveryMap,
 		m.CsumScratch,
 		m.DlBufferCountersMap,
 		m.DlBufferMap,

@@ -80,7 +80,7 @@ struct {
  * references them and n3_bpf.h may be processed first by clang-tidy. */
 enum ctx_action send_to_gtp_tunnel(struct packet_context *ctx,
 				   const struct far_info *far,
-				   __u8 tos, __u8 qfi);
+				   __u8 tos, __u8 qfi, __u64 seid);
 
 /*
  * fe80::/10 is rejected, so a future link-local-sourced feature (NS/NA proxy,
@@ -285,7 +285,7 @@ local_switch_to_ue(struct packet_context *ctx, const struct pdr_info *dl_pdr,
 		     FLOW_DOWNLINK, ALLOW);
 
 	enum ctx_action tunnel_ret = send_to_gtp_tunnel(
-		ctx, &sel->target.far, tos, sel->target.qer.qfi);
+		ctx, &sel->target.far, tos, sel->target.qer.qfi, sel->seid);
 
 	if (ctx_action_forwards(tunnel_ret)) {
 		ctx->statistics->byte_counter.bytes += frame_bytes;

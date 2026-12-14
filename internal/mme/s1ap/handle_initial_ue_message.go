@@ -105,6 +105,13 @@ func HandleInitialUEMessage(ctx context.Context, m *mme.MME, radio *mme.Radio, v
 		return
 	}
 
+	if initialEMMMessageIs(nas, eps.MsgControlPlaneServiceRequest) {
+		c.SendDownlinkMessage(ctx, &eps.ServiceReject{Cause: eps.EMMCauseUEIdentityCannotBeDerived})
+		m.ReleaseAnsweredBareConn(ctx, c, mme.CauseNASUnspecified)
+
+		return
+	}
+
 	logger.From(ctx, logger.MmeLog).Debug("dropping non-Attach Initial UE Message",
 		logger.ENBUeS1apID(uint32(msg.ENBUES1APID)))
 
@@ -152,6 +159,10 @@ func ownOldGUTIMTMSI(ctx context.Context, m *mme.MME, nas []byte) (uint32, bool)
 }
 
 func isTrackingAreaUpdate(nas []byte) bool {
+	return initialEMMMessageIs(nas, eps.MsgTrackingAreaUpdateRequest)
+}
+
+func initialEMMMessageIs(nas []byte, want eps.MessageType) bool {
 	if len(nas) < 2 {
 		return false
 	}
@@ -177,5 +188,5 @@ func isTrackingAreaUpdate(nas []byte) bool {
 
 	mt, err := eps.PeekMessageType(body)
 
-	return err == nil && mt == eps.MsgTrackingAreaUpdateRequest
+	return err == nil && mt == want
 }

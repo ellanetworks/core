@@ -34,15 +34,28 @@ type GUTI5GContent struct {
 }
 
 type NetworkFeatureSupport5GS struct {
-	Emc          uint8 `json:"emc"`
-	EmcN3        uint8 `json:"emc_n3"`
-	Emf          uint8 `json:"emf"`
-	ImsVoPS      uint8 `json:"ims_vops"`
-	IwkN26       uint8 `json:"iwk_n26"`
-	Mcsi         uint8 `json:"mcsi"`
-	Mpsi         uint8 `json:"mpsi"`
-	IMSVoPS3GPP  uint8 `json:"ims_vops_3gpp"`
-	IMSVoPSN3GPP uint8 `json:"ims_vops_n3gpp"`
+	Emc                uint8 `json:"emc"`
+	EmcN3              uint8 `json:"emc_n3"`
+	Emf                uint8 `json:"emf"`
+	ImsVoPS            uint8 `json:"ims_vops"`
+	IwkN26             uint8 `json:"iwk_n26"`
+	Mcsi               uint8 `json:"mcsi"`
+	Mpsi               uint8 `json:"mpsi"`
+	IMSVoPS3GPP        uint8 `json:"ims_vops_3gpp"`
+	IMSVoPSN3GPP       uint8 `json:"ims_vops_n3gpp"`
+	RestrictEC         uint8 `json:"restrict_ec,omitempty"`
+	CPCIoT5G           uint8 `json:"5g_cp_ciot,omitempty"`
+	N3DataNotSupported uint8 `json:"n3_data_not_supported,omitempty"`
+	IPHCCPCIoT5G       uint8 `json:"5g_iphc_cp_ciot,omitempty"`
+	UPCIoT5G           uint8 `json:"5g_up_ciot,omitempty"`
+	LCS5G              uint8 `json:"5g_lcs,omitempty"`
+	ATSIND             uint8 `json:"ats_ind,omitempty"`
+	EHCCPCIoT5G        uint8 `json:"5g_ehc_cp_ciot,omitempty"`
+	NCR                uint8 `json:"ncr,omitempty"`
+	PIV                uint8 `json:"piv,omitempty"`
+	RPR                uint8 `json:"rpr,omitempty"`
+	PR                 uint8 `json:"pr,omitempty"`
+	UNPER              uint8 `json:"un_per,omitempty"`
 }
 
 type SNSSAI struct {
@@ -202,14 +215,27 @@ func nssai(list fgs.NSSAI) []SNSSAI {
 
 func networkFeatureSupport(nfs fgs.NetworkFeatureSupport) NetworkFeatureSupport5GS {
 	return NetworkFeatureSupport5GS{
-		Emc:          nfs.EMC,
-		Emf:          nfs.EMF,
-		IwkN26:       b2u(nfs.IWKN26),
-		Mpsi:         b2u(nfs.MPSI),
-		EmcN3:        b2u(nfs.EMCN3),
-		Mcsi:         b2u(nfs.MCSI),
-		IMSVoPS3GPP:  b2u(nfs.IMSVoPS3GPP),
-		IMSVoPSN3GPP: b2u(nfs.IMSVoPSN3GPP),
+		Emc:                nfs.EMC,
+		Emf:                nfs.EMF,
+		IwkN26:             b2u(nfs.IWKN26),
+		Mpsi:               b2u(nfs.MPSI),
+		EmcN3:              b2u(nfs.EMCN3),
+		Mcsi:               b2u(nfs.MCSI),
+		IMSVoPS3GPP:        b2u(nfs.IMSVoPS3GPP),
+		IMSVoPSN3GPP:       b2u(nfs.IMSVoPSN3GPP),
+		RestrictEC:         nfs.RestrictEC,
+		CPCIoT5G:           b2u(nfs.CPCIoT5G),
+		N3DataNotSupported: b2u(nfs.N3DataNotSupported),
+		IPHCCPCIoT5G:       b2u(nfs.IPHCCPCIoT5G),
+		UPCIoT5G:           b2u(nfs.UPCIoT5G),
+		LCS5G:              b2u(nfs.LCS5G),
+		ATSIND:             b2u(nfs.ATSIND),
+		EHCCPCIoT5G:        b2u(nfs.EHCCPCIoT5G),
+		NCR:                b2u(nfs.NCR),
+		PIV:                b2u(nfs.PIV),
+		RPR:                b2u(nfs.RPR),
+		PR:                 b2u(nfs.PR),
+		UNPER:              b2u(nfs.UNPER),
 	}
 }
 

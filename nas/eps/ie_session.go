@@ -25,6 +25,9 @@ const (
 	ieiRequiredTrafficFlowQoS uint8 = 0x5B
 	ieiAPNAMBR                uint8 = 0x5E
 	ieiBackoffTimerValue      uint8 = 0x37
+
+	ieiReleaseAssistanceIndication uint8 = 0xF0
+	ieiControlPlaneOnlyIndication  uint8 = 0x90
 )
 
 // These IE codecs produce/consume the *value part* of an information element

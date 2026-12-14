@@ -339,6 +339,7 @@ func BuildRegistrationAccept(
 			HasOctet4:   true,
 			EMCN3:       nfs.EmcN3 != 0,
 			MCSI:        nfs.Mcsi != 0,
+			CPCIoT5G:    ue.CIoT().ControlPlane,
 		}
 	}
 

@@ -7585,6 +7585,60 @@ func (dAPSRequestInfoDAPSIndicator DAPSRequestInfoDAPSIndicator) Diagnose(*apimp
 	return !enumDAPSRequestInfoDAPSIndicator.Known(dAPSRequestInfoDAPSIndicator)
 }
 
+func (dLCPSecurityInformation *DLCPSecurityInformation) MarshalPER(w *per.Writer, enc per.Encoding) error {
+	ext := apimpl.ExtensionFields(extIEsDLCPSecurityInformation, dLCPSecurityInformation, dLCPSecurityInformation.iEExtensions)
+	w.WriteBit(dLCPSecurityInformation.extensions.Present())
+	w.WriteBit(len(ext) > 0)
+	if err := dLCPSecurityInformation.DLNASMAC.MarshalPER(w, enc); err != nil {
+		return err
+	}
+	if len(ext) > 0 {
+		if err := apimpl.EncodeExtensionContainer(profile, w, enc, ext); err != nil {
+			return err
+		}
+	}
+	if dLCPSecurityInformation.extensions.Present() {
+		if err := dLCPSecurityInformation.extensions.MarshalPER(w, enc); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (dLCPSecurityInformation *DLCPSecurityInformation) UnmarshalPER(r *per.Reader, enc per.Encoding) error {
+	*dLCPSecurityInformation = DLCPSecurityInformation{}
+	extBit, err := r.ReadBit()
+	if err != nil {
+		return err
+	}
+	p_iEExtensions, err := r.ReadBit()
+	if err != nil {
+		return err
+	}
+	if err := (&dLCPSecurityInformation.DLNASMAC).UnmarshalPER(r, enc); err != nil {
+		return err
+	}
+	if p_iEExtensions {
+		if err := apimpl.DecodeExtensionContainer(profile, r, enc, extIEsDLCPSecurityInformation, dLCPSecurityInformation, &dLCPSecurityInformation.iEExtensions); err != nil {
+			return err
+		}
+	}
+	if extBit {
+		if err := dLCPSecurityInformation.extensions.UnmarshalPER(r, enc); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var extIEsDLCPSecurityInformation []apimpl.IESpec[ProtocolIEID, DLCPSecurityInformation]
+
+func (dLCPSecurityInformation *DLCPSecurityInformation) Diagnose(d *apimpl.Diagnosis[ProtocolIEID]) bool {
+	notComprehended := false
+	apimpl.DiagnoseExtensions(d, extIEsDLCPSecurityInformation, dLCPSecurityInformation, &dLCPSecurityInformation.iEExtensions)
+	return notComprehended
+}
+
 func (dLForwarding DLForwarding) MarshalPER(w *per.Writer, enc per.Encoding) error {
 	return enumDLForwarding.Encode(w, enc, dLForwarding)
 }
@@ -45305,6 +45359,26 @@ func (compositeAvailableCapacity CompositeAvailableCapacity) Equal(y CompositeAv
 		compositeAvailableCapacity.extensions == y.extensions
 }
 
+func (connectionEstablishmentIndication ConnectionEstablishmentIndication) Equal(y ConnectionEstablishmentIndication) bool {
+	return connectionEstablishmentIndication.AMFUENGAPID == y.AMFUENGAPID &&
+		connectionEstablishmentIndication.RANUENGAPID == y.RANUENGAPID &&
+		connectionEstablishmentIndication.UERadioCapability.Equal(y.UERadioCapability) &&
+		(connectionEstablishmentIndication.EndIndication == nil) == (y.EndIndication == nil) && (connectionEstablishmentIndication.EndIndication == nil || (*connectionEstablishmentIndication.EndIndication) == *y.EndIndication) &&
+		(connectionEstablishmentIndication.SNSSAI == nil) == (y.SNSSAI == nil) && (connectionEstablishmentIndication.SNSSAI == nil || (*connectionEstablishmentIndication.SNSSAI).Equal(*y.SNSSAI)) &&
+		connectionEstablishmentIndication.AllowedNSSAI.Equal(y.AllowedNSSAI) &&
+		(connectionEstablishmentIndication.UEDifferentiationInfo == nil) == (y.UEDifferentiationInfo == nil) && (connectionEstablishmentIndication.UEDifferentiationInfo == nil || (*connectionEstablishmentIndication.UEDifferentiationInfo).Equal(*y.UEDifferentiationInfo)) &&
+		(connectionEstablishmentIndication.DLCPSecurityInformation == nil) == (y.DLCPSecurityInformation == nil) && (connectionEstablishmentIndication.DLCPSecurityInformation == nil || (*connectionEstablishmentIndication.DLCPSecurityInformation).Equal(*y.DLCPSecurityInformation)) &&
+		(connectionEstablishmentIndication.NBIoTUEPriority == nil) == (y.NBIoTUEPriority == nil) && (connectionEstablishmentIndication.NBIoTUEPriority == nil || (*connectionEstablishmentIndication.NBIoTUEPriority) == *y.NBIoTUEPriority) &&
+		(connectionEstablishmentIndication.EnhancedCoverageRestriction == nil) == (y.EnhancedCoverageRestriction == nil) && (connectionEstablishmentIndication.EnhancedCoverageRestriction == nil || (*connectionEstablishmentIndication.EnhancedCoverageRestriction) == *y.EnhancedCoverageRestriction) &&
+		(connectionEstablishmentIndication.CEmodeBrestricted == nil) == (y.CEmodeBrestricted == nil) && (connectionEstablishmentIndication.CEmodeBrestricted == nil || (*connectionEstablishmentIndication.CEmodeBrestricted) == *y.CEmodeBrestricted) &&
+		(connectionEstablishmentIndication.UERadioCapabilityID == nil) == (y.UERadioCapabilityID == nil) && (connectionEstablishmentIndication.UERadioCapabilityID == nil || (*connectionEstablishmentIndication.UERadioCapabilityID).Equal(*y.UERadioCapabilityID)) &&
+		(connectionEstablishmentIndication.MaskedIMEISV == nil) == (y.MaskedIMEISV == nil) && (connectionEstablishmentIndication.MaskedIMEISV == nil || (*connectionEstablishmentIndication.MaskedIMEISV) == *y.MaskedIMEISV) &&
+		(connectionEstablishmentIndication.OldAMF == nil) == (y.OldAMF == nil) && (connectionEstablishmentIndication.OldAMF == nil || (*connectionEstablishmentIndication.OldAMF) == *y.OldAMF) &&
+		connectionEstablishmentIndication.PartiallyAllowedNSSAI.Equal(y.PartiallyAllowedNSSAI) &&
+		(connectionEstablishmentIndication.ExtendedOldAMF == nil) == (y.ExtendedOldAMF == nil) && (connectionEstablishmentIndication.ExtendedOldAMF == nil || (*connectionEstablishmentIndication.ExtendedOldAMF).Equal(*y.ExtendedOldAMF)) &&
+		connectionEstablishmentIndication.messageMeta.Equal(y.messageMeta)
+}
+
 func (coreNetworkAssistanceInformationForInactive CoreNetworkAssistanceInformationForInactive) Equal(y CoreNetworkAssistanceInformationForInactive) bool {
 	return coreNetworkAssistanceInformationForInactive.UEIdentityIndexValue.Equal(y.UEIdentityIndexValue) &&
 		(coreNetworkAssistanceInformationForInactive.UESpecificDRX == nil) == (y.UESpecificDRX == nil) && (coreNetworkAssistanceInformationForInactive.UESpecificDRX == nil || (*coreNetworkAssistanceInformationForInactive.UESpecificDRX) == *y.UESpecificDRX) &&
@@ -45367,6 +45441,10 @@ func (criticalityDiagnosticsIEList CriticalityDiagnosticsIEList) Equal(y Critica
 
 func (dAPSRequestInfo DAPSRequestInfo) Equal(y DAPSRequestInfo) bool {
 	return dAPSRequestInfo == y
+}
+
+func (dLCPSecurityInformation DLCPSecurityInformation) Equal(y DLCPSecurityInformation) bool {
+	return dLCPSecurityInformation == y
 }
 
 func (dRBsToQosFlowsMappingItem DRBsToQosFlowsMappingItem) Equal(y DRBsToQosFlowsMappingItem) bool {

@@ -94,6 +94,18 @@ LTE-M (Cat-M) devices on 4G, and on 5G through an ng-eNB.
 - **Extended DRX.** E-UTRA eDRX (TS 24.301 §5.3.12, TS 24.501 §5.3.16). Ella Core grants the values the device requests, and sends them to the radio in Paging.
 - **Enhanced coverage.** CE mode A and B. CE mode B is restricted for voice-centric devices. The extended NAS timers of WB-S1/CE mode apply to devices that support CE mode B. The extended NAS timers of WB-N1/CE mode apply to devices whose CE mode B is not restricted. Ella Core replays the coverage level reported by the radio in Paging.
 
+### Control plane CIoT optimisation
+
+User data over NAS on 4G and 5G, for NB-IoT and LTE-M devices. See [Cellular IoT](../explanation/cellular_iot.md).
+
+- **Negotiation.** Ella Core accepts control plane CIoT optimisation when the device supports it and either prefers it or cannot send data over S1-U or N3 (TS 24.301 §5.5.1.2.4, TS 24.501 §5.5.1.2.4). Sessions are then control plane only (TS 24.301 §5.3.15, TS 24.501 §5.3.21).
+- **4G.** ESM DATA TRANSPORT, and CONTROL PLANE SERVICE REQUEST with an ESM message container (TS 24.301 §5.6.1, §6.6.4).
+- **5G.** UL and DL NAS TRANSPORT with CIoT user data (TS 24.501 §5.4.5), and CONTROL PLANE SERVICE REQUEST with a CIoT small data container or NAS message container (TS 24.501 §5.6.1).
+- **Paging.** Downlink data for an idle device is buffered and delivered once the device answers paging.
+- **Release assistance indication.** Ella Core releases the connection when the device expects no further data, or after the next downlink when it expects a single downlink packet. The radio receives a Connection Establishment Indication when the connection is released without a Service Accept (TS 23.401 §5.3.4B.2, TS 23.502 §4.24.1).
+- **Security.** The Control Plane Service Request is integrity protected and partially ciphered (TS 24.301 §4.4.5, TS 24.501 §4.4.6).
+- **QoS.** Control plane only sessions carry their default bearer or QoS flow only.
+
 ### Location (beta)
 
 Cell identity and E-CID positioning: LPPa on 4G, NRPPa on 5G. GNSS positioning in standalone mode: LPP on 4G and 5G. See the [Location API](api/location.md).
@@ -101,3 +113,4 @@ Cell identity and E-CID positioning: LPPa on 4G, NRPPa on 5G. GNSS positioning i
 ## Limitations
 
 - **No home-routed roaming.** Ella Core supports inbound roaming with local breakout only.
+- **IP data only for Cellular IoT.** Ella Core does not support user plane CIoT optimisation, non-IP data delivery, header compression, serving PLMN rate control, or attach without PDN connection.

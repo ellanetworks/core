@@ -150,6 +150,8 @@ func HandleEmmMessage(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn
 		return handleEMMStatus(msg)
 	case *eps.UplinkNASTransport:
 		return handleUplinkNASTransport(ctx, m, ue, msg)
+	case *eps.ControlPlaneServiceRequest:
+		return handleControlPlaneServiceRequest(ctx, m, ue, ueConn, msg, integrityVerified)
 	case *eps.UplinkGenericNASTransport:
 		return handleUplinkGenericNASTransport(ctx, m, ue, msg)
 	case *eps.UnknownEMMMessage:

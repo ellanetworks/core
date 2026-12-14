@@ -43,6 +43,8 @@ type SmContext struct {
 	EBI       uint8
 	FlowEBIs  []uint8
 	Emergency bool
+
+	ControlPlane bool
 }
 
 type UeContext struct {
@@ -138,6 +140,7 @@ type UeContext struct {
 	coverage          coverage
 	extendedNASTimers atomic.Bool
 	nbIoT             atomic.Bool
+	ciot              CIoT
 	enteredNBIoT      atomic.Bool
 
 	radioMu           sync.RWMutex
@@ -647,9 +650,10 @@ func (ue *UeContext) CreateSmContext(pduSessionID uint8, ref string, snssai *mod
 	defer ue.mu.Unlock()
 
 	ue.SmContextList[pduSessionID] = &SmContext{
-		Ref:    ref,
-		Snssai: snssai,
-		Dnn:    dnn,
+		Ref:          ref,
+		Snssai:       snssai,
+		Dnn:          dnn,
+		ControlPlane: ue.ciot.ControlPlane,
 	}
 
 	// Whatever the connection recorded under this PDU session identity belongs to the

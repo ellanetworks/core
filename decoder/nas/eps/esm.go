@@ -49,6 +49,7 @@ type ESMMessage struct {
 	ModifyEPSBearerContextAccept      *ModifyEPSBearerContextAccept      `json:"modify_eps_bearer_context_accept,omitempty"`
 	BearerResourceAllocationRequest   *BearerResourceAllocationRequest   `json:"bearer_resource_allocation_request,omitempty"`
 	BearerResourceModificationRequest *BearerResourceModificationRequest `json:"bearer_resource_modification_request,omitempty"`
+	ESMDataTransport                  *ESMDataTransport                  `json:"esm_data_transport,omitempty"`
 }
 
 // PDNAddress is the decoded PDN address IE (TS 24.301 §9.9.4.9): the assigned UE
@@ -118,6 +119,8 @@ func buildESMMessage(b []byte) *ESMMessage {
 		m.BearerResourceModificationReject = esmCauseOnly(msg.Cause, msg.Unrecognized)
 	case *eps.ModifyEPSBearerContextRequest:
 		m.ModifyEPSBearerContextRequest = buildModifyEPSBearerContextRequest(msg)
+	case *eps.ESMDataTransport:
+		m.ESMDataTransport = buildESMDataTransport(msg)
 	case *eps.ModifyEPSBearerContextAccept:
 		m.ModifyEPSBearerContextAccept = buildModifyEPSBearerContextAccept(msg)
 	case *eps.BearerResourceAllocationRequest:

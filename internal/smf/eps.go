@@ -165,6 +165,8 @@ func (s *SMF) CreateEPSSession(ctx context.Context, req models.EPSBearerRequest)
 		Subscribed: inputs.subscribed,
 		HomePLMN:   homePLMN,
 		APN:        apn,
+
+		ControlPlaneOnly: req.ControlPlaneOnly,
 	})
 	if err != nil {
 		return models.EPSBearer{}, err

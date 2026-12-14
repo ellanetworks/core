@@ -48,6 +48,8 @@ func handleESMMessage(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn
 		return handleESMInformationResponse(ctx, m, ue, ueConn, msg)
 	case *eps.ESMStatus:
 		return handleESMStatus(ctx, m, ue, msg)
+	case *eps.ESMDataTransport:
+		return handleESMDataTransport(ctx, m, ue, ueConn, msg)
 	case eps.ESMMessage:
 		logger.From(ctx, logger.MmeLog).Warn("unhandled ESM message", logger.MessageType(messageName(msg)))
 

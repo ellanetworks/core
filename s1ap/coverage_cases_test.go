@@ -14,6 +14,7 @@ type messageCase struct {
 
 func messageCases() []messageCase {
 	return []messageCase{
+		{"ConnectionEstablishmentIndication", tableRows(connectionEstablishmentIndicationIEs), reflect.TypeFor[ConnectionEstablishmentIndication](), func(b []byte) (any, error) { return ParseConnectionEstablishmentIndication(b) }},
 		{"DownlinkNASTransport", tableRows(downlinkNASTransportIEs), reflect.TypeFor[DownlinkNASTransport](), func(b []byte) (any, error) { return ParseDownlinkNASTransport(b) }},
 		{"DownlinkNonUEAssociatedLPPaTransport", tableRows(downlinkNonUEAssociatedLPPaTransportIEs), reflect.TypeFor[DownlinkNonUEAssociatedLPPaTransport](), func(b []byte) (any, error) { return ParseDownlinkNonUEAssociatedLPPaTransport(b) }},
 		{"DownlinkUEAssociatedLPPaTransport", tableRows(downlinkUEAssociatedLPPaTransportIEs), reflect.TypeFor[DownlinkUEAssociatedLPPaTransport](), func(b []byte) (any, error) { return ParseDownlinkUEAssociatedLPPaTransport(b) }},

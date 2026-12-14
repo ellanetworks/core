@@ -144,6 +144,8 @@ func decodeInitiatingMessage(m *s1ap.InitiatingMessage) S1APMessage {
 		msg.Value, msg.Summary = buildENBStatusTransfer(m.Value)
 	case s1ap.ProcMMEStatusTransfer:
 		msg.Value, msg.Summary = buildMMEStatusTransfer(m.Value)
+	case s1ap.ProcConnectionEstablishmentIndication:
+		msg.Value = buildConnectionEstablishmentIndication(m.Value)
 	case s1ap.ProcDownlinkUEAssociatedLPPaTransport:
 		msg.Value, msg.Summary = buildDownlinkUEAssociatedLPPaTransport(m.Value)
 	case s1ap.ProcUplinkUEAssociatedLPPaTransport:

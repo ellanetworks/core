@@ -34,6 +34,8 @@ func handleDLNASTransport(ue *UE, plain []byte, amfUENGAPID int64, ranUENGAPID i
 		return handle5GSMPayload(ue, msg.PayloadContainer, amfUENGAPID, ranUENGAPID)
 	case fgs.PayloadContainerTypeSMS:
 		return ue.SMS.Deliver(msg.PayloadContainer)
+	case fgs.PayloadContainerTypeCIoTUserData:
+		return ue.deliverCIoTData(msg.PDUSessionID, msg.PayloadContainer)
 	default:
 		logger.UeLogger.Warn("Unknown payload container type in DL NAS Transport",
 			zap.Uint8("type", uint8(msg.PayloadContainerType)))

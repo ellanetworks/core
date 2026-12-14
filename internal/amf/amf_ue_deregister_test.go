@@ -432,3 +432,7 @@ func TestNetworkDeregistrationCauseAppliesOnlyWhileDeregistrationIsInitiated(t *
 		t.Fatalf("reason after a new registration began = %s, want the fallback", got.Reason)
 	}
 }
+
+func (*deregisterTestSmf) BindControlPlane(context.Context, string) error { return nil }
+
+func (*deregisterTestSmf) SendUplinkData(context.Context, string, []byte) error { return nil }
