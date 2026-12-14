@@ -170,7 +170,7 @@ func (amf *AMF) refreshHPLMNSubscription(ctx context.Context, ue *UeContext, ims
 		return
 	}
 
-	if r := hplmnSubscriptionRestriction(data.AmData); r != nil {
+	if r := hplmnSubscriptionRestriction(data.AmData, ue.RATType()); r != nil {
 		cause := r.Cause
 
 		log.Info("the home subscription no longer allows service in this network; deregistering the visitor", logger.Cause(r.Reason))

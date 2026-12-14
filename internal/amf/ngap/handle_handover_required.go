@@ -181,6 +181,7 @@ func HandleHandoverRequired(ctx context.Context, amfInstance *amf.AMF, ran *amf.
 	ambr := amfUe.Ambr()
 
 	err = targetUe.SendHandoverRequest(ctx, amf.HandoverRequestOpts{
+		CEModeBRestricted:    amfUe.CEModeBRestricted(),
 		HandoverType:         sourceUe.HandOverType,
 		UplinkAmbr:           ambr.Uplink,
 		DownlinkAmbr:         ambr.Downlink,

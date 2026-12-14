@@ -40,6 +40,9 @@ func HandleInitialUEMessage(ctx context.Context, amfInstance *amf.AMF, ran *amf.
 
 	ueConn.UeContextRequest = msg.UEContextRequest != nil
 	ueConn.SetRRCEstablishmentCause(msg.RRCEstablishmentCause)
+	ueConn.CEModeBSupported = msg.CEmodeBSupportIndicator != nil
+	ueConn.LTEM = msg.LTEMIndication != nil
+	ueConn.AccessReported = true
 
 	if amfInstance.NAS == nil {
 		ueConn.Log(ctx).Error("NAS handler not set")

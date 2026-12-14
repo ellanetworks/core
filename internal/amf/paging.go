@@ -69,7 +69,7 @@ func (amf *AMF) armPaging(ctx context.Context, ue *UeContext, ngapBuf []byte) {
 	link := trace.SpanContextFromContext(ctx)
 	pagingAttempt := ue.paging.attempt
 
-	ue.paging.guard.ArmWith(amf.T3513Cfg,
+	ue.paging.guard.ArmWith(amf.pagingCfgFor(ue),
 		func(attempt int32) { amf.retransmitPaging(link, ue, ngapBuf, attempt) },
 		func() { amf.abandonPaging(link, ue, pagingAttempt) })
 }
@@ -221,7 +221,15 @@ func guardIdlePaging(ue *UeContext) error {
 		return errUEConnected
 	}
 
-	return guardPageable(ue)
+	if err := guardPageable(ue); err != nil {
+		return err
+	}
+
+	if ue.Asleep() {
+		return errUEUnreachable
+	}
+
+	return nil
 }
 
 func guardPageable(ue *UeContext) error {
@@ -265,6 +273,9 @@ func (amf *AMF) buildPaging(guami *models.Guami, ue *UeContext) (*ngap.Paging, e
 		// Replay the gNB-reported paging capability so it can apply paging
 		// optimisations (TS 38.413 §9.3.1.68); omitted when none was reported.
 		UERadioCapabilityForPaging: util.RadioCapabilityForPagingToNGAP(ue.RadioCapabilityForPaging),
+		AssistanceDataForPaging:    ue.pagingAssistance(),
+		EUTRAPagingeDRXInformation: eutraPagingEDRXInformation(ue.pagingExtendedDRX()),
+		CEmodeBrestricted:          ue.CEModeBRestricted(),
 	}, nil
 }
 

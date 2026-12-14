@@ -26,9 +26,11 @@ func (m *MME) StartMobileReachable(ue *UeContext) {
 
 	gen := ue.idleGen
 
-	ue.mobileReachableTimer.ArmOnce(m.mobileReachableTime, func() {
+	ue.mobileReachableTimer.ArmOnce(m.mobileReachableTimeFor(ue), func() {
 		m.onMobileReachableExpiry(ue, gen)
 	})
+
+	m.startActiveTimerLocked(ue, gen)
 }
 
 // stopIdleTimersLocked cancels both idle timers and bumps idleGen so a callback
@@ -37,6 +39,8 @@ func (m *MME) stopIdleTimersLocked(ue *UeContext) {
 	ue.idleGen++
 	ue.mobileReachableTimer.Stop()
 	ue.implicitDetachTimer.Stop()
+	ue.activeTimer.Stop()
+	ue.asleep.Store(false)
 }
 
 // onMobileReachableExpiry escalates to the implicit detach timer (TS 24.301).

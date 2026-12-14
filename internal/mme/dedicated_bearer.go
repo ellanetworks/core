@@ -341,7 +341,7 @@ func (m *MME) armDedicatedGuardLocked(ctx context.Context, ue *UeContext, ueConn
 	link := trace.SpanContextFromContext(ctx)
 
 	b.guard.ArmWith(
-		m.esmGuardCfg,
+		m.esmGuardCfgFor(ue),
 		func(attempt int32) {
 			if c := ue.Conn(); c != nil {
 				c.retransmitNASGuard(link, ue, name, plain, eps.SHTIntegrityProtectedCiphered, attempt)

@@ -549,13 +549,14 @@ func (f *fakeUPF) UnregisterIPv6Session(_ context.Context, _ uint32) error {
 }
 
 type fakeAMF struct {
-	mu           sync.Mutex
-	n1Calls      []n1Call
-	n1n2Calls    []n1n2Call
-	modifyCalls  []n1n2Call
-	releaseCalls []releaseCall
-	pageCalls    []pageCall
-	pageARPs     []*models.Arp
+	mu                sync.Mutex
+	n1Calls           []n1Call
+	n1n2Calls         []n1n2Call
+	modifyCalls       []n1n2Call
+	releaseCalls      []releaseCall
+	pageCalls         []pageCall
+	extendedNASTimers bool
+	pageARPs          []*models.Arp
 
 	accessReleases   []uint8
 	accessReleaseErr error
@@ -600,6 +601,13 @@ func (f *fakeAMF) ReleaseEPSBearerIdentities(_ etsi.SUPI, _ uint8, _ string, ebi
 	defer f.mu.Unlock()
 
 	f.releasedEBI = append(f.releasedEBI, ebis...)
+}
+
+func (f *fakeAMF) ExtendedNASTimers(_ etsi.SUPI) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.extendedNASTimers
 }
 
 func (f *fakeAMF) released() []uint8 {
@@ -1203,3 +1211,25 @@ func TestNewSession_NamespacesAreDisjoint(t *testing.T) {
 
 // Route announce/withdraw is driven by the BGP reconciler reading the
 // replicated ip_leases table; see internal/bgp/reconciler.go and its tests.
+
+func TestSMProcedureTimersExtendedForCEModeB(t *testing.T) {
+	pcf, store, upf, amfCb := defaultFakes()
+	s := newTestSMF(pcf, store, upf, amfCb)
+	supi := testSUPI()
+
+	if got := s.T3591ForTest(supi); got != 16*time.Second {
+		t.Fatalf("T3591 %v, want 16s", got)
+	}
+
+	amfCb.mu.Lock()
+	amfCb.extendedNASTimers = true
+	amfCb.mu.Unlock()
+
+	if got := s.T3591ForTest(supi); got != 24*time.Second {
+		t.Fatalf("T3591 %v for a UE in WB-N1/CE mode, want 24s", got)
+	}
+
+	if got := s.T3592ForTest(supi); got != 24*time.Second {
+		t.Fatalf("T3592 %v for a UE in WB-N1/CE mode, want 24s", got)
+	}
+}

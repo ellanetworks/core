@@ -69,6 +69,8 @@ type UE struct {
 	sentNetCap                eps.UENetworkCapability
 	sentMSNetCap              *eps.MSNetworkCapability
 	smsOnly                   bool
+	powerSaving               eps.PowerSavingRequest
+	extendedPeriodicTimer     bool
 	SMS                       *smsue.Stack
 	enb                       *ENB
 	nasMu                     sync.Mutex
@@ -124,6 +126,11 @@ func (ue *UE) protectUplink(plain []byte) ([]byte, error) {
 // RequestPDNType sets the PDN type the UE requests in its Attach Request
 // (eps.PDNTypeIPv4 / IPv6 / IPv4v6).
 func (ue *UE) RequestPDNType(t uint8) { ue.pdnType = eps.PDNType(t) }
+
+func (ue *UE) RequestPowerSaving(req eps.PowerSavingRequest, extendedPeriodicTimer bool) {
+	ue.powerSaving = req
+	ue.extendedPeriodicTimer = extendedPeriodicTimer
+}
 
 func (ue *UE) TrackSequenceNumber(sqn [6]byte) { ue.sqn = append([]byte(nil), sqn[:]...) }
 
@@ -265,6 +272,12 @@ func (ue *UE) attachRequest() (*eps.AttachRequest, error) {
 
 	if ue.smsOnly {
 		attach.AdditionalUpdateType = &eps.AdditionalUpdateType{AUTV: true}
+	}
+
+	attach.PowerSavingRequest = ue.powerSaving
+
+	if ue.extendedPeriodicTimer {
+		attach.MSNetworkFeatureSupport = new(true)
 	}
 
 	return attach, nil

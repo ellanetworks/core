@@ -124,6 +124,14 @@ func ingestAttachRequest(ctx context.Context, ue *mme.UeContext, ueConn *mme.UeC
 	// The DRX parameter is not modelled by the codec, so it arrives among the
 	// message's preserved elements (TS 24.301 §8.2.4.5).
 	ue.DRXParameter = preservedValue(req.Unrecognized, ieiDRXParameter)
+	ueConn.PowerSavingRequest = mme.PowerSavingRequest{
+		PowerSavingRequest:    req.PowerSavingRequest,
+		ExtendedPeriodicTimer: req.MSNetworkFeatureSupport != nil && *req.MSNetworkFeatureSupport,
+	}
+
+	if req.VoiceDomainPreference != nil {
+		ue.SetUsageSetting(req.VoiceDomainPreference.UsageSetting)
+	}
 
 	// The requested PDN type, APN and transaction identity ride in the PDN
 	// Connectivity Request inside the ESM container; absent or unparsable, the PDN

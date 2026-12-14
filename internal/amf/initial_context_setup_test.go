@@ -24,7 +24,7 @@ func buildICS(t *testing.T, allowed []models.Snssai, kgnb []byte) ([]byte, error
 
 	return initialContextSetupBytes(
 		1, 2, models.BitRateFromBps(1000000), models.BitRateFromBps(2000000), allowed, kgnb,
-		nil, nil, icsSecurityCapability(), nil, nil, icsGUAMI(),
+		nil, nil, icsSecurityCapability(), nil, nil, icsGUAMI(), nil,
 	)
 }
 

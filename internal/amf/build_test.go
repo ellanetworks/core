@@ -441,3 +441,40 @@ func TestEmergencySupportKeptOnADatabaseError(t *testing.T) {
 		t.Fatal("emergency support withdrawn on a database error")
 	}
 }
+
+func TestBuildRegistrationAcceptGrantsMICO(t *testing.T) {
+	amfInstance := amf.New(nil, nil, nil)
+
+	ue := buildServedTestUE(t, amfInstance, "001019756139904")
+
+	t3324 := nas.GPRSTimer3{Unit: nas.GPRSTimer3Unit1Minute, Value: 1}
+	t3512 := nas.GPRSTimer3{Unit: nas.GPRSTimer3Unit1Hour, Value: 6}
+	ps, grant := amf.DecidePowerSaving(&fgs.RegistrationRequest{
+		MICOIndication: &fgs.MICOIndication{},
+		T3324:          &t3324,
+		RequestedT3512: &t3512,
+	}, false, false, amfInstance.T3512Value)
+	ue.SetPowerSaving(ps, grant)
+
+	raw, err := amf.BuildRegistrationAccept(amfInstance, ue, etsi.InvalidGUTI5G, nil, nil, nil, nil, models.PlmnID{Mcc: "001", Mnc: "01"})
+	if err != nil {
+		t.Fatalf("BuildRegistrationAccept failed: %v", err)
+	}
+
+	ra, err := fgs.ParseRegistrationAccept(raw)
+	if err != nil {
+		t.Fatalf("parse RegistrationAccept: %v", err)
+	}
+
+	if ra.MICOIndication == nil {
+		t.Fatal("Registration Accept without the MICO indication")
+	}
+
+	if ra.T3324 == nil || *ra.T3324 != t3324 {
+		t.Fatalf("T3324 %v, want %v", ra.T3324, t3324)
+	}
+
+	if d, ok := ra.T3512.Duration(); !ok || d != 6*time.Hour {
+		t.Fatalf("T3512 %v, want 6h", d)
+	}
+}

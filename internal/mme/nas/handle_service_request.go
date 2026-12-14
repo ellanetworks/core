@@ -75,6 +75,9 @@ func HandleServiceRequest(ctx context.Context, m *mme.MME, conn mme.S1APWriter, 
 		return
 	}
 
+	c.CEModeBSupported = msg.CEmodeBSupportIndicator != nil
+	c.CEModeBReported = true
+
 	// A resume reaches here only after its message was integrity-verified against the
 	// held context, so secure exchange is established on the new connection from the
 	// outset.

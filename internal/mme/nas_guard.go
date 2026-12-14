@@ -75,7 +75,7 @@ func (c *UeConn) ArmT3489(ctx context.Context, name string, plain []byte, sht ep
 	link := trace.SpanContextFromContext(ctx)
 
 	c.esmInfoGuard.ArmWith(
-		m.t3489Cfg,
+		m.t3489CfgFor(ue),
 		func(attempt int32) { c.retransmitNASGuard(link, ue, name, plain, sht, attempt) },
 		func() { c.expireNASGuard(link, ue, name, onAbort) },
 	)
@@ -107,7 +107,7 @@ func (c *UeConn) armNASGuardMode(ctx context.Context, name string, plain []byte,
 	link := trace.SpanContextFromContext(ctx)
 
 	c.nasGuard.ArmWith(
-		m.nasGuardCfg,
+		m.nasGuardCfgFor(ue, name),
 		func(attempt int32) { c.retransmitNASGuard(link, ue, name, plain, sht, attempt) },
 		func() { c.expireNASGuard(link, ue, name, onAbort) },
 	)
@@ -132,7 +132,7 @@ func (m *MME) armESMGuardMode(ctx context.Context, ue *UeContext, p *PdnConnecti
 	link := trace.SpanContextFromContext(ctx)
 
 	p.guard.ArmWith(
-		m.esmGuardCfg,
+		m.esmGuardCfgFor(ue),
 		func(attempt int32) { m.retransmitESMGuard(link, ue, name, plain, sht, attempt) },
 		func() { m.expireESMGuard(link, ue, p, name, onAbort) },
 	)

@@ -20,6 +20,10 @@ type TrackingAreaUpdateAccept struct {
 	MSIdentity             *string                            `json:"ms_identity,omitempty"`
 	AdditionalUpdateResult *utils.EnumField                   `json:"additional_update_result,omitempty"`
 	SMSServicesStatus      *utils.EnumField                   `json:"sms_services_status,omitempty"`
+	T3412                  *uint8                             `json:"t3412,omitempty"`
+	T3324Value             *nasie.GPRSTimer2Value             `json:"t3324_value,omitempty"`
+	T3412ExtendedValue     *nasie.GPRSTimer3Value             `json:"t3412_extended_value,omitempty"`
+	ExtendedDRX            *nasie.ExtendedDRXValue            `json:"extended_drx_parameters,omitempty"`
 
 	UnrecognizedIEs []utils.RawIE `json:"unrecognized_ies,omitempty"`
 }
@@ -44,6 +48,10 @@ func buildTrackingAreaUpdateAccept(msg *eps.TrackingAreaUpdateAccept) *TrackingA
 	out.AdditionalUpdateResult = additionalUpdateResult(msg.AdditionalUpdateResult)
 	out.SMSServicesStatus = smsServicesStatus(msg.SMSServicesStatus)
 	out.EPSBearerContextStatus = nasie.EPSBearerContextStatus(msg.EPSBearerContextStatus)
+	out.T3412 = optionalTimer(msg.T3412)
+	out.T3324Value = nasie.GPRSTimer2(msg.T3324)
+	out.T3412ExtendedValue = nasie.GPRSTimer3(msg.T3412Extended)
+	out.ExtendedDRX = nasie.ExtendedDRX(msg.ExtendedDRX)
 	out.UnrecognizedIEs = utils.RawIEs(msg.Unrecognized)
 
 	return out

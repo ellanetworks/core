@@ -1,0 +1,194 @@
+// SPDX-FileCopyrightText: Ella Networks Inc.
+// SPDX-License-Identifier: BUSL-1.1
+
+package s1enb
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/ellanetworks/core/client"
+	"github.com/ellanetworks/core/internal/tester/s1enb"
+	"github.com/ellanetworks/core/internal/tester/scenarios"
+	"github.com/ellanetworks/core/internal/tester/scenarios/common"
+	"github.com/ellanetworks/core/nas"
+	"github.com/ellanetworks/core/nas/eps"
+	"github.com/ellanetworks/core/s1ap"
+	"github.com/spf13/pflag"
+)
+
+const (
+	powerSavingIMSI = "001017271246640"
+	extendedDRXIMSI = "001017271246641"
+)
+
+type cellularIoTParams struct {
+	EllaAPIAddress string
+	EllaAPIToken   string
+}
+
+func init() {
+	for _, s := range []struct {
+		name string
+		imsi string
+		run  func(context.Context, scenarios.Env, *client.Client) error
+	}{
+		{"s1enb/cellular_iot/power_saving", powerSavingIMSI, runS1ENBPowerSaving},
+		{"s1enb/cellular_iot/extended_drx", extendedDRXIMSI, runS1ENBExtendedDRX},
+	} {
+		scenarios.Register(scenarios.Scenario{
+			Name: s.name,
+			BindFlags: func(fs *pflag.FlagSet) any {
+				p := &cellularIoTParams{}
+				fs.StringVar(&p.EllaAPIAddress, "ella-api-address", "", "Ella Core API address")
+				fs.StringVar(&p.EllaAPIToken, "ella-api-token", "", "Ella Core API token")
+
+				return p
+			},
+			Run: func(ctx context.Context, env scenarios.Env, params any) error {
+				p := params.(*cellularIoTParams)
+				if p.EllaAPIAddress == "" || p.EllaAPIToken == "" {
+					return fmt.Errorf("--ella-api-address and --ella-api-token are required")
+				}
+
+				cl, err := client.New(&client.Config{BaseURL: p.EllaAPIAddress})
+				if err != nil {
+					return fmt.Errorf("create Ella client: %w", err)
+				}
+
+				cl.SetToken(p.EllaAPIToken)
+
+				return s.run(ctx, env, cl)
+			},
+			Fixture: func(_ scenarios.Env) scenarios.FixtureSpec {
+				return scenarios.FixtureSpec{
+					Subscribers: []scenarios.SubscriberSpec{scenarios.DefaultSubscriberWith(s.imsi, "")},
+				}
+			},
+		})
+	}
+}
+
+func attachCatM(env scenarios.Env, imsi string, req eps.PowerSavingRequest, extendedPeriodicTimer bool) (*s1enb.ENB, *s1enb.UE, *s1enb.AttachResult, error) {
+	k, opc, err := defaultKeyAndOPc()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	e, err := startENB(env)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("start S1 eNB: %w", err)
+	}
+
+	e.CEModeB = true
+	e.LTEM = true
+
+	ue := e.NewUE(imsi, k, opc)
+	ue.RequestPDNType(env.PDUSessionType())
+	ue.RequestPowerSaving(req, extendedPeriodicTimer)
+
+	res, err := e.Attach(ue, attachTimeout)
+	if err != nil {
+		_ = e.Close()
+		return nil, nil, nil, fmt.Errorf("attach: %w", err)
+	}
+
+	if res.GUTI == nil {
+		_ = e.Close()
+		return nil, nil, nil, fmt.Errorf("attach completed without a GUTI")
+	}
+
+	if res.CEModeBRestricted == nil || *res.CEModeBRestricted != s1ap.CEModeBRestrictedNotRestricted {
+		_ = e.Close()
+		return nil, nil, nil, fmt.Errorf("initial context setup CE mode B restriction %v, want not restricted", res.CEModeBRestricted)
+	}
+
+	return e, ue, res, nil
+}
+
+func runS1ENBPowerSaving(ctx context.Context, env scenarios.Env, cl *client.Client) error {
+	t3324 := nas.GPRSTimer2{Unit: nas.GPRSTimer2Unit2Seconds, Value: 1}
+	t3412 := nas.GPRSTimer3{Unit: nas.GPRSTimer3Unit1Hour, Value: 1}
+
+	e, _, res, err := attachCatM(env, powerSavingIMSI, eps.PowerSavingRequest{T3324: &t3324, T3412Extended: &t3412}, true)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = e.Close() }()
+
+	if g := res.PowerSaving.T3324; g == nil || *g != t3324 {
+		return fmt.Errorf("attach accept T3324 %v, want %v", g, t3324)
+	}
+
+	if g := res.PowerSaving.T3412Extended; g == nil || *g != t3412 {
+		return fmt.Errorf("attach accept T3412 extended %v, want %v", g, t3412)
+	}
+
+	if err := e.ReleaseContext(res.MMEUES1APID, res.ENBUES1APID, s1enb.CauseUserInactivity, releaseTimeout); err != nil {
+		return fmt.Errorf("release to ECM-IDLE: %w", err)
+	}
+
+	time.Sleep(4 * time.Second)
+
+	if _, err := common.GetLocation(ctx, cl, "imsi-"+powerSavingIMSI, "ecid", "network_based"); err == nil {
+		return fmt.Errorf("located a UE in power saving mode")
+	}
+
+	if p, err := e.WaitForPaging(3 * time.Second); err == nil {
+		return fmt.Errorf("paged a UE in power saving mode: %+v", p.UEPagingID)
+	}
+
+	return nil
+}
+
+func runS1ENBExtendedDRX(ctx context.Context, env scenarios.Env, cl *client.Client) error {
+	edrx := nas.ExtendedDRXParameters{PagingTimeWindow: 0, Value: 1}
+
+	e, ue, res, err := attachCatM(env, extendedDRXIMSI, eps.PowerSavingRequest{ExtendedDRX: &edrx}, false)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = e.Close() }()
+
+	if g := res.PowerSaving.ExtendedDRX; g == nil || g.Value != edrx.Value || g.PagingTimeWindow != edrx.PagingTimeWindow {
+		return fmt.Errorf("attach accept eDRX %v, want %v", g, edrx)
+	}
+
+	if err := e.ReleaseContext(res.MMEUES1APID, res.ENBUES1APID, s1enb.CauseUserInactivity, releaseTimeout); err != nil {
+		return fmt.Errorf("release to ECM-IDLE: %w", err)
+	}
+
+	errCh := make(chan error, 1)
+
+	go func() {
+		_, err := common.GetLocation(ctx, cl, "imsi-"+extendedDRXIMSI, "ecid", "network_based")
+		errCh <- err
+	}()
+
+	paging, err := e.WaitForPaging(15 * time.Second)
+	if err != nil {
+		return fmt.Errorf("await Paging: %w", err)
+	}
+
+	info := paging.PagingeDRXInformation
+	if info == nil || info.PagingeDRXCycle != s1ap.PagingeDRXCycleHf1 || info.PagingTimeWindow == nil || *info.PagingTimeWindow != s1ap.PagingTimeWindowS1 {
+		return fmt.Errorf("paging eDRX information %+v, want hf1 and s1", info)
+	}
+
+	if paging.CEModeBRestricted == nil || *paging.CEModeBRestricted != s1ap.CEModeBRestrictedNotRestricted {
+		return fmt.Errorf("paging CE mode B restriction %v, want not restricted", paging.CEModeBRestricted)
+	}
+
+	if _, err := e.ServiceRequestAnsweringPage(ue, res.GUTI, releaseTimeout, nil); err != nil {
+		return fmt.Errorf("service request answering the page: %w", err)
+	}
+
+	if err := <-errCh; err != nil {
+		return fmt.Errorf("location request that triggered the page: %w", err)
+	}
+
+	return nil
+}

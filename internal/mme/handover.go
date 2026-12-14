@@ -318,6 +318,16 @@ func (m *MME) MatchAndSetTargetENB(ue *UeContext, ackMMEID s1ap.MMEUES1APID, ack
 	return true
 }
 
+func (m *MME) SetHandoverTargetCEModeB(ue *UeContext, supported bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if ho := ue.handover; ho != nil && ho.target != nil {
+		ho.target.CEModeBSupported = supported
+		ho.target.CEModeBReported = true
+	}
+}
+
 type HandoverPreparation struct {
 	Unadmitted       []HandoverCandidate
 	DirectForwarding bool
@@ -430,6 +440,12 @@ func (m *MME) FinishHandoverCommit(ue *UeContext, conn S1APWriter, notifyENBID s
 	target := ho.target
 
 	target.SetICS(ICSCompleted)
+
+	if target.CEModeBReported {
+		ue.mu.Lock()
+		ue.setCEModeBSupportedLocked(target.CEModeBSupported)
+		ue.mu.Unlock()
+	}
 
 	ue.active.Store(target)
 	m.refreshLastSeenLocked(ue, target)

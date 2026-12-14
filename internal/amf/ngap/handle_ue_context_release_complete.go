@@ -58,6 +58,10 @@ func HandleUEContextReleaseComplete(ctx context.Context, amfInstance *amf.AMF, r
 		ueConn.UpdateLocation(ctx, *msg.UserLocationInformation)
 	}
 
+	if ue := ueConn.UeContext(); ue != nil {
+		ue.StoreCELevel(msg.PagingAssisDataforCEcapabUE)
+	}
+
 	var served []uint8
 	if msg.PDUSessionResourceList != nil {
 		served = make([]uint8, 0, len(msg.PDUSessionResourceList))

@@ -38,9 +38,9 @@ type PDUSessionEstablishmentAccept struct {
 
 	MappedEPSBearerContexts []MappedEPSBearerContext `json:"mapped_eps_bearer_contexts,omitempty"`
 
-	RQTimerValue                 *GPRSTimer2Value `json:"rq_timer_value,omitempty"`
-	AlwaysonPDUSessionIndication *bool            `json:"alwayson_pdu_session_indication,omitempty"`
-	EAPMessage                   *utils.RawOctets `json:"eap_message,omitempty"`
+	RQTimerValue                 *nasie.GPRSTimer2Value `json:"rq_timer_value,omitempty"`
+	AlwaysonPDUSessionIndication *bool                  `json:"alwayson_pdu_session_indication,omitempty"`
+	EAPMessage                   *utils.RawOctets       `json:"eap_message,omitempty"`
 
 	UnrecognizedIEs []utils.RawIE `json:"unrecognized_ies,omitempty"`
 }
@@ -88,7 +88,7 @@ func buildPDUSessionEstablishmentAccept(msg *fgs.PDUSessionEstablishmentAccept) 
 		estAcc.DNN = &name
 	}
 
-	estAcc.RQTimerValue = gprsTimer2(msg.RQTimer)
+	estAcc.RQTimerValue = nasie.GPRSTimer2(msg.RQTimer)
 	estAcc.AlwaysonPDUSessionIndication = msg.AlwaysOn
 	estAcc.EAPMessage = utils.NewRawOctets(msg.EAP)
 	estAcc.UnrecognizedIEs = utils.RawIEs(msg.Unrecognized)

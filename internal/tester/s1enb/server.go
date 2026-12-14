@@ -139,6 +139,8 @@ type ENB struct {
 
 	UERadioCapability  []byte
 	capabilityReported map[int64]bool
+	CEModeB            bool
+	LTEM               bool
 
 	// S1-MME peer management. Ordered list of MME endpoints; the eNB keeps
 	// exactly one active SCTP association at a time, starting with index 0

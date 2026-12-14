@@ -201,7 +201,7 @@ func (m *MME) insertSubscriberDataAnswer(ue *UeContext, flags s6a.IDRFlags) (s6a
 
 	if flags&s6a.IDRFlagTADSDataRequest != 0 && attached {
 		notSupported := s6a.IMSVoiceOverPSNotSupported
-		rat := tgpp.RATEUTRAN
+		rat := ue.RATType()
 		ida.IMSVoiceOverPSSupported = &notSupported
 		ida.LastUEActivityTime = ue.lastSeenTime().UTC().Truncate(time.Second)
 		ida.RATType = &rat

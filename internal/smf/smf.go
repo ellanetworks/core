@@ -125,6 +125,7 @@ type AMFCallback interface {
 	SMContextStatusNotifyRelease(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, ref string, n2Transfer []byte)
 	AssignEPSBearerIdentity(supi etsi.SUPI, pduSessionID uint8, ref string) (uint8, error)
 	ReleaseEPSBearerIdentities(supi etsi.SUPI, pduSessionID uint8, ref string, ebis []uint8)
+	ExtendedNASTimers(supi etsi.SUPI) bool
 }
 
 type MMECallback interface {

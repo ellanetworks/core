@@ -24,7 +24,9 @@ const n2DialTimeout = 2 * time.Second
 
 type NgeNB struct {
 	*gnb.GnodeB
-	EnbID string
+	EnbID   string
+	CEModeB bool
+	LTEM    bool
 }
 
 func Start(
@@ -162,6 +164,8 @@ func (n *NgeNB) SendInitialUEMessage(nasPDU []byte, ranUENGAPID int64, guti5G []
 		NasPDU:                nasPDU,
 		Guti5g:                guti5G,
 		RRCEstablishmentCause: cause,
+		CEModeB:               n.CEModeB,
+		LTEM:                  n.LTEM,
 	}
 
 	pkt, err := BuildInitialUEMessage(opts)

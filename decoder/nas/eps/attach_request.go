@@ -23,6 +23,10 @@ type AttachRequest struct {
 	AttachType              utils.EnumField            `json:"attach_type"`
 	MobileIdentity          MobileIdentity             `json:"mobile_identity"`
 	ESMContainer            *ESMMessage                `json:"esm_container,omitempty"`
+	VoiceDomainPreference   *VoiceDomainPreference     `json:"voice_domain_preference,omitempty"`
+	T3324Value              *nasie.GPRSTimer2Value     `json:"t3324_value,omitempty"`
+	T3412ExtendedValue      *nasie.GPRSTimer3Value     `json:"t3412_extended_value,omitempty"`
+	ExtendedDRX             *nasie.ExtendedDRXValue    `json:"extended_drx_parameters,omitempty"`
 
 	UnrecognizedIEs []utils.RawIE `json:"unrecognized_ies,omitempty"`
 }
@@ -42,6 +46,10 @@ func buildAttachRequest(msg *eps.AttachRequest) *AttachRequest {
 	out.MSNetworkFeatureSupport = msg.MSNetworkFeatureSupport
 	out.UEStatus = ueStatus(msg.UEStatus)
 	out.AdditionalUpdateType = additionalUpdateType(msg.AdditionalUpdateType)
+	out.VoiceDomainPreference = voiceDomainPreference(msg.VoiceDomainPreference)
+	out.T3324Value = nasie.GPRSTimer2(msg.T3324)
+	out.T3412ExtendedValue = nasie.GPRSTimer3(msg.T3412Extended)
+	out.ExtendedDRX = nasie.ExtendedDRX(msg.ExtendedDRX)
 
 	if msg.AdditionalGUTI != nil {
 		id := mobileIdentity(*msg.AdditionalGUTI)

@@ -66,6 +66,9 @@ const (
 	ieiPayloadContainer        uint8 = 0x7B // REGISTRATION REQUEST: payload container
 	ieiRequestType             uint8 = 0x80 // UL NAS TRANSPORT: request type (type 1, walker-emitted IEI)
 	ieiMICOIndication          uint8 = 0xB0 // REGISTRATION REQUEST: MICO indication (type 1)
+	ieiExtendedDRX             uint8 = 0x6E
+	ieiT3324Value              uint8 = 0x6A
+	ieiRequestedT3512Value     uint8 = 0x3B
 	ieiIMEISV                  uint8 = 0x77 // SECURITY MODE COMPLETE: IMEISV (same octet as the additional GUTI)
 	ieiAdditionalGUTI          uint8 = 0x77 // REGISTRATION REQUEST: additional GUTI (same octet as the 5G-GUTI)
 

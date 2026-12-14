@@ -150,6 +150,10 @@ type UeConn struct {
 	EPSArrival *EPSArrival
 
 	RegistrationAcceptPlain []byte
+
+	CEModeBSupported bool
+	LTEM             bool
+	AccessReported   bool
 }
 
 type EPSArrival struct {
@@ -315,6 +319,7 @@ func (ueConn *UeConn) armNASGuardWith(ctx context.Context, cfg guard.TimerValue,
 		return
 	}
 
+	cfg = ueConn.nasGuardCfgFor(cfg, name)
 	retransmit, abort := guardCallbacks(ctx, name, onRetransmit, onAbort)
 
 	ueConn.nasGuardName.Store(&name)
@@ -322,6 +327,7 @@ func (ueConn *UeConn) armNASGuardWith(ctx context.Context, cfg guard.TimerValue,
 }
 
 func (ueConn *UeConn) claimNASGuard(ctx context.Context, cfg guard.TimerValue, name string, onRetransmit func(context.Context, int32), onAbort func(context.Context)) bool {
+	cfg = ueConn.nasGuardCfgFor(cfg, name)
 	retransmit, abort := guardCallbacks(ctx, name, onRetransmit, onAbort)
 
 	if !ueConn.nasGuard.TryArm(cfg.ExpireTime, cfg.MaxRetryTimes, retransmit, abort) {

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Ella Networks Inc.
 // SPDX-License-Identifier: BUSL-1.1
 
-package fgs
+package nas
 
 import (
 	"testing"
@@ -10,7 +10,7 @@ import (
 )
 
 func TestGPRSTimer2Rendering(t *testing.T) {
-	got := gprsTimer2(&naslib.GPRSTimer2{Unit: naslib.GPRSTimer2UnitDecihours, Value: 5})
+	got := GPRSTimer2(&naslib.GPRSTimer2{Unit: naslib.GPRSTimer2UnitDecihours, Value: 5})
 
 	if got.Unit.Label != "decihours" || got.Unit.Unknown {
 		t.Errorf("unit = %+v, want a known \"decihours\"", got.Unit)
@@ -22,7 +22,7 @@ func TestGPRSTimer2Rendering(t *testing.T) {
 }
 
 func TestGPRSTimer2Deactivated(t *testing.T) {
-	got := gprsTimer2(&naslib.GPRSTimer2{Unit: naslib.GPRSTimerUnitDeactivated})
+	got := GPRSTimer2(&naslib.GPRSTimer2{Unit: naslib.GPRSTimerUnitDeactivated})
 
 	if !got.Deactivated || got.Seconds != nil {
 		t.Errorf("deactivated timer rendered as %+v", got)
@@ -30,7 +30,7 @@ func TestGPRSTimer2Deactivated(t *testing.T) {
 }
 
 func TestGPRSTimer2AbsentStaysNil(t *testing.T) {
-	if got := gprsTimer2(nil); got != nil {
+	if got := GPRSTimer2(nil); got != nil {
 		t.Fatalf("expected nil for an absent timer, got %+v", got)
 	}
 }

@@ -683,11 +683,12 @@ func (ueConn *UeConn) SendNGAP(ctx context.Context, msgType NGAPProcedure, pkt [
 
 // downlinkNASTransportBytes builds a Downlink NAS Transport PDU carrying nas for
 // the given NGAP identities (TS 38.413 §9.2.5.2).
-func downlinkNASTransportBytes(amfID ngap.AMFUENGAPID, ranID ngap.RANUENGAPID, nas []byte) ([]byte, error) {
+func downlinkNASTransportBytes(amfID ngap.AMFUENGAPID, ranID ngap.RANUENGAPID, nas []byte, ceModeB *ngap.CEmodeBrestricted) ([]byte, error) {
 	msg := &ngap.DownlinkNASTransport{
-		AMFUENGAPID: amfID,
-		RANUENGAPID: ranID,
-		NASPDU:      ngap.NASPDU(nas),
+		AMFUENGAPID:       amfID,
+		RANUENGAPID:       ranID,
+		NASPDU:            ngap.NASPDU(nas),
+		CEmodeBrestricted: ceModeB,
 	}
 
 	return msg.Marshal()
@@ -705,7 +706,7 @@ func (ueConn *UeConn) SendDownlinkNASTransport(ctx context.Context, nasPdu []byt
 		return err
 	}
 
-	pkt, err := downlinkNASTransportBytes(ngap.AMFUENGAPID(ueConn.AmfUeNgapID), ngap.RANUENGAPID(ueConn.RanUeNgapID()), nasPdu)
+	pkt, err := downlinkNASTransportBytes(ngap.AMFUENGAPID(ueConn.AmfUeNgapID), ngap.RANUENGAPID(ueConn.RanUeNgapID()), nasPdu, ceModeBOf(ueConn))
 	if err != nil {
 		return err
 	}
@@ -954,6 +955,7 @@ func initialContextSetupBytes(
 	nasPdu []byte,
 	sessions ngap.PDUSessionResourceSetupListCxtReq,
 	supportedGUAMI *models.Guami,
+	ceModeB *ngap.CEmodeBrestricted,
 ) ([]byte, error) {
 	if ueSecurityCapability == nil {
 		return nil, fmt.Errorf("UE security capability is required")
@@ -984,6 +986,7 @@ func initialContextSetupBytes(
 		AllowedNSSAI:           allowed,
 		UESecurityCapabilities: util.SecurityCapabilitiesToNGAP(ueSecurityCapability),
 		UERadioCapability:      ngap.UERadioCapability(ueRadioCapability),
+		CEmodeBrestricted:      ceModeB,
 	}
 
 	copy(msg.SecurityKey[:], kgnb)
@@ -1047,6 +1050,7 @@ func (ueConn *UeConn) SendInitialContextSetup(
 		nasPdu,
 		sessions,
 		supportedGUAMI,
+		ue.CEModeBRestricted(),
 	)
 	if err != nil {
 		return err
@@ -1173,6 +1177,7 @@ func PDUSessionSetupItemHOReq(pduSessionID uint8, snssai *models.Snssai, transfe
 // {NH, NCC} pair is the AS key chain the target derives its keys from; it is
 // staged at preparation and committed only when the UE arrives (TS 33.501).
 type HandoverRequestOpts struct {
+	CEModeBRestricted    *ngap.CEmodeBrestricted
 	HandoverType         ngap.HandoverType
 	UplinkAmbr           models.BitRate
 	DownlinkAmbr         models.BitRate
@@ -1213,6 +1218,7 @@ func handoverRequestBytes(amfID ngap.AMFUENGAPID, opts HandoverRequestOpts, allo
 		AllowedNSSAI:                       allowedNSSAI,
 		TraceActivation:                    traceActivation,
 		SourceToTargetTransparentContainer: opts.SourceToTarget,
+		CEmodeBrestricted:                  opts.CEModeBRestricted,
 		GUAMI:                              guami,
 	}
 
@@ -1378,6 +1384,7 @@ func pathSwitchRequestAcknowledgeBytes(
 	switched ngap.PDUSessionResourceSwitchedList,
 	released ngap.PDUSessionResourceReleasedListPSAck,
 	allowedNSSAI ngap.AllowedNSSAI,
+	ceModeB *ngap.CEmodeBrestricted,
 ) ([]byte, error) {
 	var nextHop ngap.SecurityKey
 
@@ -1394,6 +1401,7 @@ func pathSwitchRequestAcknowledgeBytes(
 		PDUSessionResourceSwitchedList: switched,
 		PDUSessionResourceReleased:     released,
 		AllowedNSSAI:                   allowedNSSAI,
+		CEmodeBrestricted:              ceModeB,
 	}
 
 	if ueSecurityCapability != nil {
@@ -1420,7 +1428,7 @@ func (ueConn *UeConn) SendPathSwitchRequestAcknowledge(
 
 	pkt, err := pathSwitchRequestAcknowledgeBytes(
 		ngap.AMFUENGAPID(ueConn.AmfUeNgapID), ngap.RANUENGAPID(ueConn.RanUeNgapID()),
-		ueSecurityCapability, ncc, nh, switched, released, allowed,
+		ueSecurityCapability, ncc, nh, switched, released, allowed, ceModeBOf(ueConn),
 	)
 	if err != nil {
 		ueConn.Log(ctx).Error("failed to build Path Switch Request Acknowledge", zap.Error(err))
@@ -1464,4 +1472,12 @@ func ueNGAPIDs(amfID ngap.AMFUENGAPID, ranID ngap.RANUENGAPID) ngap.UENGAPIDs {
 	}
 
 	return ngap.UENGAPIDs{UENGAPIDPair: &ngap.UENGAPIDPair{AMFUENGAPID: amfID, RANUENGAPID: ranID}}
+}
+
+func ceModeBOf(ueConn *UeConn) *ngap.CEmodeBrestricted {
+	if ue := ueConn.UeContext(); ue != nil {
+		return ue.CEModeBRestricted()
+	}
+
+	return nil
 }

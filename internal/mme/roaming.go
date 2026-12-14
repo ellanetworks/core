@@ -397,7 +397,7 @@ func (m *MME) updateLocation(ctx context.Context, ue *UeContext, serving models.
 		IMSI:                      ue.IMSI(),
 		Features:                  roaming.ULRFeatures,
 		Terminal:                  terminalInformation(ue),
-		RATType:                   tgpp.RATEUTRAN,
+		RATType:                   ue.RATType(),
 		Flags:                     flags,
 		VisitedPLMN:               tgpp.PLMN{MCC: serving.Mcc, MNC: serving.Mnc},
 		HomogeneousIMSVoiceOverPS: &homogeneous,
