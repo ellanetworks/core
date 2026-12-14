@@ -275,10 +275,9 @@ func TestEarlyDataReleaseCarriesEndIndicationAndRadioCapability(t *testing.T) {
 	}
 }
 
-func TestEarlyDataSingleDownlinkCarriesEndIndication(t *testing.T) {
+func TestSingleDownlinkCarriesEndIndication(t *testing.T) {
 	amfInstance, ue, ngapSender, _ := controlPlaneAMFUE(t)
 	ue.SetSupiForTest(mustSUPIFromPrefixed("imsi-001019756139935"))
-	ue.Conn().EDTSession = true
 
 	if err := amfInstance.AddUeContextToPoolForTest(ue); err != nil {
 		t.Fatal(err)

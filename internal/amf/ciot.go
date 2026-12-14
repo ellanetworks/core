@@ -225,7 +225,7 @@ func (amf *AMF) DeliverDownlinkData(ctx context.Context, supi etsi.SUPI, pduSess
 }
 
 func (amf *AMF) sendControlPlaneDownlink(ctx context.Context, conn *UeConn, p controlPlanePacket) {
-	if conn.EDTSession && conn.releaseAfterDownlink.Load() {
+	if conn.releaseAfterDownlink.Load() {
 		sendLastControlPlaneDownlink(ctx, conn, p)
 	} else {
 		SendDLNASTransport(ctx, conn, fgs.PayloadContainerTypeCIoTUserData, p.packet, fgs.PDUSessionID(p.pduSessionID), 0)
