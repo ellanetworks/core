@@ -23,6 +23,7 @@ type coverage struct {
 	voiceCentric     bool
 	ceLevel          *ngap.PagingAssisDataforCEcapabUE
 	lteM             bool
+	redCap           bool
 }
 
 func (ue *UeContext) SetUsageSetting(setting fgs.UsageSetting) {
@@ -33,10 +34,18 @@ func (ue *UeContext) SetUsageSetting(setting fgs.UsageSetting) {
 	ue.refreshExtendedNASTimersLocked()
 }
 
-func (ue *UeContext) setRadioAccessLocked(ceModeBSupported, lteM bool) {
+func (ue *UeContext) setRadioAccessLocked(ceModeBSupported, lteM, redCap bool) {
 	ue.coverage.ceModeBSupported = ceModeBSupported
 	ue.coverage.lteM = lteM
+	ue.coverage.redCap = redCap
 	ue.refreshExtendedNASTimersLocked()
+}
+
+func (ue *UeContext) MarkRedCap() {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	ue.coverage.redCap = true
 }
 
 func (ue *UeContext) refreshExtendedNASTimersLocked() {
@@ -109,6 +118,8 @@ func (ue *UeContext) RATType() wire.RatType {
 		return wire.RatLTEM
 	case ue.Location.EutraLocation != nil:
 		return wire.RatEUTRA
+	case ue.coverage.redCap:
+		return wire.RatNRRedCap
 	default:
 		return wire.RatNR
 	}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/ellanetworks/core/etsi"
 	"github.com/ellanetworks/core/internal/logger"
@@ -24,7 +25,7 @@ type CIoT struct {
 	N3Data       bool
 }
 
-func DecideCIoT(gmm *fgs.GMMCapability, update *fgs.UpdateType5GS) CIoT {
+func DecideCIoT(gmm *fgs.GMMCapability, update *fgs.UpdateType5GS, eutra bool) CIoT {
 	if gmm == nil {
 		return CIoT{N3Data: true}
 	}
@@ -32,7 +33,7 @@ func DecideCIoT(gmm *fgs.GMMCapability, update *fgs.UpdateType5GS) CIoT {
 	preferControlPlane := update != nil && update.PNBCIoT5GS == fgs.CIoTControlPlane
 
 	return CIoT{
-		ControlPlane: gmm.CPCIoT && (preferControlPlane || !gmm.N3Data),
+		ControlPlane: eutra && gmm.CPCIoT && (preferControlPlane || !gmm.N3Data),
 		N3Data:       gmm.N3Data,
 	}
 }
@@ -78,7 +79,43 @@ func (amf *AMF) PageForControlPlaneData(ctx context.Context, supi etsi.SUPI, pdu
 	return err
 }
 
-var errNoNASConnection = errors.New("no NAS signalling connection")
+const maxBufferedControlPlanePackets = 16
+
+type controlPlanePacket struct {
+	pduSessionID uint8
+	packet       []byte
+}
+
+type controlPlaneBuffer struct {
+	mu      sync.Mutex
+	packets []controlPlanePacket
+}
+
+func (b *controlPlaneBuffer) add(p controlPlanePacket) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if len(b.packets) < maxBufferedControlPlanePackets {
+		b.packets = append(b.packets, p)
+	}
+}
+
+func (b *controlPlaneBuffer) take() []controlPlanePacket {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	out := b.packets
+	b.packets = nil
+
+	return out
+}
+
+func (b *controlPlaneBuffer) pending() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return len(b.packets) > 0
+}
 
 func (amf *AMF) DeliverDownlinkData(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, packet []byte) error {
 	ue, ok := amf.LookupUeBySupi(supi)
@@ -86,20 +123,68 @@ func (amf *AMF) DeliverDownlinkData(ctx context.Context, supi etsi.SUPI, pduSess
 		return fmt.Errorf("ue context not found")
 	}
 
+	p := controlPlanePacket{pduSessionID: pduSessionID, packet: packet}
+
 	conn := ue.Conn()
-	if conn == nil {
-		return errNoNASConnection
+	if conn != nil && !amf.ReleaseClaimed(conn) {
+		amf.sendControlPlaneDownlink(ctx, conn, p)
+
+		return nil
 	}
 
-	SendDLNASTransport(ctx, conn, fgs.PayloadContainerTypeCIoTUserData, packet, fgs.PDUSessionID(pduSessionID), 0)
+	ue.controlPlaneDownlink.add(p)
+
+	req := &MTRequest{Req: models.N1N2MessageTransferRequest{N1Class: models.N1ClassSM, PduSessionID: pduSessionID}, Signalling: true}
+
+	var err error
+
+	if conn != nil {
+		_, err = amf.holdUntilReleased(ctx, ue, conn, req)
+	} else if err = guardIdlePaging(ue); err == nil {
+		_, err = amf.pageIdleUE(ctx, ue, req)
+	}
+
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, errUEConnected):
+		if conn := ue.Conn(); conn != nil {
+			amf.DeliverBufferedControlPlaneData(ctx, conn)
+		}
+
+		return nil
+	case ue.MTDeliveryInProgress():
+		return nil
+	default:
+		ue.controlPlaneDownlink.take()
+
+		return err
+	}
+}
+
+func (amf *AMF) sendControlPlaneDownlink(ctx context.Context, conn *UeConn, p controlPlanePacket) {
+	SendDLNASTransport(ctx, conn, fgs.PayloadContainerTypeCIoTUserData, p.packet, fgs.PDUSessionID(p.pduSessionID), 0)
 
 	if conn.takeReleaseAfterDownlink() {
 		conn.Log(ctx).Debug("releasing the NAS signalling connection after the expected downlink data",
-			logger.PDUSessionID(pduSessionID))
+			logger.PDUSessionID(p.pduSessionID))
 		amf.ReleaseAfterControlPlaneData(ctx, conn)
 	}
+}
 
-	return nil
+func (amf *AMF) DeliverBufferedControlPlaneData(ctx context.Context, conn *UeConn) {
+	ue := conn.UeContext()
+	if ue == nil {
+		return
+	}
+
+	for _, p := range ue.controlPlaneDownlink.take() {
+		amf.sendControlPlaneDownlink(ctx, conn, p)
+	}
+}
+
+func (ue *UeContext) DownlinkPending() bool {
+	return ue.controlPlaneDownlink.pending() || ue.PagingPending() != nil
 }
 
 func (amf *AMF) SendUplinkData(ctx context.Context, ue *UeContext, pduSessionID uint8, packet []byte) error {
@@ -214,14 +299,16 @@ func (ueConn *UeConn) SendConnectionEstablishmentIndication(ctx context.Context)
 	return amfInstance.SendToRadio(ctx, conn, NGAPProcedureConnectionEstablishmentIndication, pkt)
 }
 
-func (amf *AMF) ApplyReleaseAssistance(ctx context.Context, conn *UeConn, rai *fgs.DownlinkDataExpected) {
+func (amf *AMF) ApplyReleaseAssistance(ctx context.Context, conn *UeConn, rai *fgs.DownlinkDataExpected, mayRelease bool) {
 	if rai == nil || conn == nil {
 		return
 	}
 
 	switch *rai {
 	case fgs.DDXNoFurtherData:
-		amf.ReleaseAfterControlPlaneData(ctx, conn)
+		if mayRelease {
+			amf.ReleaseAfterControlPlaneData(ctx, conn)
+		}
 	case fgs.DDXSingleDownlinkTransmission:
 		conn.SetReleaseAfterDownlink(true)
 	}

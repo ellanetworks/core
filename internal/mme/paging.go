@@ -244,6 +244,8 @@ func (m *MME) abandonPaging(link trace.SpanContext, ue *UeContext, attempt uint6
 
 	logger.From(ctx, logger.MmeLog).Info("paging unanswered, abandoning procedure", logger.SUPIFromIMSI(imsi))
 
+	ue.controlPlaneDownlink.take()
+
 	if m.Session == nil {
 		return
 	}

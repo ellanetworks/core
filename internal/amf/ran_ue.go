@@ -155,6 +155,7 @@ type UeConn struct {
 
 	CEModeBSupported bool
 	LTEM             bool
+	RedCap           bool
 	NBIoT            bool
 	AccessReported   bool
 }

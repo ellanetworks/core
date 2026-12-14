@@ -15,12 +15,17 @@ import (
 )
 
 func handleESMDataTransport(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn *mme.UeConn, msg *eps.ESMDataTransport) nasreply.Disposition {
+	return forwardESMData(ctx, m, ue, ueConn, msg, !m.DownlinkPending(ue))
+}
+
+func forwardESMData(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn *mme.UeConn, msg *eps.ESMDataTransport, mayRelease bool) nasreply.Disposition {
 	p := m.LookupPDN(ue, uint8(msg.EPSBearerIdentity))
 	if p == nil || !p.ControlPlaneOnly {
 		logger.From(ctx, logger.MmeLog).Warn("ESM Data Transport for an EPS bearer without control plane data",
 			zap.Uint8("ebi", uint8(msg.EPSBearerIdentity)))
+		egress{conn: ueConn}.SendSMStatusFor(ctx, uint8(eps.ESMCauseInvalidEPSBearerIdentity), uint8(msg.PTI), uint8(msg.EPSBearerIdentity))
 
-		return nasreply.Silent(nasreply.ReasonNoContext)
+		return nasreply.Handled()
 	}
 
 	if err := m.Session.SendUplinkData(ctx, p.SessionRef, msg.UserDataContainer); err != nil {
@@ -31,7 +36,9 @@ func handleESMDataTransport(ctx context.Context, m *mme.MME, ue *mme.UeContext, 
 	if msg.ReleaseAssistanceIndication != nil {
 		switch *msg.ReleaseAssistanceIndication {
 		case eps.DDXNoFurtherData:
-			m.ReleaseUEContext(ctx, ue, ueConn, mme.CauseNASNormalRelease)
+			if mayRelease {
+				m.ReleaseUEContext(ctx, ue, ueConn, mme.CauseNASNormalRelease)
+			}
 		case eps.DDXSingleDownlinkTransmission:
 			ueConn.SetReleaseAfterDownlink(true)
 		}
@@ -72,6 +79,8 @@ func handleControlPlaneServiceRequest(ctx context.Context, m *mme.MME, ue *mme.U
 		}
 	}
 
+	release := noMore && msg.ControlPlaneServiceType == eps.ControlPlaneServiceTypeMobileOriginating && !m.DownlinkPending(ue)
+
 	switch {
 	case msg.EPSBearerContextStatus != nil:
 		reconcileBearerContextStatus(ctx, m, ue, *msg.EPSBearerContextStatus)
@@ -82,7 +91,7 @@ func handleControlPlaneServiceRequest(ctx context.Context, m *mme.MME, ue *mme.U
 		}
 
 		ueConn.SendDownlinkProtected(ctx, accept)
-	case noMore:
+	case release:
 		if err := ueConn.SendConnectionEstablishmentIndication(ctx); err != nil {
 			logger.From(ctx, logger.MmeLog).Error("failed to send Connection Establishment Indication", zap.Error(err))
 		}
@@ -91,9 +100,14 @@ func handleControlPlaneServiceRequest(ctx context.Context, m *mme.MME, ue *mme.U
 	}
 
 	m.BindControlPlaneSessions(ctx, ue)
+	m.DeliverBufferedControlPlaneData(ctx, ue, ueConn)
 
 	if msg.NASMessageContainer != nil {
 		handleUplinkNASTransport(ctx, m, ue, &eps.UplinkNASTransport{NASMessageContainer: msg.NASMessageContainer})
+	}
+
+	if dt, ok := esm.(*eps.ESMDataTransport); ok {
+		return forwardESMData(ctx, m, ue, ueConn, dt, release)
 	}
 
 	if esm != nil {

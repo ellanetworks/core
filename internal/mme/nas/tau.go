@@ -78,6 +78,8 @@ func handleTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 		ue.SetUESecurityCapability(ueNetCap, msNetCap, mme.MintAuthProofForTrackingAreaUpdate())
 	}
 
+	ue.SetCIoT(mme.DecideCIoT(ue.UeNetCap(), req.AdditionalUpdateType))
+
 	ueConn.PowerSavingRequest = mme.PowerSavingRequest{
 		PowerSavingRequest:    req.PowerSavingRequest,
 		ExtendedPeriodicTimer: req.MSNetworkFeatureSupport != nil && *req.MSNetworkFeatureSupport,
@@ -125,7 +127,8 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 		return nasreply.Handled()
 	}
 
-	reestablish := ueConn.ICS() != mme.ICSCompleted && req.ActiveFlag
+	reestablish := ueConn.ICS() != mme.ICSCompleted && req.ActiveFlag && hasUserPlanePDN(m, ue)
+	keepSignalling := ue.CIoT().ControlPlane && (req.ActiveFlag || req.AdditionalUpdateType != nil && req.AdditionalUpdateType.SAF)
 
 	var ueAmbr models.Ambr
 
@@ -167,6 +170,8 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 		}
 
 		logger.From(ctx, logger.MmeLog).Info("Tracking Area Update accepted (bearer re-established)")
+	case keepSignalling:
+		logger.From(ctx, logger.MmeLog).Info("Tracking Area Update accepted (signalling connection kept)")
 	default:
 		releaseOnComplete = true
 
@@ -190,6 +195,11 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 
 	if releaseOnComplete {
 		ueConn.TauReleaseOnComplete = true
+	}
+
+	if keepSignalling {
+		m.BindControlPlaneSessions(ctx, ue)
+		m.DeliverBufferedControlPlaneData(ctx, ue, ueConn)
 	}
 
 	ueConn.ArmNASGuard(ctx, "Tracking Area Update Accept", acceptPlain, eps.SHTIntegrityProtectedCiphered)
@@ -422,6 +432,16 @@ func combinedResult[R ~uint8](ctx context.Context, m *mme.MME, ue *mme.UeContext
 func hasEmergencyPDN(m *mme.MME, ue *mme.UeContext) bool {
 	for _, p := range m.SnapshotPDNs(ue) {
 		if p.Emergency {
+			return true
+		}
+	}
+
+	return false
+}
+
+func hasUserPlanePDN(m *mme.MME, ue *mme.UeContext) bool {
+	for _, p := range m.SnapshotPDNs(ue) {
+		if !p.ControlPlaneOnly {
 			return true
 		}
 	}

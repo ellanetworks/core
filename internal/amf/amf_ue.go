@@ -143,6 +143,8 @@ type UeContext struct {
 	ciot              CIoT
 	enteredNBIoT      atomic.Bool
 
+	controlPlaneDownlink controlPlaneBuffer
+
 	radioMu           sync.RWMutex
 	radioMeasurements *lmfmodels.RadioMeasurements
 
@@ -298,7 +300,7 @@ func (a *AMF) attachUeConnLocked(ctx context.Context, ue *UeContext, ueConn *UeC
 
 	if ueConn.AccessReported {
 		ue.mu.Lock()
-		ue.setRadioAccessLocked(ueConn.CEModeBSupported, ueConn.LTEM)
+		ue.setRadioAccessLocked(ueConn.CEModeBSupported, ueConn.LTEM, ueConn.RedCap)
 		ue.setNBIoT(ueConn.NBIoT)
 		ue.mu.Unlock()
 	}

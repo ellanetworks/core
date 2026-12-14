@@ -238,6 +238,8 @@ type UeContext struct {
 
 	lppBuf pagingBuffer[LPPBuffered]
 
+	controlPlaneDownlink controlPlaneBuffer
+
 	trace tracing.UETrace
 }
 

@@ -403,7 +403,7 @@ func handleULNASTransport(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeC
 		amfInstance.ForwardSMS(ctx, ue, msg.PayloadContainer)
 	case fgs.PayloadContainerTypeCIoTUserData:
 		forwardControlPlaneData(ctx, amfInstance, ue, msg.PDUSessionID, msg.PayloadContainer)
-		amfInstance.ApplyReleaseAssistance(ctx, ue.Conn(), msg.ReleaseAssistanceIndication)
+		amfInstance.ApplyReleaseAssistance(ctx, ue.Conn(), msg.ReleaseAssistanceIndication, !ue.DownlinkPending())
 	case fgs.PayloadContainerTypeLPP:
 		lppData := msg.PayloadContainer
 

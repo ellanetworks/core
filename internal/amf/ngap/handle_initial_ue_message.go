@@ -42,6 +42,7 @@ func HandleInitialUEMessage(ctx context.Context, amfInstance *amf.AMF, ran *amf.
 	ueConn.SetRRCEstablishmentCause(msg.RRCEstablishmentCause)
 	ueConn.CEModeBSupported = msg.CEmodeBSupportIndicator != nil
 	ueConn.LTEM = msg.LTEMIndication != nil
+	ueConn.RedCap = msg.RedCapIndication != nil
 	_, servingTAI := ueConn.ServingLocation()
 	ueConn.NBIoT = amfInstance.NBIoTTAI(servingTAI)
 	ueConn.AccessReported = true

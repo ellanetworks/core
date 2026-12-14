@@ -235,11 +235,11 @@ func (ue *UeContext) AcceptUplink(pdu []byte, check func(plain []byte) error, pe
 		return nil, err
 	}
 
-	if sht, _ := eps.PeekSecurityHeaderType(pdu); sht == eps.SHTIntegrityProtected {
-		if mt, _ := eps.PeekMessageType(p); mt == eps.MsgControlPlaneServiceRequest {
-			if p, err = decipherControlPlaneServiceRequest(p, estimated, ue.sc); err != nil {
-				return nil, err
-			}
+	if mt, _ := eps.PeekMessageType(p); mt == eps.MsgControlPlaneServiceRequest {
+		sht, _ := eps.PeekSecurityHeaderType(pdu)
+
+		if p, err = decipherControlPlaneServiceRequest(p, sht, estimated, ue.sc); err != nil {
+			return nil, err
 		}
 	}
 

@@ -87,14 +87,15 @@ func handleControlPlaneServiceRequest(ctx context.Context, amfInstance *amf.AMF,
 	}
 
 	uplink := controlPlaneUplinkOf(msg)
-	noMore := msg.ControlPlaneServiceType != fgs.ControlPlaneServiceTypeMobileTerminating &&
+	release := msg.ControlPlaneServiceType != fgs.ControlPlaneServiceTypeMobileTerminating &&
+		msg.UplinkDataStatus == nil && !ue.DownlinkPending() &&
 		uplink.ddx != nil && *uplink.ddx == fgs.DDXNoFurtherData
 
-	if noMore {
+	if release {
 		if err := ueConn.SendConnectionEstablishmentIndication(ctx); err != nil {
 			logger.From(ctx, logger.AmfLog).Error("failed to send Connection Establishment Indication", zap.Error(err))
 		}
-	} else if err := sendControlPlaneServiceAccept(ctx, ue, ueConn, status); err != nil {
+	} else if err := sendControlPlaneServiceAccept(ctx, ue, ueConn, status, userPlaneNotReestablished(ue, msg.UplinkDataStatus)); err != nil {
 		return nasreply.Handled()
 	}
 
@@ -108,6 +109,7 @@ func handleControlPlaneServiceRequest(ctx context.Context, amfInstance *amf.AMF,
 	}
 
 	amfInstance.BindControlPlaneSessions(ctx, ue)
+	amfInstance.DeliverBufferedControlPlaneData(ctx, ueConn)
 
 	if uplink.sms != nil {
 		amfInstance.ForwardSMS(ctx, ue, uplink.sms)
@@ -117,13 +119,29 @@ func handleControlPlaneServiceRequest(ctx context.Context, amfInstance *amf.AMF,
 		forwardControlPlaneData(ctx, amfInstance, ue, uplink.pduSessionID, uplink.data)
 	}
 
-	amfInstance.ApplyReleaseAssistance(ctx, ueConn, uplink.ddx)
+	amfInstance.ApplyReleaseAssistance(ctx, ueConn, uplink.ddx, release)
 
 	return nasreply.Handled()
 }
 
-func sendControlPlaneServiceAccept(ctx context.Context, ue *amf.UeContext, ueConn *amf.UeConn, status *[16]bool) error {
-	plain, err := amf.BuildServiceAccept(status, nil, nil, nil)
+func userPlaneNotReestablished(ue *amf.UeContext, uplinkDataStatus *fgs.PSIBitmap) *[16]bool {
+	if uplinkDataStatus == nil {
+		return nil
+	}
+
+	result := new([16]bool)
+
+	for pduSessionID := range ue.SmContextSnapshot() {
+		if pduSessionID > 0 && int(pduSessionID) < len(uplinkDataStatus.PSI) && uplinkDataStatus.PSI[pduSessionID] {
+			result[pduSessionID] = true
+		}
+	}
+
+	return result
+}
+
+func sendControlPlaneServiceAccept(ctx context.Context, ue *amf.UeContext, ueConn *amf.UeConn, status, reactivationResult *[16]bool) error {
+	plain, err := amf.BuildServiceAccept(status, reactivationResult, nil, nil)
 	if err != nil {
 		logger.From(ctx, logger.AmfLog).Error("failed to build Service Accept", zap.Error(err))
 

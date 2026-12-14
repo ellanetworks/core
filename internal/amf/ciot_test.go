@@ -18,19 +18,21 @@ func TestDecideCIoT(t *testing.T) {
 		name   string
 		gmm    *fgs.GMMCapability
 		update *fgs.UpdateType5GS
+		eutra  bool
 		want   CIoT
 	}{
-		{"no 5GMM capability", nil, nil, CIoT{N3Data: true}},
-		{"no CIoT", &fgs.GMMCapability{N3Data: true}, nil, CIoT{N3Data: true}},
-		{"control plane only device", &fgs.GMMCapability{CPCIoT: true}, nil, CIoT{ControlPlane: true}},
-		{"N3 capable device preferring the control plane", &fgs.GMMCapability{CPCIoT: true, N3Data: true}, preferCP, CIoT{ControlPlane: true, N3Data: true}},
-		{"N3 capable device without a preference", &fgs.GMMCapability{CPCIoT: true, N3Data: true}, nil, CIoT{N3Data: true}},
-		{"preference without control plane support", &fgs.GMMCapability{N3Data: true}, preferCP, CIoT{N3Data: true}},
+		{"no 5GMM capability", nil, nil, true, CIoT{N3Data: true}},
+		{"no CIoT", &fgs.GMMCapability{N3Data: true}, nil, true, CIoT{N3Data: true}},
+		{"control plane only device", &fgs.GMMCapability{CPCIoT: true}, nil, true, CIoT{ControlPlane: true}},
+		{"N3 capable device preferring the control plane", &fgs.GMMCapability{CPCIoT: true, N3Data: true}, preferCP, true, CIoT{ControlPlane: true, N3Data: true}},
+		{"N3 capable device without a preference", &fgs.GMMCapability{CPCIoT: true, N3Data: true}, nil, true, CIoT{N3Data: true}},
+		{"preference without control plane support", &fgs.GMMCapability{N3Data: true}, preferCP, true, CIoT{N3Data: true}},
+		{"control plane only device on NR", &fgs.GMMCapability{CPCIoT: true}, nil, false, CIoT{}},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := DecideCIoT(tc.gmm, tc.update); got != tc.want {
+			if got := DecideCIoT(tc.gmm, tc.update, tc.eutra); got != tc.want {
 				t.Fatalf("DecideCIoT = %+v, want %+v", got, tc.want)
 			}
 		})

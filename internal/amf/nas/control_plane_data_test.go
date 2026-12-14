@@ -137,3 +137,69 @@ func TestULNASTransportIgnoresCIoTUserDataForUserPlaneSession(t *testing.T) {
 		t.Fatalf("uplink data = %+v, want none for a session using the user plane", smf.UplinkData)
 	}
 }
+
+func TestMobileTerminatingControlPlaneServiceRequestIsNotReleased(t *testing.T) {
+	amfInstance, ue, ngapSender, _ := controlPlaneAMFUE(t)
+
+	req := smallDataRequest(fgs.DDXNoFurtherData)
+	req.ControlPlaneServiceType = fgs.ControlPlaneServiceTypeMobileTerminating
+
+	handleControlPlaneServiceRequest(t.Context(), amfInstance, ue, req, true)
+
+	if len(ngapSender.SentUEContextReleaseCommand) != 0 || len(ngapSender.SentConnectionEstablishmentIndication) != 0 {
+		t.Fatal("the connection answering a page was released")
+	}
+
+	if len(ngapSender.SentDownlinkNASTransport) == 0 {
+		t.Fatal("no Service Accept")
+	}
+
+	decipherGmm(t, ue, ngapSender.SentDownlinkNASTransport[0].NASPDU, uint8(fgs.MsgServiceAccept))
+}
+
+func TestControlPlaneServiceRequestReportsUserPlaneNotReestablished(t *testing.T) {
+	amfInstance, ue, ngapSender, _ := controlPlaneAMFUE(t)
+
+	req := smallDataRequest(fgs.DDXNoFurtherData)
+	req.UplinkDataStatus = &fgs.PSIBitmap{}
+	req.UplinkDataStatus.PSI[1] = true
+
+	handleControlPlaneServiceRequest(t.Context(), amfInstance, ue, req, true)
+
+	if len(ngapSender.SentDownlinkNASTransport) == 0 {
+		t.Fatal("no Service Accept")
+	}
+
+	accept, err := fgs.ParseServiceAccept(decipherGmm(t, ue, ngapSender.SentDownlinkNASTransport[0].NASPDU, uint8(fgs.MsgServiceAccept)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if accept.PDUSessionReactivationResult == nil || !accept.PDUSessionReactivationResult.PSI[1] {
+		t.Fatalf("PDU session reactivation result = %+v, want PDU session 1 not re-established", accept.PDUSessionReactivationResult)
+	}
+}
+
+func TestDownlinkDataDuringReleaseIsHeldForPaging(t *testing.T) {
+	_, ue, ngapSender, _ := controlPlaneAMFUE(t)
+	ue.SetSupiForTest(mustSUPIFromPrefixed("imsi-001019756139935"))
+
+	connAMF := ue.Conn().AMFForTest()
+	if err := connAMF.AddUeContextToPoolForTest(ue); err != nil {
+		t.Fatal(err)
+	}
+
+	connAMF.ReleaseAfterControlPlaneData(t.Context(), ue.Conn())
+
+	if err := connAMF.DeliverDownlinkData(t.Context(), ue.Supi(), 1, testCIoTPacket); err != nil {
+		t.Fatalf("DeliverDownlinkData = %v", err)
+	}
+
+	if len(ngapSender.SentDownlinkNASTransport) != 0 {
+		t.Fatal("downlink data was sent on a connection being released")
+	}
+
+	if !ue.DownlinkPending() {
+		t.Fatal("downlink data for a connection being released was not buffered")
+	}
+}

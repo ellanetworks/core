@@ -102,3 +102,22 @@ func TestAcceptUplinkDeciphersControlPlaneServiceRequestContainer(t *testing.T) 
 		t.Fatalf("ESM message container = %x, want the deciphered %x", req.ESMMessageContainer, esm)
 	}
 }
+
+func TestDecodeDiscardsFullyCipheredControlPlaneServiceRequestWithContainer(t *testing.T) {
+	m := newTestMME(t)
+	ue, _ := securedUE(t, m)
+
+	esm, err := (&eps.ESMDataTransport{EPSBearerIdentity: 5, UserDataContainer: []byte{0x45, 0x00, 0x00, 0x14}}).MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plain, err := (&eps.ControlPlaneServiceRequest{ESMMessageContainer: esm}).MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if res, err := DecodeNASMessage(ue, uplinkOn(t, ue, plain, eps.SHTIntegrityProtectedCiphered)); err == nil {
+		t.Fatalf("DecodeNASMessage = %+v, want the request discarded", res)
+	}
+}

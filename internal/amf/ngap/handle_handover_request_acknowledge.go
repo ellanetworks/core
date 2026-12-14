@@ -137,6 +137,10 @@ func HandleHandoverRequestAcknowledge(ctx context.Context, amfInstance *amf.AMF,
 		return
 	}
 
+	if msg.RedCapIndication != nil {
+		amfUe.MarkRedCap()
+	}
+
 	if msg.RANUENGAPID != nil {
 		amfInstance.ReleaseOtherConnsWithRanUeNgapID(ctx, ran, models.RanUeNgapID(*msg.RANUENGAPID), targetUe)
 		amfInstance.UpdateUERanNgapID(targetUe, models.RanUeNgapID(*msg.RANUENGAPID))
