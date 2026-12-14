@@ -28,11 +28,13 @@ const defaultListenPort int32 = 179
 // bgpRouteMetric is the fixed kernel route metric for all BGP-learned routes.
 const bgpRouteMetric = 200
 
-// MaxLearnedRoutesPerPeer is the maximum number of routes that can be learned
-// from a single BGP peer. Routes beyond this limit are silently dropped.
+// MaxLearnedRoutesPerPeer is the maximum number of BGP-learned routes installed
+// in the kernel for a single peer, across both address families.
 // This prevents a misconfigured or malicious peer from flooding the kernel
 // routing table.
 const MaxLearnedRoutesPerPeer = 1000
+
+const maxReceivedPrefixesPerPeerFamily = 1000
 
 // ownedPath tracks an advertised prefix and its owner.
 type ownedPath struct {
@@ -132,6 +134,8 @@ func (b *BGPService) UpdateFilter(ctx context.Context, f *RouteFilter) {
 			if err != nil {
 				b.logger.Warn("failed to remove route rejected by updated filter",
 					zap.String("prefix", prefixStr), zap.Error(err))
+
+				continue
 			}
 
 			delete(b.learnedRoutes, prefixStr)
@@ -894,6 +898,7 @@ func (b *BGPService) addPeer(ctx context.Context, s *gobgp.BgpServer, peer BGPPe
 				MpGracefulRestart: &api.MpGracefulRestart{
 					Config: &api.MpGracefulRestartConfig{Enabled: true},
 				},
+				PrefixLimits: &api.PrefixLimit{MaxPrefixes: maxReceivedPrefixesPerPeerFamily},
 			},
 			{
 				Config: &api.AfiSafiConfig{
@@ -906,6 +911,7 @@ func (b *BGPService) addPeer(ctx context.Context, s *gobgp.BgpServer, peer BGPPe
 				MpGracefulRestart: &api.MpGracefulRestart{
 					Config: &api.MpGracefulRestartConfig{Enabled: true},
 				},
+				PrefixLimits: &api.PrefixLimit{MaxPrefixes: maxReceivedPrefixesPerPeerFamily},
 			},
 		},
 	}
@@ -1005,6 +1011,10 @@ func (b *BGPService) listPeerStatusesLocked(ctx context.Context) ([]BGPPeerStatu
 		state := peer.GetState()
 		if state != nil {
 			ps.State = sessionStateString(state.GetSessionState())
+
+			if state.GetAdminState() == api.PeerState_ADMIN_STATE_PFX_CT {
+				ps.State = "prefix-limit-exceeded"
+			}
 		}
 
 		timers := peer.GetTimers()

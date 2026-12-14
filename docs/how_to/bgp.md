@@ -43,5 +43,13 @@ Ella Core advertises routes, and can receive them from peers via each peer's imp
 
 Consult your router's documentation for BGP peering configuration.
 
+## Recover from a received-prefix limit
+
+A peer with state `prefix-limit-exceeded` advertised more than 1,000 prefixes in either IPv4 unicast or IPv6 unicast. Routes rejected by Ella Core's import prefixes still count toward this limit.
+
+1. Reduce the routes advertised by the upstream router to no more than 1,000 per address family.
+2. Delete and recreate the affected peer, preserving its import prefixes and other settings. Alternatively, toggle BGP off and on to restart all peer sessions.
+3. Verify that the peer returns to `established`.
+
 !!! note
     All steps in this guide can also be performed via the REST API. See the [BGP API reference](../reference/api/networking.md#bgp) for details.
