@@ -4,9 +4,12 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ellanetworks/core/internal/dbwriter"
@@ -26,7 +29,7 @@ const (
 )
 
 const listFlowReportsPagedFilteredSQL = `
-  SELECT id, subscriber_id, source_ip, destination_ip, source_port, destination_port, protocol, packets, bytes, start_time, end_time, direction, action, COUNT(*) OVER()
+  SELECT id, subscriber_id, source_ip, destination_ip, source_port, destination_port, protocol, packets, bytes, start_time, end_time, direction, action
   FROM ` + FlowReportsTableName + `
   WHERE
     (?1 IS NULL OR subscriber_id = ?1)
@@ -39,9 +42,10 @@ const listFlowReportsPagedFilteredSQL = `
     AND (?8 IS NULL OR start_time < ?8)
     AND (?9 IS NULL OR direction = ?9)
     AND (?10 IS NULL OR action = ?10)
+    AND id > ?11 AND id <= ?12
   ORDER BY id DESC
-  LIMIT ?11
-  OFFSET ?12
+  LIMIT ?13
+  OFFSET ?14
 `
 
 const countFlowReportsFilteredSQL = `
@@ -58,6 +62,7 @@ const countFlowReportsFilteredSQL = `
     AND (?8 IS NULL OR start_time < ?8)
     AND (?9 IS NULL OR direction = ?9)
     AND (?10 IS NULL OR action = ?10)
+    AND id > ?11 AND id <= ?12
 `
 
 const listFlowReportsFilteredByDaySQL = `
@@ -108,8 +113,8 @@ WHERE
     AND (?8 IS NULL OR start_time < ?8)
     AND (?9 IS NULL OR direction = ?9)
     AND (?10 IS NULL OR action = ?10)
+    AND id > ?11 AND id <= ?12
 GROUP BY protocol
-ORDER BY COUNT(*) DESC
 `
 
 const flowReportTopDestinationsUplinkSQL = `
@@ -126,10 +131,11 @@ WHERE
     AND (?8 IS NULL OR start_time < ?8)
     AND direction = 'uplink'
     AND (?10 IS NULL OR action = ?10)
+    AND id > ?11 AND id <= ?12
 GROUP BY destination_ip
-ORDER BY COUNT(*) DESC, destination_ip
-LIMIT 10
 `
+
+const flowReportTopDestinations = 10
 
 type FlowReportProtocolCount struct {
 	Protocol uint8
@@ -219,18 +225,9 @@ func (db *Database) ListFlowReports(ctx context.Context, page int, perPage int, 
 		filters = &FlowReportFilters{}
 	}
 
-	reports, count, err := queryPageWithTotal(ctx, db.reader(), listFlowReportsPagedFilteredSQL, scanFlowReport, filters.SubscriberID, filters.Protocol, filters.SourceIP, filters.DestinationIP, filters.SourcePort, filters.DestinationPort, filters.RangeStart, filters.RangeEnd, filters.Direction, filters.Action, perPage, (page-1)*perPage)
+	reports, count, err := queryNewestPage(ctx, db.reader(), FlowReportsTableName, countFlowReportsFilteredSQL, listFlowReportsPagedFilteredSQL, scanFlowReport, perPage, (page-1)*perPage, filters.SubscriberID, filters.Protocol, filters.SourceIP, filters.DestinationIP, filters.SourcePort, filters.DestinationPort, filters.RangeStart, filters.RangeEnd, filters.Direction, filters.Action)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query failed: %w", err)
-	}
-
-	if len(reports) == 0 {
-		fallbackCount, err := queryCount(ctx, db.reader(), countFlowReportsFilteredSQL, filters.SubscriberID, filters.Protocol, filters.SourceIP, filters.DestinationIP, filters.SourcePort, filters.DestinationPort, filters.RangeStart, filters.RangeEnd, filters.Direction, filters.Action)
-		if err != nil {
-			return nil, 0, fmt.Errorf("count failed: %w", err)
-		}
-
-		return nil, fallbackCount, nil
 	}
 
 	return reports, count, nil
@@ -304,14 +301,59 @@ func (db *Database) GetFlowReportStats(ctx context.Context, filters *FlowReportF
 		filters = &FlowReportFilters{}
 	}
 
-	protocols, err := queryAll(ctx, db.reader(), flowReportProtocolCountsSQL, scanFlowReportProtocolCount, filters.SubscriberID, filters.Protocol, filters.SourceIP, filters.DestinationIP, filters.SourcePort, filters.DestinationPort, filters.RangeStart, filters.RangeEnd, filters.Direction, filters.Action)
+	args := []any{filters.SubscriberID, filters.Protocol, filters.SourceIP, filters.DestinationIP, filters.SourcePort, filters.DestinationPort, filters.RangeStart, filters.RangeEnd, filters.Direction, filters.Action}
+	protocolCounts := map[uint8]int{}
+	destinationCounts := map[string]int{}
+
+	err = newestIDChunks(ctx, db.reader(), FlowReportsTableName, func(low, high int64) error {
+		bounded := append(slices.Clip(args), low, high)
+
+		protocols, err := queryAll(ctx, db.reader(), flowReportProtocolCountsSQL, scanFlowReportProtocolCount, bounded...)
+		if err != nil {
+			return fmt.Errorf("protocol counts query failed: %w", err)
+		}
+
+		for _, p := range protocols {
+			protocolCounts[p.Protocol] += p.Count
+		}
+
+		destinations, err := queryAll(ctx, db.reader(), flowReportTopDestinationsUplinkSQL, scanFlowReportIPCount, bounded...)
+		if err != nil {
+			return fmt.Errorf("top destinations uplink query failed: %w", err)
+		}
+
+		for _, d := range destinations {
+			destinationCounts[d.IP] += d.Count
+		}
+
+		return nil
+	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("protocol counts query failed: %w", err)
+		return nil, nil, err
 	}
 
-	destinationsUplink, err := queryAll(ctx, db.reader(), flowReportTopDestinationsUplinkSQL, scanFlowReportIPCount, filters.SubscriberID, filters.Protocol, filters.SourceIP, filters.DestinationIP, filters.SourcePort, filters.DestinationPort, filters.RangeStart, filters.RangeEnd, filters.Direction, filters.Action)
-	if err != nil {
-		return nil, nil, fmt.Errorf("top destinations uplink query failed: %w", err)
+	var protocols []FlowReportProtocolCount
+
+	for protocol, count := range protocolCounts {
+		protocols = append(protocols, FlowReportProtocolCount{Protocol: protocol, Count: count})
+	}
+
+	slices.SortFunc(protocols, func(a, b FlowReportProtocolCount) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Protocol, b.Protocol))
+	})
+
+	var destinationsUplink []FlowReportIPCount
+
+	for ip, count := range destinationCounts {
+		destinationsUplink = append(destinationsUplink, FlowReportIPCount{IP: ip, Count: count})
+	}
+
+	slices.SortFunc(destinationsUplink, func(a, b FlowReportIPCount) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.IP, b.IP))
+	})
+
+	if len(destinationsUplink) > flowReportTopDestinations {
+		destinationsUplink = destinationsUplink[:flowReportTopDestinations]
 	}
 
 	return protocols, destinationsUplink, nil

@@ -38,13 +38,14 @@ const (
 	insertRadioEventSQL  = "INSERT INTO " + RadioEventsTableName + " (timestamp, protocol, message_type, direction, local_address, remote_address, radio_name, radio_ref, raw, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 	getRadioEventByIDSQL = "SELECT " + radioEventColumns + " FROM " + RadioEventsTableName + " WHERE id = ?"
 	listRadioEventsSQL   = `
-  SELECT ` + radioEventColumns + `, COUNT(*) OVER()
+  SELECT ` + radioEventColumns + `
   FROM ` + RadioEventsTableName + radioEventFilterClause + `
+    AND id > ?7 AND id <= ?8
   ORDER BY id DESC
-  LIMIT ?7
-  OFFSET ?8
+  LIMIT ?9
+  OFFSET ?10
 `
-	countRadioEventsSQL = "\n  SELECT COUNT(*)\n  FROM " + RadioEventsTableName + radioEventFilterClause
+	countRadioEventsSQL = "\n  SELECT COUNT(*)\n  FROM " + RadioEventsTableName + radioEventFilterClause + "    AND id > ?7 AND id <= ?8\n"
 )
 
 func insertRadioEventArgs(e *dbwriter.RadioEvent) []any {
@@ -111,18 +112,9 @@ func (db *Database) ListRadioEvents(ctx context.Context, page int, perPage int, 
 		filters = &RadioEventFilters{}
 	}
 
-	logs, count, err := queryPageWithTotal(ctx, db.reader(), listRadioEventsSQL, scanRadioEvent, filters.Protocol, filters.Direction, filters.RadioRef, filters.MessageType, filters.TimestampFrom, filters.TimestampTo, perPage, (page-1)*perPage)
+	logs, count, err := queryNewestPage(ctx, db.reader(), RadioEventsTableName, countRadioEventsSQL, listRadioEventsSQL, scanRadioEvent, perPage, (page-1)*perPage, filters.Protocol, filters.Direction, filters.RadioRef, filters.MessageType, filters.TimestampFrom, filters.TimestampTo)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query failed: %w", err)
-	}
-
-	if len(logs) == 0 {
-		fallbackCount, err := queryCount(ctx, db.reader(), countRadioEventsSQL, filters.Protocol, filters.Direction, filters.RadioRef, filters.MessageType, filters.TimestampFrom, filters.TimestampTo)
-		if err != nil {
-			return nil, 0, fmt.Errorf("count failed: %w", err)
-		}
-
-		return nil, fallbackCount, nil
 	}
 
 	return logs, count, nil

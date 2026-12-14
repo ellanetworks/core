@@ -91,6 +91,8 @@ type Database struct {
 	clusterKeys ClusterKeys
 	encryption  encryptionState
 	installs    atomic.Uint64
+
+	checkpointer *walCheckpointer
 }
 
 // conn returns the current *sql.DB handle.
@@ -277,6 +279,8 @@ func (db *Database) Close() error {
 	if batcher != nil {
 		batcher.close()
 	}
+
+	db.stopWALCheckpointer()
 
 	if db.raftManager != nil {
 		raftErr = db.raftManager.Shutdown()
@@ -1368,6 +1372,8 @@ func NewDatabase(ctx context.Context, dbPath string, raftCfg ellaraft.ClusterCon
 		return nil, err
 	}
 
+	db.startWALCheckpointer()
+
 	if err := db.assertTableReplicationClassification(ctx); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("failed table replication classification check: %w", err)
@@ -1454,6 +1460,8 @@ func NewDatabaseWithoutRaft(ctx context.Context, dbPath string, opts ...Option) 
 		_ = sqlConn.Close()
 		return nil, err
 	}
+
+	db.startWALCheckpointer()
 
 	if err := db.assertTableReplicationClassification(ctx); err != nil {
 		_ = db.Close()
