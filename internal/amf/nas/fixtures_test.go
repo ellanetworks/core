@@ -267,6 +267,7 @@ type SmfReleaseSmContextCall struct {
 }
 
 type fakeSmf struct {
+	OnUplink                  func()
 	BoundControlPlane         []string
 	ControlPlaneOnlyRefs      map[string]bool
 	ReleasedForReactivation   []string
@@ -549,6 +550,10 @@ func (s *fakeSmf) ReleaseForReactivation(_ context.Context, ref string) error {
 
 func (s *fakeSmf) SendUplinkData(_ context.Context, ref string, packet []byte) error {
 	s.UplinkData = append(s.UplinkData, smfUplinkPacket{Ref: ref, Packet: packet})
+
+	if s.OnUplink != nil {
+		s.OnUplink()
+	}
 
 	return nil
 }

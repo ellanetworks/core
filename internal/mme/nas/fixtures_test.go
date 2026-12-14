@@ -79,6 +79,7 @@ func initiatingValue(t *testing.T, b []byte) []byte {
 }
 
 type fakeSessionManager struct {
+	onUplink          func()
 	forwardingTEID    uint32
 	forwardingIPv6    netip.Addr
 	forwardingErr     error
@@ -483,6 +484,10 @@ func (f *fakeSessionManager) BindControlPlane(_ context.Context, ref string) err
 
 func (f *fakeSessionManager) SendUplinkData(_ context.Context, ref string, packet []byte) error {
 	f.uplinkData = append(f.uplinkData, uplinkPacket{ref: ref, packet: packet})
+
+	if f.onUplink != nil {
+		f.onUplink()
+	}
 
 	return nil
 }

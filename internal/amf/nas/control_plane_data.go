@@ -171,6 +171,7 @@ func handleControlPlaneServiceRequest(ctx context.Context, amfInstance *amf.AMF,
 	}
 
 	if uplink.data != nil {
+		amf.ExpectSingleDownlink(ueConn, uplink.ddx)
 		forwardControlPlaneData(ctx, amfInstance, ue, uplink.pduSessionID, uplink.data)
 	}
 

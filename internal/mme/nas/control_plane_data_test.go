@@ -532,3 +532,21 @@ func TestBufferedDownlinkForAReleasedPDNConnectionIsNotDelivered(t *testing.T) {
 		}
 	}
 }
+
+func TestSingleDownlinkAnsweredBeforeTheUplinkReturnsStillReleases(t *testing.T) {
+	m := newTestMME(t)
+	ue, cc := controlPlaneUE(t, m)
+	m.RegisterUEForTest(ue, "001010000000001")
+
+	m.Session.(*fakeSessionManager).onUplink = func() {
+		if err := m.DeliverDownlinkData(context.Background(), "001010000000001", mme.DefaultERABID, testUplinkPacket); err != nil {
+			t.Errorf("DeliverDownlinkData = %v", err)
+		}
+	}
+
+	HandleEmmMessage(context.Background(), m, ue, ue.Conn(), controlPlaneServiceRequest(t, esmDataTransport(t, new(eps.DDXSingleDownlinkTransmission))), true)
+
+	if len(sentInitiating(t, cc, s1ap.ProcUEContextRelease)) != 1 {
+		t.Fatal("the connection was not released after the single downlink transmission")
+	}
+}

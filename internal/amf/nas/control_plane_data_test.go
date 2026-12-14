@@ -410,3 +410,27 @@ func TestBufferedDownlinkForAReplacedPDUSessionIsNotDelivered(t *testing.T) {
 		t.Fatal("data buffered for a released PDU session was delivered on its replacement")
 	}
 }
+
+func TestSingleDownlinkAnsweredBeforeTheUplinkReturnsStillReleases(t *testing.T) {
+	_, ue, ngapSender, smf := controlPlaneAMFUE(t)
+	ue.SetSupiForTest(mustSUPIFromPrefixed("imsi-001019756139935"))
+
+	connAMF := ue.Conn().AMFForTest()
+	connAMF.Session = smf
+
+	if err := connAMF.AddUeContextToPoolForTest(ue); err != nil {
+		t.Fatal(err)
+	}
+
+	smf.OnUplink = func() {
+		if err := connAMF.DeliverDownlinkData(t.Context(), ue.Supi(), 1, testCIoTPacket); err != nil {
+			t.Errorf("DeliverDownlinkData = %v", err)
+		}
+	}
+
+	handleControlPlaneServiceRequest(t.Context(), connAMF, ue, smallDataRequest(fgs.DDXSingleDownlinkTransmission), true)
+
+	if len(ngapSender.SentUEContextReleaseCommand) != 1 {
+		t.Fatalf("UE Context Release Commands sent = %d, want the release after the single downlink", len(ngapSender.SentUEContextReleaseCommand))
+	}
+}

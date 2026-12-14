@@ -414,6 +414,12 @@ func (ueConn *UeConn) SendConnectionEstablishmentIndication(ctx context.Context,
 	return amfInstance.SendToRadio(ctx, conn, NGAPProcedureConnectionEstablishmentIndication, pkt)
 }
 
+func ExpectSingleDownlink(conn *UeConn, rai *fgs.DownlinkDataExpected) {
+	if conn != nil && rai != nil && *rai == fgs.DDXSingleDownlinkTransmission {
+		conn.SetReleaseAfterDownlink(true)
+	}
+}
+
 func (amf *AMF) ApplyReleaseAssistance(ctx context.Context, conn *UeConn, rai *fgs.DownlinkDataExpected, mayRelease bool) {
 	if rai == nil || conn == nil {
 		return

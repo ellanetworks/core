@@ -19,6 +19,10 @@ func handleESMDataTransport(ctx context.Context, m *mme.MME, ue *mme.UeContext, 
 }
 
 func forwardESMData(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn *mme.UeConn, msg *eps.ESMDataTransport, mayRelease bool) nasreply.Disposition {
+	if msg.ReleaseAssistanceIndication != nil && *msg.ReleaseAssistanceIndication == eps.DDXSingleDownlinkTransmission {
+		ueConn.SetReleaseAfterDownlink(true)
+	}
+
 	switch p := m.LookupPDN(ue, uint8(msg.EPSBearerIdentity)); {
 	case p == nil:
 		logger.From(ctx, logger.MmeLog).Warn("ESM Data Transport for an unknown EPS bearer",
@@ -34,15 +38,8 @@ func forwardESMData(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn *
 		}
 	}
 
-	if msg.ReleaseAssistanceIndication != nil {
-		switch *msg.ReleaseAssistanceIndication {
-		case eps.DDXNoFurtherData:
-			if mayRelease {
-				m.ReleaseUEContext(ctx, ue, ueConn, mme.CauseNASNormalRelease)
-			}
-		case eps.DDXSingleDownlinkTransmission:
-			ueConn.SetReleaseAfterDownlink(true)
-		}
+	if msg.ReleaseAssistanceIndication != nil && *msg.ReleaseAssistanceIndication == eps.DDXNoFurtherData && mayRelease {
+		m.ReleaseUEContext(ctx, ue, ueConn, mme.CauseNASNormalRelease)
 	}
 
 	return nasreply.Handled()
