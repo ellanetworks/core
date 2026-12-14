@@ -132,19 +132,12 @@ func runEnbMICO(ctx context.Context, env scenarios.Env, p *micoParams) error {
 	ranUENGAPID := int64(scenarios.DefaultRANUENGAPID)
 	ngeNB.AddUE(ranUENGAPID, newUE)
 
-	if _, err := ngeNB.Register(newUE, ranUENGAPID, scenarios.DefaultPDUSessionID, registrationTimeout); err != nil {
+	reg, err := ngeNB.Register(newUE, ranUENGAPID, scenarios.DefaultPDUSessionID, registrationTimeout)
+	if err != nil {
 		return fmt.Errorf("initial registration procedure failed: %v", err)
 	}
 
-	plain, err := newUE.WaitForNASGMMMessage(uint8(fgs.MsgRegistrationAccept), time.Second)
-	if err != nil {
-		return fmt.Errorf("no Registration Accept: %w", err)
-	}
-
-	accept, err := fgs.ParseRegistrationAccept(plain)
-	if err != nil {
-		return fmt.Errorf("parse Registration Accept: %w", err)
-	}
+	accept := reg.Accept
 
 	if accept.MICOIndication == nil {
 		return fmt.Errorf("registration accept did not accept MICO mode")
