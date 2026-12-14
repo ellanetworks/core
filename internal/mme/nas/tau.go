@@ -116,6 +116,7 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 	accept, err := buildTrackingAreaUpdateAccept(ctx, m, ue, operator, tauAcceptOptions{
 		powerSaving: ueConn.PowerSavingRequest,
 		updateType:  req.EPSUpdateType,
+		smsOnly:     req.AdditionalUpdateType != nil && req.AdditionalUpdateType.AUTV,
 		bearerStatus: (req.EPSBearerContextStatus != nil || ue.LocalBearerDeactivationPending()) &&
 			len(m.SnapshotPDNs(ue)) > 0,
 	})
@@ -269,6 +270,7 @@ type tauAcceptOptions struct {
 	powerSaving  mme.PowerSavingRequest
 	updateType   eps.EPSUpdateType
 	bearerStatus bool
+	smsOnly      bool
 }
 
 // trackingAreaUpdateAccept builds a TRACKING AREA UPDATE ACCEPT with the operator's
@@ -288,7 +290,7 @@ func buildTrackingAreaUpdateAccept(ctx context.Context, m *mme.MME, ue *mme.UeCo
 		return nil, err
 	}
 
-	ue.AllocateRegistrationArea(served)
+	ue.AllocateRegistrationArea(m.RegistrationAreaFor(ue, served))
 
 	taiList, err := registrationAreaTAIList(ue.RegistrationArea())
 	if err != nil {
@@ -307,7 +309,7 @@ func buildTrackingAreaUpdateAccept(ctx context.Context, m *mme.MME, ue *mme.UeCo
 		return nil, fmt.Errorf("encode T3412: %w", err)
 	}
 
-	powerSaving, grant := mme.DecidePowerSaving(opts.powerSaving, hasEmergencyPDN(m, ue))
+	powerSaving, grant := mme.DecidePowerSaving(opts.powerSaving, ue.PowerSaving().NBS1DRX, hasEmergencyPDN(m, ue), ue.NBIoT())
 	ue.SetPowerSaving(powerSaving)
 
 	accept := &eps.TrackingAreaUpdateAccept{
@@ -322,6 +324,8 @@ func buildTrackingAreaUpdateAccept(ctx context.Context, m *mme.MME, ue *mme.UeCo
 	switch {
 	case isCombinedUpdate(uint8(opts.updateType)):
 		accept.EPSUpdateResult, accept.NonEPSServices, accept.Cause = combinedResult(ctx, m, ue, plmn, eps.EPSUpdateResultCombined, eps.EPSUpdateResultTA)
+	case ue.NBIoT() && (opts.smsOnly || opts.updateType == eps.EPSUpdateTypePeriodic && ue.SMSOnly()):
+		accept.NonEPSServices = nbIoTSMSOnlyResult(ctx, m, ue)
 	case opts.updateType == eps.EPSUpdateTypePeriodic && ue.SMSOnly():
 		accept.EPSUpdateResult, accept.NonEPSServices = eps.EPSUpdateResultCombined, smsOnlyServices(plmn)
 	case opts.updateType != eps.EPSUpdateTypePeriodic:
@@ -384,6 +388,19 @@ func bearerContextStatus(m *mme.MME, ue *mme.UeContext) nas.EPSBearerContextStat
 	}
 
 	return status
+}
+
+func nbIoTSMSOnlyResult(ctx context.Context, m *mme.MME, ue *mme.UeContext) eps.NonEPSServices {
+	switch decision := m.DecideSMS(ctx, ue, true); {
+	case decision == mme.SMSGranted:
+		return eps.NonEPSServices{AdditionalUpdateResult: new(eps.AdditionalUpdateResultSMSOnly)}
+	case decision == mme.SMSUnavailable:
+		return eps.NonEPSServices{SMSServicesStatus: new(eps.SMSServicesNetworkFailure)}
+	case m.SMS == nil || ue.IsVisitor():
+		return eps.NonEPSServices{SMSServicesStatus: new(eps.SMSServicesNotAvailableInPLMN)}
+	default:
+		return eps.NonEPSServices{SMSServicesStatus: new(eps.SMSServicesNotAvailable)}
+	}
 }
 
 func smsOnlyServices(plmn models.PlmnID) eps.NonEPSServices {

@@ -280,6 +280,7 @@ func BuildRegistrationAccept(
 		MICOIndication:        grant.MICOIndication,
 		T3324:                 grant.T3324,
 		NegotiatedExtendedDRX: grant.ExtendedDRX,
+		NegotiatedNBN1DRX:     grant.NBN1DRX,
 	}
 
 	if guti != etsi.InvalidGUTI5G {

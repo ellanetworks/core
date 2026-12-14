@@ -46,6 +46,14 @@ func handleHandoverRequired(ctx context.Context, m *mme.MME, radio *mme.Radio, v
 		return
 	}
 
+	if ue.NBIoT() || (req.TargetID.TargeteNBID != nil && m.NBIoTTAI(req.TargetID.TargeteNBID.SelectedTAI)) {
+		logger.From(ctx, logger.MmeLog).Warn("Handover Required to or from NB-IoT",
+			logger.MMEUeS1apID(uint32(req.MMEUES1APID)))
+		mme.SendHandoverPreparationFailure(ctx, m, radio.Conn, req.MMEUES1APID, req.ENBUES1APID, causeHOTargetNotAllowed)
+
+		return
+	}
+
 	if req.HandoverType == s1ap.HandoverTypeEPSToFiveGS {
 		handoverRequiredToFiveGS(ctx, m, radio, req, ue, ueConn)
 

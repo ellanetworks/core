@@ -419,7 +419,7 @@ func (m *MME) updateLocation(ctx context.Context, ue *UeContext, serving models.
 	}
 
 	if kind != ULRRestoration {
-		if err := subscriptionRestriction(*ula.Subscription); err != nil {
+		if err := subscriptionRestriction(*ula.Subscription, ue.NBIoT()); err != nil {
 			return err
 		}
 	}
@@ -476,10 +476,14 @@ func terminalInformation(ue *UeContext) *s6a.TerminalInformation {
 	return &s6a.TerminalInformation{IMEI: imei.TACAndSNR(), SoftwareVersion: imei.SoftwareVersion()}
 }
 
-func subscriptionRestriction(sub s6a.SubscriptionData) error {
+func subscriptionRestriction(sub s6a.SubscriptionData, nbIoT bool) error {
 	switch {
 	case sub.RoamingRestrictedDueToUnsupportedFeature:
 		return &Rejection{Cause: eps.EMMCauseEPSServicesNotAllowedInThisPLMN, Reason: "roaming restricted due to an unsupported feature"}
+	case nbIoT && sub.AccessRestrictionData != nil && *sub.AccessRestrictionData&s6a.ARDNBIoTNotAllowed != 0:
+		return &Rejection{Cause: eps.EMMCauseNoSuitableCellsInTrackingArea, Extended: &eps.ExtendedEMMCause{NBIoTNotAllowed: true}, Reason: "NB-IoT not allowed by the home subscription"}
+	case nbIoT:
+		return nil
 	case sub.AccessRestrictionData != nil && *sub.AccessRestrictionData&(s6a.ARDWBEUTRANNotAllowed|s6a.ARDWBEUTRANExceptLTEMNotAllowed) != 0:
 		return eutranNotAllowed("E-UTRAN not allowed by the home subscription")
 	}

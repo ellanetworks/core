@@ -58,3 +58,46 @@ func TestExtendedDRXParametersWBS1(t *testing.T) {
 		}
 	}
 }
+
+func TestExtendedDRXParametersNBS1(t *testing.T) {
+	cases := []struct {
+		value     uint8
+		ok        bool
+		read      uint8
+		cycle     time.Duration
+		hyperfrms uint16
+	}{
+		{0x00, false, 0, 0, 0},
+		{0x01, false, 0, 0, 0},
+		{0x02, true, 0x02, 20480 * time.Millisecond, 2},
+		{0x03, true, 0x03, 40960 * time.Millisecond, 4},
+		{0x04, true, 0x02, 20480 * time.Millisecond, 2},
+		{0x05, true, 0x05, 81920 * time.Millisecond, 8},
+		{0x06, true, 0x02, 20480 * time.Millisecond, 2},
+		{0x07, true, 0x02, 20480 * time.Millisecond, 2},
+		{0x08, true, 0x02, 20480 * time.Millisecond, 2},
+		{0x09, true, 0x09, 163840 * time.Millisecond, 16},
+		{0x0D, true, 0x0D, 2621440 * time.Millisecond, 256},
+		{0x0E, true, 0x0E, 5242880 * time.Millisecond, 512},
+		{0x0F, true, 0x0F, 10485760 * time.Millisecond, 1024},
+	}
+
+	for _, c := range cases {
+		e, ok := ExtendedDRXParameters{PagingTimeWindow: 3, Value: c.value}.NBS1()
+		if ok != c.ok {
+			t.Fatalf("value %#x: ok %t, want %t", c.value, ok, c.ok)
+		}
+
+		if !ok {
+			continue
+		}
+
+		if e.Value != c.read || e.NBS1Cycle() != c.cycle || e.NBS1Hyperframes() != c.hyperfrms {
+			t.Errorf("value %#x read as %#x, cycle %v (%d hyperframes), want %#x, %v (%d)", c.value, e.Value, e.NBS1Cycle(), e.NBS1Hyperframes(), c.read, c.cycle, c.hyperfrms)
+		}
+
+		if e.NBS1PagingTimeWindow() != 10240*time.Millisecond {
+			t.Errorf("value %#x: paging time window %v, want 10.24s", c.value, e.NBS1PagingTimeWindow())
+		}
+	}
+}

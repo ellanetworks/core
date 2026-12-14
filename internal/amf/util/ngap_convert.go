@@ -231,11 +231,15 @@ func SecurityCapabilitiesToNGAP(sc *fgs.UESecurityCapability) ngap.UESecurityCap
 // RadioCapabilityForPagingToNGAP converts the UE's stored paging capability,
 // returning nil when the UE has none.
 func RadioCapabilityForPagingToNGAP(c *models.UERadioCapabilityForPaging) *ngap.UERadioCapabilityForPaging {
-	if c == nil || (len(c.NR) == 0 && len(c.EUTRA) == 0) {
+	if c == nil || (len(c.NR) == 0 && len(c.EUTRA) == 0 && len(c.NBIoT) == 0) {
 		return nil
 	}
 
 	out := &ngap.UERadioCapabilityForPaging{}
+
+	if len(c.NBIoT) > 0 {
+		out.NBIoT = ngap.Ptr(ngap.UERadioCapabilityForPagingOfNBIoT(c.NBIoT))
+	}
 
 	if len(c.NR) > 0 {
 		out.NR = ngap.Ptr(ngap.UERadioCapabilityForPagingOfNR(c.NR))

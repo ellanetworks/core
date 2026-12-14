@@ -4,6 +4,8 @@
 package nas
 
 import (
+	"fmt"
+
 	"github.com/ellanetworks/core/decoder/utils"
 	naslib "github.com/ellanetworks/core/nas"
 )
@@ -43,6 +45,24 @@ func UsageSetting[T ~uint8](v *T) *utils.EnumField {
 	}
 
 	e := utils.NamedEnum(*v, name)
+
+	return &e
+}
+
+func NBDRX[T interface {
+	~uint8
+	CycleT() uint16
+}](p *T, unspecified string) *utils.EnumField {
+	if p == nil {
+		return nil
+	}
+
+	name := unspecified
+	if t := (*p).CycleT(); t != 0 {
+		name = fmt.Sprintf("T = %d", t)
+	}
+
+	e := utils.NamedEnum(uint8(*p), name)
 
 	return &e
 }

@@ -149,6 +149,9 @@ func (f *fakeSmf) HandleN1N2TransferFailure(context.Context, etsi.SUPI, uint8, m
 }
 
 func (f *fakeSmf) ClearPagingSuppression(context.Context, etsi.SUPI, uint8) error { return nil }
+
+func (f *fakeSmf) RATChanged(string) {}
+
 func (f *fakeSmf) ReleaseSmContext(context.Context, string, models.SessionReleaseRequest) error {
 	return nil
 }

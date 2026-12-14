@@ -56,6 +56,7 @@ type RegistrationRequest struct {
 	UEUsageSetting          *UsageSetting
 	RequestedExtendedDRX    *nas.ExtendedDRXParameters
 	T3324                   *nas.GPRSTimer3
+	RequestedNBN1DRX        *NBN1DRXParameter
 	RequestedT3512          *nas.GPRSTimer3
 	Unrecognized            []nas.RawIE
 }
@@ -86,6 +87,7 @@ var registrationRequestIEs = []nas.OptionalIE{
 	{IEI: ieiPayloadContainer, Format: nas.IETLVE, Name: "Payload container"},
 	{IEI: ieiExtendedDRX, Format: nas.IETLV, Name: "Requested extended DRX parameters"},
 	{IEI: ieiT3324Value, Format: nas.IETLV, Name: "T3324 value"},
+	{IEI: ieiRequestedNBN1DRX, Format: nas.IETLV, Name: "Requested NB-N1 mode DRX parameters"},
 	{IEI: ieiRequestedT3512Value, Format: nas.IETLV, Name: "Requested T3512 value"},
 }
 
@@ -228,6 +230,10 @@ func (m *RegistrationRequest) AppendBinary(b []byte) ([]byte, error) {
 	}
 
 	if err := appendOptional(&o, ieiT3324Value, m.T3324); err != nil {
+		return b, err
+	}
+
+	if err := appendOptional(&o, ieiRequestedNBN1DRX, m.RequestedNBN1DRX); err != nil {
 		return b, err
 	}
 
@@ -411,6 +417,8 @@ func ParseRegistrationRequest(b []byte) (*RegistrationRequest, error) {
 			return parseInto(value, nas.ParseExtendedDRXParameters, &out.RequestedExtendedDRX)
 		case ieiT3324Value:
 			return parseInto(value, nas.ParseGPRSTimer3, &out.T3324)
+		case ieiRequestedNBN1DRX:
+			return parseInto(value, ParseNBN1DRXParameter, &out.RequestedNBN1DRX)
 		case ieiRequestedT3512Value:
 			return parseInto(value, nas.ParseGPRSTimer3, &out.RequestedT3512)
 		default:
@@ -460,6 +468,7 @@ type RegistrationAccept struct {
 	EPSBearerContextStatus  *nas.EPSBearerContextStatus // optional (IEI 0x60)
 	NegotiatedExtendedDRX   *nas.ExtendedDRXParameters
 	T3324                   *nas.GPRSTimer3
+	NegotiatedNBN1DRX       *NBN1DRXParameter
 
 	// Unrecognized carries the optional information elements this message does
 	// not model, so they survive decoding and re-encode unchanged.
@@ -491,6 +500,7 @@ var registrationAcceptIEs = []nas.OptionalIE{
 	{IEI: ieiEPSBearerContextStatus, Format: nas.IETLV, Name: "EPS bearer context status"},
 	{IEI: ieiExtendedDRX, Format: nas.IETLV, Name: "Negotiated extended DRX parameters"},
 	{IEI: ieiT3324Value, Format: nas.IETLV, Name: "T3324 value"},
+	{IEI: ieiNegotiatedNBN1DRX, Format: nas.IETLV, Name: "Negotiated NB-N1 mode DRX parameters"},
 }
 
 // ParseRegistrationAccept decodes the message.
@@ -641,6 +651,8 @@ func ParseRegistrationAccept(b []byte) (*RegistrationAccept, error) {
 			return parseInto(value, nas.ParseExtendedDRXParameters, &out.NegotiatedExtendedDRX)
 		case ieiT3324Value:
 			return parseInto(value, nas.ParseGPRSTimer3, &out.T3324)
+		case ieiNegotiatedNBN1DRX:
+			return parseInto(value, ParseNBN1DRXParameter, &out.NegotiatedNBN1DRX)
 		default:
 			return false, nil
 		}
@@ -817,6 +829,10 @@ func (m *RegistrationAccept) AppendBinary(b []byte) ([]byte, error) {
 	}
 
 	if err := appendOptional(&o, ieiT3324Value, m.T3324); err != nil {
+		return b, err
+	}
+
+	if err := appendOptional(&o, ieiNegotiatedNBN1DRX, m.NegotiatedNBN1DRX); err != nil {
 		return b, err
 	}
 

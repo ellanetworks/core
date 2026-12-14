@@ -9,6 +9,8 @@ package nas
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/ellanetworks/core/internal/amf"
 	"github.com/ellanetworks/core/internal/guard"
@@ -433,6 +435,34 @@ func handleServiceRequest(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeC
 			}
 
 			activate[pduSessionID] = true
+		}
+	}
+
+	if limit, ok := ue.UserPlaneResourceLimit(); ok {
+		used := 0
+		if buffered.stage != nil {
+			used = 1
+		}
+
+		ids := slices.Sorted(maps.Keys(activate))
+		if i := slices.Index(ids, buffered.pduSessionID); i > 0 && buffered.present {
+			ids = append([]uint8{buffered.pduSessionID}, slices.Delete(ids, i, i+1)...)
+		}
+
+		for _, pduSessionID := range ids {
+			if used < limit {
+				used++
+				continue
+			}
+
+			delete(activate, pduSessionID)
+
+			if reactivationResult != nil {
+				reactivationResult[pduSessionID] = true
+			}
+
+			errPduSessionID = append(errPduSessionID, pduSessionID)
+			errCause = append(errCause, uint8(fgs.GMMCauseInsufficientUserPlaneResources))
 		}
 	}
 

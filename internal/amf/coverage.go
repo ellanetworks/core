@@ -103,6 +103,8 @@ func (ue *UeContext) RATType() wire.RatType {
 	defer ue.mu.Unlock()
 
 	switch {
+	case ue.nbIoT.Load():
+		return wire.RatNBIoT
 	case ue.coverage.lteM:
 		return wire.RatLTEM
 	case ue.Location.EutraLocation != nil:
@@ -114,6 +116,11 @@ func (ue *UeContext) RATType() wire.RatType {
 
 func (ueConn *UeConn) nasGuardCfgFor(cfg guard.TimerValue, name string) guard.TimerValue {
 	ue := ueConn.ue.Load()
+	if ue != nil && ue.NBIoT() {
+		cfg.ExpireTime += nbIoTGMMTimerExtension
+		return cfg
+	}
+
 	if ue == nil || !ue.extendedNASTimers.Load() {
 		return cfg
 	}

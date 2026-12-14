@@ -104,6 +104,7 @@ type SmfSbi interface {
 	ReconcileSession(ctx context.Context, ref string) error
 	HandleN1N2TransferFailure(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, cause models.N1N2MessageTransferCause) error
 	ClearPagingSuppression(ctx context.Context, supi etsi.SUPI, pduSessionID uint8) error
+	RATChanged(smContextRef string)
 }
 
 type NetworkFeatureSupport5GS struct {

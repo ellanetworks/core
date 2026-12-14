@@ -43,12 +43,25 @@ func HandleUERadioCapabilityInfoIndication(ctx context.Context, amfInstance *amf
 	if p := msg.UERadioCapabilityForPaging; p != nil {
 		stored := &models.UERadioCapabilityForPaging{}
 
-		if p.NR != nil {
-			stored.NR = *p.NR
+		if prev := amfUe.RadioCapabilityForPaging; prev != nil {
+			*stored = *prev
 		}
 
-		if p.EUTRA != nil {
-			stored.EUTRA = *p.EUTRA
+		if amfUe.NBIoT() {
+			stored.NBIoT = nil
+			if p.NBIoT != nil {
+				stored.NBIoT = *p.NBIoT
+			}
+		} else {
+			stored.NR, stored.EUTRA = nil, nil
+
+			if p.NR != nil {
+				stored.NR = *p.NR
+			}
+
+			if p.EUTRA != nil {
+				stored.EUTRA = *p.EUTRA
+			}
 		}
 
 		amfUe.RadioCapabilityForPaging = stored

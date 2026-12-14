@@ -320,6 +320,13 @@ func establishPDUSession(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeCo
 }
 
 func establishEmergencyPDUSession(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeContext, ueConn *amf.UeConn, pduSessionID uint8, smMessage []byte) {
+	if ue.NBIoT() {
+		logger.From(ctx, logger.AmfLog).Info("emergency PDU session refused: emergency services are not available in NB-N1 mode", logger.PDUSessionID(pduSessionID))
+		sendPayloadNotForwarded(ctx, ueConn, pduSessionID, smMessage)
+
+		return
+	}
+
 	config, ok := amfInstance.EmergencyConfig(ctx)
 	if !ok {
 		logger.From(ctx, logger.AmfLog).Warn("emergency PDU session refused: no data network serves emergency calls", logger.PDUSessionID(pduSessionID))

@@ -786,6 +786,21 @@ func TestEmergencyPDNConnectivityRefusedWithoutAnEmergencyDataNetwork(t *testing
 	}
 }
 
+func TestEmergencyPDNConnectivityRefusedInNBS1Mode(t *testing.T) {
+	m := newTestMME(t)
+	m.Emergency = fixedEmergency{}
+	ue, _ := securedUE(t, m)
+	ue.SetNBIoTForTest(true)
+
+	handlePDNConnectivityRequest(context.Background(), m, ue, ue.Conn(), &eps.PDNConnectivityRequest{
+		PTI: 2, RequestType: eps.RequestTypeEmergency, PDNType: eps.PDNTypeIPv4,
+	})
+
+	if got := m.Session.(*fakeSessionManager).lastRequest; got.APN != "" {
+		t.Fatalf("PDN request %+v, want none: emergency bearer services are not available in NB-S1 mode (TS 23.401 §4.3.12.1)", got)
+	}
+}
+
 func TestNetworkFeatureSupportAdvertisesEmergencyBearerServices(t *testing.T) {
 	m := newTestMME(t)
 	ue, _ := securedUE(t, m)

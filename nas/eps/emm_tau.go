@@ -86,6 +86,7 @@ var tauRequestOptionalIEs = []nas.OptionalIE{
 	{IEI: ieiN1UENetworkCapability, Format: nas.IETLV, Name: "N1 UE network capability"},
 	{IEI: ieiUERadioCapabilityIDAvail, Format: nas.IETLV, Name: "UE radio capability ID availability"},
 	{IEI: ieiRequestedWUSAssistance, Format: nas.IETLV, Name: "Requested WUS assistance"},
+	{IEI: ieiDRXParameterNBS1Mode, Format: nas.IETLV, Name: "DRX parameter in NB-S1 mode"},
 }
 
 // AppendBinary encodes the plain TRACKING AREA UPDATE REQUEST: the mandatory EPS
@@ -178,6 +179,8 @@ func (m *TrackingAreaUpdateRequest) AppendBinary(b []byte) ([]byte, error) {
 	if m.UEStatus != nil {
 		o.TLV(ieiUEStatus, m.UEStatus.MarshalBinary())
 	}
+
+	m.appendNBS1DRX(&o)
 
 	o.Raw(m.Unrecognized...)
 	o.WriteTo(w)
@@ -357,6 +360,7 @@ var tauAcceptIEs = []nas.OptionalIE{
 	{IEI: ieiT3412ExtendedValue, Format: nas.IETLV, Name: "T3412 extended value"},
 	{IEI: ieiT3324Value, Format: nas.IETLV, Name: "T3324 value"},
 	{IEI: ieiExtendedDRXParameters, Format: nas.IETLV, Name: "Extended DRX parameters"},
+	{IEI: ieiDRXParameterNBS1Mode, Format: nas.IETLV, Name: "Negotiated DRX parameter in NB-S1 mode"},
 }
 
 // AppendBinary encodes the plain TRACKING AREA UPDATE ACCEPT message. A GUTI
@@ -431,6 +435,8 @@ func (m *TrackingAreaUpdateAccept) AppendBinary(b []byte) ([]byte, error) {
 	}
 
 	m.appendSMSStatus(&o)
+
+	m.appendNBS1DRX(&o)
 
 	o.Raw(m.Unrecognized...)
 	o.WriteTo(w)

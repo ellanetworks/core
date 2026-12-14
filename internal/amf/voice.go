@@ -21,7 +21,7 @@ func (ue *UeContext) IMSVoPS() bool {
 func (amf *AMF) DecideIMSVoPS(ctx context.Context, ue *UeContext) bool {
 	supported := false
 
-	if amf.IMSVoice != nil && !ue.IsVisitor() {
+	if amf.IMSVoice != nil && !ue.IsVisitor() && !ue.NBIoT() {
 		var err error
 
 		supported, err = amf.IMSVoice.AdvertiseIMSVoice(ctx)

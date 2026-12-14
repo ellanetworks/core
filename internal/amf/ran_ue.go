@@ -153,6 +153,7 @@ type UeConn struct {
 
 	CEModeBSupported bool
 	LTEM             bool
+	NBIoT            bool
 	AccessReported   bool
 }
 

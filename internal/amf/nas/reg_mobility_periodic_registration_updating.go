@@ -158,11 +158,23 @@ func continueMobilityRegistration(ctx context.Context, amfInstance *amf.AMF, ue 
 	if conn.RegistrationRequest.UplinkDataStatus != nil {
 		uplinkDataPsi := conn.RegistrationRequest.UplinkDataStatus.PSI
 		reactivationResult = new([16]bool)
+		limit, limited := ue.UserPlaneResourceLimit()
+		activated := 0
 
 		for idx, hasUplinkData := range uplinkDataPsi {
 			pduSessionID := uint8(idx)
 			if smContext, ok := ue.SmContextFindByPDUSessionID(pduSessionID); ok {
 				if hasUplinkData {
+					if limited && activated >= limit {
+						reactivationResult[pduSessionID] = true
+						errPduSessionID = append(errPduSessionID, pduSessionID)
+						errCause = append(errCause, uint8(fgs.GMMCauseInsufficientUserPlaneResources))
+
+						continue
+					}
+
+					activated++
+
 					if !n2Setup.ClaimSession(pduSessionID) {
 						logger.From(ctx, logger.AmfLog).Debug("skipping PDU session already set up on the NG-RAN node",
 							logger.PDUSessionID(pduSessionID))
@@ -201,7 +213,8 @@ func continueMobilityRegistration(ctx context.Context, amfInstance *amf.AMF, ue 
 
 	pduSessionStatus := syncPDUSessionStatus(ctx, amfInstance, ue, conn.RegistrationRequest)
 
-	ue.AllocateRegistrationArea(operatorInfo.Tais)
+	ue.AllocateRegistrationArea(amfInstance.RegistrationAreaFor(ue, operatorInfo.Tais))
+	amfInstance.NotifyRATChange(ue)
 
 	err = amfInstance.ReallocateGUTI(ctx, ue)
 	if err != nil {

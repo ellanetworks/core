@@ -343,3 +343,5 @@ func (a *AMF) HoldVisitorForTest(supi etsi.SUPI, v roaming.Visitor5G) *UeContext
 
 	return ue
 }
+
+func (ue *UeContext) SetNBIoTForTest(v bool) { ue.nbIoT.Store(v) }

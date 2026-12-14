@@ -265,6 +265,7 @@ type SmfReleaseSmContextCall struct {
 
 type fakeSmf struct {
 	Error                     error
+	RATChangedRefs            []string
 	ReleasedSmContext         []string
 	IdleTransfers             []idleTransfer
 	IdleTransferErr           error
@@ -413,6 +414,8 @@ func (s *fakeSmf) HandleN1N2TransferFailure(_ context.Context, _ etsi.SUPI, pduS
 
 	return s.Error
 }
+
+func (s *fakeSmf) RATChanged(ref string) { s.RATChangedRefs = append(s.RATChangedRefs, ref) }
 
 func (s *fakeSmf) ClearPagingSuppression(_ context.Context, _ etsi.SUPI, _ uint8) error {
 	return s.Error
