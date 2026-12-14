@@ -63,6 +63,22 @@ curl -sk -X POST -H "Authorization: Bearer $ELLA_CORE_TOKEN" \
   "$ELLA_CORE_URL/api/v1/policies" | jq
 ```
 
+## Broadcast a public warning
+
+`message_identifier` is a TS 23.041 identifier: 4352–4356 (ETWS), or 4370–4382, 4396, 4398. `text` is optional for ETWS only. `DELETE /api/v1/ran/warnings/{id}` cancels the broadcast.
+
+```bash
+curl -sk -X POST -H "Authorization: Bearer $ELLA_CORE_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message_identifier": 4370,
+    "text": "Evacuate the north building now.",
+    "repetition_period": 60,
+    "tracking_areas": [{"mcc": "001", "mnc": "01", "tac": "000001"}]
+  }' \
+  "$ELLA_CORE_URL/api/v1/ran/warnings" | jq
+```
+
 ## List data networks
 
 ```bash

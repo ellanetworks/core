@@ -25,6 +25,7 @@ import (
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/metrics"
 	"github.com/ellanetworks/core/internal/models"
+	"github.com/ellanetworks/core/internal/pws"
 	"github.com/ellanetworks/core/internal/radioreg"
 	"github.com/ellanetworks/core/internal/roaming"
 	"github.com/ellanetworks/core/internal/serial"
@@ -193,6 +194,8 @@ type AMF struct {
 	SMS                      smsf.Handler
 	IMSVoice                 IMSVoice
 	Emergency                Emergency
+	Warnings                 pws.Store
+	pwsRestarts              *pws.RestartFilter
 	EPS                      interworking.EPSPeer
 	HPLMN                    *roaming.AMFHPLMN
 	Roaming                  RoamingStore
@@ -793,6 +796,7 @@ func New(db DBer, ausf Authenticator, smf SmfSbi) *AMF {
 		ICSGuardCfg:              guard.TimerValue{Enable: true, ExpireTime: defaultICSGuardTimeout},
 		handoverGuardTimeout:     defaultHandoverGuardTimeout,
 		NetworkFeatureSupport5GS: &NetworkFeatureSupport5GS{Enable: true},
+		pwsRestarts:              pws.NewRestartFilter(),
 	}
 
 	a.relativeCapacity.Store(uint32(DefaultRelativeCapacity))

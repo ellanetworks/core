@@ -55,6 +55,10 @@ func Route(ctx context.Context, m *mme.MME, radio *mme.Radio, pdu any) {
 			handleLocationReport(ctx, m, radio, p.Value)
 		case s1ap.ProcTraceFailureIndication:
 			handleTraceFailureIndication(ctx, m, radio, p.Value)
+		case s1ap.ProcPWSRestartIndication:
+			handlePWSRestartIndication(ctx, m, radio, p.Value)
+		case s1ap.ProcPWSFailureIndication:
+			handlePWSFailureIndication(ctx, radio, p.Value)
 		default:
 			radio.Log(ctx).Warn("unsupported initiating procedure", zap.Int64("procedure_code", int64(p.ProcedureCode)))
 			respondToUnknownProcedure(ctx, m, radio.Conn, p)
@@ -77,6 +81,10 @@ func Route(ctx context.Context, m *mme.MME, radio *mme.Radio, pdu any) {
 			handleHandoverRequestAcknowledge(ctx, m, radio, p.Value)
 		case s1ap.ProcMMEConfigurationUpdate:
 			handleMMEConfigurationUpdateAcknowledge(ctx, m, radio, p.Value)
+		case s1ap.ProcWriteReplaceWarning:
+			handleWriteReplaceWarningResponse(ctx, radio, p.Value)
+		case s1ap.ProcKill:
+			handleKillResponse(ctx, radio, p.Value)
 		default:
 			radio.Log(ctx).Warn("ignoring unsupported procedure", zap.String("kind", "successful-outcome"), zap.Int64("procedure_code", int64(p.ProcedureCode)))
 		}

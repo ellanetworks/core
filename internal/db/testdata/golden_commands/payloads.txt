@@ -25,6 +25,9 @@ op AllocateIPv6Lease schema 31
   sessionId int
   nodeId pki.NodeID
   leaseId string
+op CancelWarningMessage schema 35
+  id string
+  cancelled_at int64
 op ChangeKeys schema 32
   keyringSum bytes
   term uint32
@@ -318,6 +321,20 @@ op CreateUser schema 31
   RoleID int
   HashedPassword string
   HasIdentity bool
+op CreateWarningMessage schema 35
+  id string
+  message_identifier uint16
+  serial_number uint16
+  text string
+  emergency_user_alert bool
+  popup bool
+  repetition_period uint32
+  number_of_broadcasts uint16
+  tracking_areas[].mcc string
+  tracking_areas[].mnc string
+  tracking_areas[].tac string
+  created_at int64
+  cancelled_at int64
 op DeleteAPIToken schema 31
   value string
 op DeleteAllDynamicLeases schema 31

@@ -52,6 +52,7 @@ import (
 	"github.com/ellanetworks/core/internal/models"
 	"github.com/ellanetworks/core/internal/netutil"
 	"github.com/ellanetworks/core/internal/pcf"
+	"github.com/ellanetworks/core/internal/pws"
 	ellaraft "github.com/ellanetworks/core/internal/raft"
 	"github.com/ellanetworks/core/internal/reconciler"
 	"github.com/ellanetworks/core/internal/roaming"
@@ -612,6 +613,8 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	mmeInstance.IMSVoice = imsVoiceSetting{db: dbInstance}
 	amfInstance.Emergency = dbInstance
 	mmeInstance.Emergency = dbInstance
+	amfInstance.Warnings = dbInstance
+	mmeInstance.Warnings = dbInstance
 	pcfInstance.SetIdentities(emergencyIdentities{db: dbInstance, amf: amfInstance, mme: mmeInstance})
 
 	pcfInstance.Attach(diameterNode, &rxOwners{db: dbInstance, directory: &diameterDirectory{db: dbInstance, node: diameterNode}, port: diameterPort(cfg)})
@@ -695,6 +698,16 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	drainReconciler.Start()
 
 	defer drainReconciler.Stop()
+
+	warningsWakeup, stopWarningsWakeup := dbInstance.Changefeed().Wakeup(db.TopicWarningMessages)
+
+	warningDistributor := pws.NewDistributor(dbInstance, logger.EllaLog, mmeInstance, amfInstance)
+
+	wg.Go(func() {
+		defer stopWarningsWakeup()
+
+		warningDistributor.Run(ctx, warningsWakeup)
+	})
 
 	sctpServer := newNGAPServer(amfInstance)
 

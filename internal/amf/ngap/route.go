@@ -152,6 +152,10 @@ func routeInitiating(ctx context.Context, amfInstance *amf.AMF, ran *amf.Radio, 
 		receiveUplinkUEAssociatedNRPPaTransport(ctx, amfInstance, ran, msg, im, span)
 	case ngap.ProcTraceFailureIndication:
 		receiveTraceFailureIndication(ctx, amfInstance, ran, msg, im, span)
+	case ngap.ProcPWSRestartIndication:
+		receivePWSRestartIndication(ctx, amfInstance, ran, msg, im, span)
+	case ngap.ProcPWSFailureIndication:
+		receivePWSFailureIndication(ctx, amfInstance, ran, msg, im, span)
 	default:
 		return false
 	}
@@ -181,6 +185,10 @@ func routeSuccessful(ctx context.Context, amfInstance *amf.AMF, ran *amf.Radio, 
 		receiveUEContextModificationResponse(ctx, amfInstance, ran, msg, so, span)
 	case ngap.ProcAMFConfigurationUpdate:
 		handleAMFConfigurationUpdateAcknowledge(ctx, ran, so.Value)
+	case ngap.ProcWriteReplaceWarning:
+		receiveWriteReplaceWarningResponse(ctx, amfInstance, ran, msg, so, span)
+	case ngap.ProcPWSCancel:
+		receivePWSCancelResponse(ctx, amfInstance, ran, msg, so, span)
 	default:
 		return false
 	}

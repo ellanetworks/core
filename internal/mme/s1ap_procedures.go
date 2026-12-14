@@ -67,6 +67,12 @@ const (
 	S1APProcedureUplinkUEAssociatedLPPaTransport   S1APProcedure = "UplinkUEAssociatedLPPaTransport"
 	S1APProcedureLocationReport                    S1APProcedure = "LocationReport"
 	S1APProcedureConnectionEstablishmentIndication S1APProcedure = "ConnectionEstablishmentIndication"
+	S1APProcedureWriteReplaceWarningRequest        S1APProcedure = "WriteReplaceWarningRequest"
+	S1APProcedureWriteReplaceWarningResponse       S1APProcedure = "WriteReplaceWarningResponse"
+	S1APProcedureKillRequest                       S1APProcedure = "KillRequest"
+	S1APProcedureKillResponse                      S1APProcedure = "KillResponse"
+	S1APProcedurePWSRestartIndication              S1APProcedure = "PWSRestartIndication"
+	S1APProcedurePWSFailureIndication              S1APProcedure = "PWSFailureIndication"
 
 	S1APProcedureUnknown S1APProcedure = "UnknownMessage"
 )
@@ -151,6 +157,14 @@ func s1apInitiatingMessageType(code s1ap.ProcedureCode) S1APProcedure {
 		return S1APProcedureUplinkUEAssociatedLPPaTransport
 	case s1ap.ProcLocationReport:
 		return S1APProcedureLocationReport
+	case s1ap.ProcWriteReplaceWarning:
+		return S1APProcedureWriteReplaceWarningRequest
+	case s1ap.ProcKill:
+		return S1APProcedureKillRequest
+	case s1ap.ProcPWSRestartIndication:
+		return S1APProcedurePWSRestartIndication
+	case s1ap.ProcPWSFailureIndication:
+		return S1APProcedurePWSFailureIndication
 	default:
 		return S1APProcedureUnknown
 	}
@@ -188,6 +202,10 @@ func s1apSuccessfulOutcomeType(code s1ap.ProcedureCode) S1APProcedure {
 		return S1APProcedureHandoverRequestAck
 	case s1ap.ProcHandoverCancel:
 		return S1APProcedureHandoverCancelAcknowledge
+	case s1ap.ProcWriteReplaceWarning:
+		return S1APProcedureWriteReplaceWarningResponse
+	case s1ap.ProcKill:
+		return S1APProcedureKillResponse
 	default:
 		return S1APProcedureUnknown
 	}

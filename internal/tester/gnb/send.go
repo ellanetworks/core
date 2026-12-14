@@ -16,10 +16,13 @@ type NGAPProcedure string
 
 const (
 	// Non-UE associated NGAP procedures
-	NGAPProcedureNGSetupRequest         NGAPProcedure = "NGSetupRequest"
-	NGAPProcedureNGReset                NGAPProcedure = "NGReset"
-	NGAPProcedureRANConfigurationUpdate NGAPProcedure = "RANConfigurationUpdate"
-	NGAPProcedureAMFConfigUpdateAck     NGAPProcedure = "AMFConfigurationUpdateAcknowledge"
+	NGAPProcedureNGSetupRequest              NGAPProcedure = "NGSetupRequest"
+	NGAPProcedureNGReset                     NGAPProcedure = "NGReset"
+	NGAPProcedureRANConfigurationUpdate      NGAPProcedure = "RANConfigurationUpdate"
+	NGAPProcedureAMFConfigUpdateAck          NGAPProcedure = "AMFConfigurationUpdateAcknowledge"
+	NGAPProcedureWriteReplaceWarningResponse NGAPProcedure = "WriteReplaceWarningResponse"
+	NGAPProcedurePWSCancelResponse           NGAPProcedure = "PWSCancelResponse"
+	NGAPProcedurePWSRestartIndication        NGAPProcedure = "PWSRestartIndication"
 
 	// UE-associated NGAP procedures
 	NGAPProcedureInitialUEMessage                  NGAPProcedure = "InitialUEMessage"
@@ -47,7 +50,8 @@ const (
 func getSCTPStreamID(msgType NGAPProcedure) (uint16, error) {
 	switch msgType {
 	case NGAPProcedureNGSetupRequest, NGAPProcedureNGReset, NGAPProcedureRANConfigurationUpdate,
-		NGAPProcedureAMFConfigUpdateAck:
+		NGAPProcedureAMFConfigUpdateAck, NGAPProcedureWriteReplaceWarningResponse,
+		NGAPProcedurePWSCancelResponse, NGAPProcedurePWSRestartIndication:
 		return 0, nil
 
 	case NGAPProcedureInitialUEMessage, NGAPProcedureUplinkNASTransport,

@@ -3,7 +3,7 @@ name: ella-core
 description: >
   Manage and inspect a running Ella Core private mobile network via its REST API.
   Use when the user asks to provision, update, list, inspect, or delete subscribers,
-  profiles, slices, policies, data networks, radios, routes, BGP peers, NAT, operators,
+  profiles, slices, policies, data networks, radios, public warnings, routes, BGP peers, NAT, operators,
   users, or single sign-on (OIDC); or asks about live status, data usage, flow reports, audit logs, AMF/SMF/UPF
   state, PDU sessions, gNB connections, IMSIs, S-NSSAIs, DNNs, 5QI, AMBR, ARP, or any
   runtime telemetry of an Ella Core instance.
@@ -52,7 +52,7 @@ Many resources live under sub-paths — never assume top-level. Common groups:
 
 - `/api/v1/auth/*` — login, logout, refresh, lookup-token
 - `/api/v1/networking/*` — data-networks, routes, NAT, BGP, interfaces
-- `/api/v1/ran/*` — radios, events
+- `/api/v1/ran/*` — radios, events, public warnings
 - `/api/v1/logs/audit` — audit logs
 - `/api/v1/operator/*` — operator code, ID, home-network-keys, NAS security
 - `/api/v1/integrations/*` — SMS, SMSCs, IMS, IMS peers, roaming, Diameter status
