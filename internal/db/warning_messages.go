@@ -28,6 +28,7 @@ const (
 	listWarningMessagesSQL       = "SELECT " + warningMessageColumns + " FROM " + WarningMessagesTableName + " ORDER BY createdAt DESC, id DESC"
 	lastWarningSerialNumberSQL   = "SELECT serialNumber FROM " + WarningMessagesTableName + " WHERE messageIdentifier==? ORDER BY createdAt DESC, id DESC LIMIT 1"
 	cancelWarningMessageSQL      = "UPDATE " + WarningMessagesTableName + " SET cancelledAt=? WHERE id==? AND cancelledAt IS NULL"
+	activeWarningSerialsSQL      = "SELECT serialNumber, repetitionPeriod, numberOfBroadcasts, createdAt FROM " + WarningMessagesTableName + " WHERE messageIdentifier==? AND cancelledAt IS NULL"
 	warningMessageCancelledAtSQL = "SELECT cancelledAt FROM " + WarningMessagesTableName + " WHERE id==?"
 )
 
@@ -135,7 +136,24 @@ func (db *Database) applyCreateWarningMessage(ctx context.Context, w *WarningMes
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
+	taken, err := db.activeWarningSerials(ctx, w)
+	if err != nil {
+		return nil, err
+	}
+
 	serial := pws.NextSerialNumber(w.MessageIdentifier, previous, w.EmergencyUserAlert, w.Popup)
+
+	for range len(taken) {
+		if !taken[serial] {
+			break
+		}
+
+		serial = pws.NextSerialNumber(w.MessageIdentifier, &serial, w.EmergencyUserAlert, w.Popup)
+	}
+
+	if taken[serial] {
+		return nil, fmt.Errorf("every serial number of message identifier %d is held by an active warning", w.MessageIdentifier)
+	}
 
 	if _, err := db.runner(ctx).ExecContext(ctx, insertWarningMessageSQL, w.ID, w.MessageIdentifier, serial, w.Text, w.EmergencyUserAlert, w.Popup, w.RepetitionPeriod, w.NumberOfBroadcasts, string(areas), w.CreatedAt); err != nil {
 		if isUniqueNameError(err) {
@@ -230,4 +248,39 @@ func (db *Database) ListWarnings(ctx context.Context) ([]pws.Warning, error) {
 	}
 
 	return out, nil
+}
+
+func (db *Database) activeWarningSerials(ctx context.Context, w *WarningMessage) (map[uint16]bool, error) {
+	rows, err := db.runner(ctx).QueryContext(ctx, activeWarningSerialsSQL, w.MessageIdentifier)
+	if err != nil {
+		return nil, fmt.Errorf("query failed: %w", err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	at := time.Unix(w.CreatedAt, 0)
+	taken := map[uint16]bool{}
+
+	for rows.Next() {
+		var (
+			other     pws.Warning
+			createdAt int64
+		)
+
+		if err := rows.Scan(&other.SerialNumber, &other.RepetitionPeriod, &other.NumberOfBroadcasts, &createdAt); err != nil {
+			return nil, fmt.Errorf("scan failed: %w", err)
+		}
+
+		other.CreatedAt = time.Unix(createdAt, 0)
+
+		if other.State(at) == pws.StateActive {
+			taken[other.SerialNumber] = true
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("query failed: %w", err)
+	}
+
+	return taken, nil
 }

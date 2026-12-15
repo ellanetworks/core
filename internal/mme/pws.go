@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/models"
@@ -30,27 +29,83 @@ func (r *Radio) servedTAIs() []models.Tai {
 	return out
 }
 
-func (m *MME) warningTargets(w *pws.Warning) []*Radio {
-	var out []*Radio
+func (m *MME) warningTargets(ctx context.Context, w *pws.Warning) []*Radio {
+	var (
+		out    []*Radio
+		served []models.Tai
+	)
 
 	for _, radio := range m.ConnectedRadios() {
-		if radio.SetupComplete() && w.Targets(radio.servedTAIs()) {
+		if !radio.SetupComplete() {
+			continue
+		}
+
+		tais := radio.servedTAIs()
+		served = append(served, tais...)
+
+		if w.Targets(tais) {
 			out = append(out, radio)
 		}
 	}
 
+	logUnknownTrackingAreas(ctx, w, served)
+
 	return out
 }
 
-func (m *MME) BroadcastWarning(ctx context.Context, w *pws.Warning) {
-	for _, radio := range m.warningTargets(w) {
-		m.sendWriteReplaceWarning(ctx, radio, w)
+func (m *MME) WriteReplaceWarning(ctx context.Context, w *pws.Warning, target *pws.Target) {
+	var radios []*Radio
+
+	if target == nil {
+		radios = m.warningTargets(ctx, w)
+	} else if radio, ok := target.Radio.(*Radio); ok {
+		radios = []*Radio{radio}
+	}
+
+	if len(radios) == 0 {
+		return
+	}
+
+	req, err := BuildWriteReplaceWarningRequest(w)
+	if err != nil {
+		warningLog(ctx, w).Error("failed to build Write-Replace Warning Request", zap.Error(err))
+		return
+	}
+
+	if target != nil && req.WarningAreaList == nil {
+		cells := make(s1ap.ECGIList, 0, len(target.Cells))
+		for _, c := range target.Cells {
+			if !c.NR {
+				cells = append(cells, s1ap.EUTRANCGI{PLMNIdentity: s1ap.PLMNIdentity(c.PLMN), CellID: s1ap.CellIdentity(c.Identity)})
+			}
+		}
+
+		if len(cells) > 0 {
+			req.WarningAreaList = &s1ap.WarningAreaList{CellIDList: &cells}
+		}
+	}
+
+	b, err := req.Marshal()
+	if err != nil {
+		warningLog(ctx, w).Error("failed to marshal Write-Replace Warning Request", zap.Error(err))
+		return
+	}
+
+	for _, radio := range radios {
+		_ = m.SendToRadio(ctx, radio.Conn, S1APProcedureWriteReplaceWarningRequest, b)
 	}
 }
 
-func (m *MME) CancelWarning(ctx context.Context, w *pws.Warning) {
-	targets := m.warningTargets(w)
-	if len(targets) == 0 {
+func (m *MME) StopWarning(ctx context.Context, w *pws.Warning) {
+	var radios []*Radio
+
+	for _, radio := range m.ConnectedRadios() {
+		if radio.SetupComplete() {
+			radios = append(radios, radio)
+		}
+	}
+
+	if len(radios) == 0 {
 		return
 	}
 
@@ -72,56 +127,38 @@ func (m *MME) CancelWarning(ctx context.Context, w *pws.Warning) {
 		return
 	}
 
-	for _, radio := range targets {
+	for _, radio := range radios {
 		_ = m.SendToRadio(ctx, radio.Conn, S1APProcedureKillRequest, b)
 	}
 }
 
-func (m *MME) ReloadWarnings(ctx context.Context, radio *Radio, cells []s1ap.EUTRANCGI) {
-	keys := make([]string, 0, len(cells))
-	for _, c := range cells {
-		keys = append(keys, fmt.Sprintf("%x/%07x", c.PLMNIdentity, uint32(c.CellID)))
-	}
-
-	if len(m.pwsRestarts.Fresh(keys)) == 0 {
-		radio.Log(ctx).Info("ignoring duplicate PWS Restart Indication")
-		return
-	}
-
-	if m.Warnings == nil {
-		return
-	}
-
-	warnings, err := m.Warnings.ListWarnings(ctx)
-	if err != nil {
-		radio.Log(ctx).Error("failed to read public warnings to reload", zap.Error(err))
-		return
-	}
-
-	served := radio.servedTAIs()
-	active := pws.ActiveFor(warnings, func(w *pws.Warning) bool { return w.Targets(served) }, time.Now())
-
-	radio.Log(ctx).Info("reloading public warnings after PWS restart", zap.Int("warnings", len(active)), zap.Int("cells", len(cells)))
-
-	for i := range active {
-		m.sendWriteReplaceWarning(ctx, radio, &active[i])
+func (m *MME) SynchronizeWarnings(ctx context.Context, radio *Radio) {
+	if m.CBC != nil {
+		m.CBC.RadioSetup(ctx, m, radio, radio.servedTAIs())
 	}
 }
 
-func (m *MME) sendWriteReplaceWarning(ctx context.Context, radio *Radio, w *pws.Warning) {
-	req, err := BuildWriteReplaceWarningRequest(w)
-	if err != nil {
-		warningLog(ctx, w).Error("failed to build Write-Replace Warning Request", zap.Error(err))
+func (m *MME) PWSRestartIndication(ctx context.Context, radio *Radio, ind *s1ap.PWSRestartIndication) {
+	if m.CBC == nil {
 		return
 	}
 
-	b, err := req.Marshal()
-	if err != nil {
-		warningLog(ctx, w).Error("failed to marshal Write-Replace Warning Request", zap.Error(err))
-		return
+	restart := pws.RestartIndication{Radio: radio}
+
+	for _, c := range ind.ECGIListForRestart {
+		restart.Cells = append(restart.Cells, pws.CellID{PLMN: c.PLMNIdentity, Identity: uint64(c.CellID)})
 	}
 
-	_ = m.SendToRadio(ctx, radio.Conn, S1APProcedureWriteReplaceWarningRequest, b)
+	for _, t := range ind.TAIListForRestart {
+		plmn, err := decodePLMN(t.PLMNIdentity)
+		if err != nil {
+			continue
+		}
+
+		restart.TAIs = append(restart.TAIs, models.Tai{PlmnID: &plmn, Tac: fmt.Sprintf("%06x", uint16(t.TAC))})
+	}
+
+	m.CBC.RestartIndication(ctx, m, restart)
 }
 
 func BuildWriteReplaceWarningRequest(w *pws.Warning) (*s1ap.WriteReplaceWarningRequest, error) {
@@ -202,6 +239,29 @@ func warningAreaList(w *pws.Warning) (*s1ap.WarningAreaList, error) {
 	}
 
 	return &s1ap.WarningAreaList{TrackingAreaListforWarning: &tais}, nil
+}
+
+func logUnknownTrackingAreas(ctx context.Context, w *pws.Warning, served []models.Tai) {
+	var unknown []string
+
+	for _, t := range w.TrackingAreas {
+		known := false
+
+		for _, s := range served {
+			if s.Equal(t) {
+				known = true
+				break
+			}
+		}
+
+		if !known && t.PlmnID != nil {
+			unknown = append(unknown, t.PlmnID.Mcc+t.PlmnID.Mnc+"-"+t.Tac)
+		}
+	}
+
+	if len(unknown) > 0 {
+		warningLog(ctx, w).Warn("no connected eNB serves these tracking areas", zap.Strings("tracking_areas", unknown))
+	}
 }
 
 func warningLog(ctx context.Context, w *pws.Warning) *zap.Logger {

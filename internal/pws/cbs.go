@@ -6,7 +6,7 @@ package pws
 import (
 	"errors"
 	"fmt"
-	"unicode/utf16"
+	"unicode/utf8"
 )
 
 const (
@@ -22,7 +22,10 @@ const (
 	MaxUCS2Characters  = ucs2UnitsPerPage * maxPages
 )
 
-var ErrTextTooLong = errors.New("text does not fit in 15 pages")
+var (
+	ErrTextTooLong          = errors.New("text does not fit in 15 pages")
+	ErrUnsupportedCharacter = errors.New("unsupported character")
+)
 
 var gsm7Basic = map[rune]byte{
 	'@': 0x00, '£': 0x01, '$': 0x02, '¥': 0x03, 'è': 0x04, 'é': 0x05, 'ù': 0x06, 'ì': 0x07,
@@ -69,7 +72,12 @@ func EncodeText(text string) (Content, error) {
 		return Content{DataCodingScheme: DataCodingGSM7, CBData: cbData(pages, packGSM7Page)}, nil
 	}
 
-	pages, err := paginate(ucs2Characters(text), ucs2UnitsPerPage)
+	units, err := ucs2Characters(text)
+	if err != nil {
+		return Content{}, err
+	}
+
+	pages, err := paginate(units, ucs2UnitsPerPage)
 	if err != nil {
 		return Content{}, fmt.Errorf("%w: at most %d UCS-2 characters", err, MaxUCS2Characters)
 	}
@@ -97,19 +105,22 @@ func gsm7Characters(text string) ([][]uint16, bool) {
 	return out, true
 }
 
-func ucs2Characters(text string) [][]uint16 {
+func ucs2Characters(text string) ([][]uint16, error) {
+	if !utf8.ValidString(text) {
+		return nil, ErrUnsupportedCharacter
+	}
+
 	out := make([][]uint16, 0, len(text))
 
 	for _, r := range text {
-		if r1, r2 := utf16.EncodeRune(r); r1 != '�' {
-			out = append(out, []uint16{uint16(r1), uint16(r2)})
-			continue
+		if r > 0xffff {
+			return nil, fmt.Errorf("%w: %q is outside the UCS-2 character set", ErrUnsupportedCharacter, r)
 		}
 
 		out = append(out, []uint16{uint16(r)})
 	}
 
-	return out
+	return out, nil
 }
 
 func paginate(chars [][]uint16, unitsPerPage int) ([][]uint16, error) {

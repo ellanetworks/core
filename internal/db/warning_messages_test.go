@@ -90,3 +90,37 @@ func TestWarningMessageCancel(t *testing.T) {
 		t.Fatalf("list = %d, %v", len(list), err)
 	}
 }
+
+func TestWarningMessageSerialSkipsActiveWarning(t *testing.T) {
+	database := setupTestDB(t)
+	ctx := context.Background()
+
+	held := &db.WarningMessage{MessageIdentifier: 4355, RepetitionPeriod: 60, CreatedAt: 100}
+	if err := database.CreateWarningMessage(ctx, held); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	for i := range 255 {
+		w := &db.WarningMessage{MessageIdentifier: 4355, RepetitionPeriod: 60, CreatedAt: int64(101 + i)}
+		if err := database.CreateWarningMessage(ctx, w); err != nil {
+			t.Fatalf("create %d: %v", i, err)
+		}
+
+		if err := database.CancelWarningMessage(ctx, w.ID, int64(101+i)); err != nil {
+			t.Fatalf("cancel %d: %v", i, err)
+		}
+	}
+
+	next := &db.WarningMessage{MessageIdentifier: 4355, RepetitionPeriod: 60, CreatedAt: 1000}
+	if err := database.CreateWarningMessage(ctx, next); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	if next.SerialNumber == held.SerialNumber {
+		t.Fatalf("serial number %#x reused while the warning holding it is active", next.SerialNumber)
+	}
+
+	if pws.MessageCode(next.SerialNumber)&0xff != 1 {
+		t.Fatalf("serial number %#x, want the code after the held one", next.SerialNumber)
+	}
+}

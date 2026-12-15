@@ -194,8 +194,7 @@ type AMF struct {
 	SMS                      smsf.Handler
 	IMSVoice                 IMSVoice
 	Emergency                Emergency
-	Warnings                 pws.Store
-	pwsRestarts              *pws.RestartFilter
+	CBC                      *pws.Distributor
 	EPS                      interworking.EPSPeer
 	HPLMN                    *roaming.AMFHPLMN
 	Roaming                  RoamingStore
@@ -796,7 +795,6 @@ func New(db DBer, ausf Authenticator, smf SmfSbi) *AMF {
 		ICSGuardCfg:              guard.TimerValue{Enable: true, ExpireTime: defaultICSGuardTimeout},
 		handoverGuardTimeout:     defaultHandoverGuardTimeout,
 		NetworkFeatureSupport5GS: &NetworkFeatureSupport5GS{Enable: true},
-		pwsRestarts:              pws.NewRestartFilter(),
 	}
 
 	a.relativeCapacity.Store(uint32(DefaultRelativeCapacity))

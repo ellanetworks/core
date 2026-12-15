@@ -63,7 +63,7 @@ func runPublicWarning(ctx context.Context, env scenarios.Env, _ any) error {
 		return fmt.Errorf("await Write-Replace Warning Request: %w", err)
 	}
 
-	if err := checkWriteReplaceWarning(req, warning); err != nil {
+	if err := checkWriteReplaceWarning(req, warning, false); err != nil {
 		return err
 	}
 
@@ -80,7 +80,7 @@ func runPublicWarning(ctx context.Context, env scenarios.Env, _ any) error {
 		return fmt.Errorf("await Write-Replace Warning Request after PWS restart: %w", err)
 	}
 
-	if err := checkWriteReplaceWarning(reload, warning); err != nil {
+	if err := checkWriteReplaceWarning(reload, warning, true); err != nil {
 		return fmt.Errorf("after PWS restart: %w", err)
 	}
 
@@ -116,7 +116,7 @@ func runPublicWarning(ctx context.Context, env scenarios.Env, _ any) error {
 	return g.SendPWSCancelResponse(cancel)
 }
 
-func checkWriteReplaceWarning(req *ngap.WriteReplaceWarningRequest, w *client.Warning) error {
+func checkWriteReplaceWarning(req *ngap.WriteReplaceWarningRequest, w *client.Warning, reload bool) error {
 	if uint16(req.MessageIdentifier) != w.MessageIdentifier || uint16(req.SerialNumber) != w.SerialNumber {
 		return fmt.Errorf("Write-Replace Warning Request names %d/%#04x, want %d/%#04x", req.MessageIdentifier, req.SerialNumber, w.MessageIdentifier, w.SerialNumber)
 	}
@@ -129,8 +129,20 @@ func checkWriteReplaceWarning(req *ngap.WriteReplaceWarningRequest, w *client.Wa
 		return fmt.Errorf("warning type %v, want earthquake with user alert and popup", req.WarningType)
 	}
 
-	if req.WarningAreaList != nil || req.DataCodingScheme != nil || len(req.WarningMessageContents) != 0 {
-		return fmt.Errorf("ETWS primary notification carries an area list or contents")
+	if req.DataCodingScheme != nil || len(req.WarningMessageContents) != 0 {
+		return fmt.Errorf("ETWS primary notification carries contents")
+	}
+
+	if !reload {
+		if req.WarningAreaList != nil {
+			return fmt.Errorf("warning for every radio carries a warning area list")
+		}
+
+		return nil
+	}
+
+	if req.WarningAreaList == nil || req.WarningAreaList.NRCGIListForWarning == nil || len(*req.WarningAreaList.NRCGIListForWarning) != 1 {
+		return fmt.Errorf("reload warning area list %+v, want the restarted NR cell", req.WarningAreaList)
 	}
 
 	return nil

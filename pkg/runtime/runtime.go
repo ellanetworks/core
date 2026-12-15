@@ -613,8 +613,6 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	mmeInstance.IMSVoice = imsVoiceSetting{db: dbInstance}
 	amfInstance.Emergency = dbInstance
 	mmeInstance.Emergency = dbInstance
-	amfInstance.Warnings = dbInstance
-	mmeInstance.Warnings = dbInstance
 	pcfInstance.SetIdentities(emergencyIdentities{db: dbInstance, amf: amfInstance, mme: mmeInstance})
 
 	pcfInstance.Attach(diameterNode, &rxOwners{db: dbInstance, directory: &diameterDirectory{db: dbInstance, node: diameterNode}, port: diameterPort(cfg)})
@@ -702,6 +700,8 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	warningsWakeup, stopWarningsWakeup := dbInstance.Changefeed().Wakeup(db.TopicWarningMessages)
 
 	warningDistributor := pws.NewDistributor(dbInstance, logger.EllaLog, mmeInstance, amfInstance)
+	mmeInstance.CBC = warningDistributor
+	amfInstance.CBC = warningDistributor
 
 	wg.Go(func() {
 		defer stopWarningsWakeup()

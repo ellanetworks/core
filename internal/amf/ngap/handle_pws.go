@@ -67,7 +67,7 @@ func receivePWSRestartIndication(ctx context.Context, amfInstance *amf.AMF, ran 
 		return
 	}
 
-	amfInstance.ReloadWarnings(ctx, ran, ind.CellIDListForRestart)
+	amfInstance.PWSRestartIndication(ctx, ran, ind)
 }
 
 func receivePWSFailureIndication(ctx context.Context, amfInstance *amf.AMF, ran *amf.Radio, msg []byte, im *ngap.InitiatingMessage, span trace.Span) {

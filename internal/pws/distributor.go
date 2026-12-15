@@ -5,9 +5,11 @@ package pws
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
+	"github.com/ellanetworks/core/internal/models"
 	"go.uber.org/zap"
 )
 
@@ -15,21 +17,97 @@ type Store interface {
 	ListWarnings(ctx context.Context) ([]Warning, error)
 }
 
+type CellID struct {
+	PLMN     [3]byte
+	NR       bool
+	Identity uint64
+}
+
+func (c CellID) key() string {
+	return fmt.Sprintf("%x/%t/%x", c.PLMN, c.NR, c.Identity)
+}
+
+type RestartIndication struct {
+	Radio any
+	Cells []CellID
+	TAIs  []models.Tai
+}
+
+type Target struct {
+	Radio any
+	Cells []CellID
+}
+
 type Broadcaster interface {
-	BroadcastWarning(ctx context.Context, w *Warning)
-	CancelWarning(ctx context.Context, w *Warning)
+	WriteReplaceWarning(ctx context.Context, w *Warning, target *Target)
+	StopWarning(ctx context.Context, w *Warning)
 }
 
 type Distributor struct {
 	store        Store
 	broadcasters []Broadcaster
 	log          *zap.Logger
-	now          func() time.Time
 	cancelled    map[string]bool
+	restarts     *RestartFilter
 }
 
 func NewDistributor(store Store, log *zap.Logger, broadcasters ...Broadcaster) *Distributor {
-	return &Distributor{store: store, broadcasters: broadcasters, log: log, now: time.Now}
+	return &Distributor{store: store, broadcasters: broadcasters, log: log, restarts: NewRestartFilter()}
+}
+
+func (d *Distributor) RadioSetup(ctx context.Context, from Broadcaster, radio any, served []models.Tai) {
+	warnings, err := d.store.ListWarnings(ctx)
+	if err != nil {
+		d.log.Error("failed to read public warnings to synchronize a radio", zap.Error(err))
+		return
+	}
+
+	now := time.Now()
+	target := &Target{Radio: radio}
+
+	for _, w := range ActiveFor(warnings, func(w *Warning) bool { return w.Targets(served) }, now) {
+		reload := w.Reload(now)
+		from.WriteReplaceWarning(ctx, &reload, target)
+	}
+}
+
+func (d *Distributor) RestartIndication(ctx context.Context, from Broadcaster, ind RestartIndication) {
+	keys := make([]string, 0, len(ind.Cells))
+	cells := make(map[string]CellID, len(ind.Cells))
+
+	for _, c := range ind.Cells {
+		keys = append(keys, c.key())
+		cells[c.key()] = c
+	}
+
+	fresh := d.restarts.Fresh(keys)
+	if len(fresh) == 0 {
+		d.log.Info("ignoring duplicate PWS Restart Indication")
+		return
+	}
+
+	warnings, err := d.store.ListWarnings(ctx)
+	if err != nil {
+		d.restarts.Forget(fresh)
+		d.log.Error("failed to read public warnings to reload", zap.Error(err))
+
+		return
+	}
+
+	target := &Target{Radio: ind.Radio, Cells: make([]CellID, 0, len(fresh))}
+	for _, key := range fresh {
+		target.Cells = append(target.Cells, cells[key])
+	}
+
+	now := time.Now()
+	active := ActiveFor(warnings, func(w *Warning) bool { return w.Targets(ind.TAIs) }, now)
+
+	d.log.Info("reloading public warnings after PWS restart", zap.Int("warnings", len(active)), zap.Int("cells", len(target.Cells)))
+
+	for i := range active {
+		reload := active[i].Reload(now)
+		from.WriteReplaceWarning(ctx, &reload, target)
+	}
 }
 
 func (d *Distributor) Run(ctx context.Context, wakeup <-chan struct{}) {
@@ -74,8 +152,6 @@ func (d *Distributor) Sync(ctx context.Context) error {
 		return err
 	}
 
-	now := d.now()
-
 	var wg sync.WaitGroup
 
 	for i := range warnings {
@@ -86,17 +162,17 @@ func (d *Distributor) Sync(ctx context.Context) error {
 		d.cancelled[w.ID] = cancelled
 
 		switch {
-		case !known && w.State(now) == StateActive:
+		case !known && !cancelled:
 			d.log.Info("broadcasting public warning", zap.String("id", w.ID), zap.Uint16("message_identifier", w.MessageIdentifier), zap.Uint16("serial_number", w.SerialNumber))
 
 			for _, b := range d.broadcasters {
-				wg.Go(func() { b.BroadcastWarning(ctx, w) })
+				wg.Go(func() { b.WriteReplaceWarning(ctx, w, nil) })
 			}
 		case known && !wasCancelled && cancelled:
 			d.log.Info("cancelling public warning", zap.String("id", w.ID), zap.Uint16("message_identifier", w.MessageIdentifier), zap.Uint16("serial_number", w.SerialNumber))
 
 			for _, b := range d.broadcasters {
-				wg.Go(func() { b.CancelWarning(ctx, w) })
+				wg.Go(func() { b.StopWarning(ctx, w) })
 			}
 		}
 	}
@@ -143,6 +219,15 @@ func (f *RestartFilter) Fresh(cells []string) []string {
 	}
 
 	return fresh
+}
+
+func (f *RestartFilter) Forget(cells []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	for _, cell := range cells {
+		delete(f.seen, cell)
+	}
 }
 
 func ActiveFor(warnings []Warning, supported func(*Warning) bool, now time.Time) []Warning {

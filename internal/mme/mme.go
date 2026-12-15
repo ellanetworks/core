@@ -123,9 +123,7 @@ type MME struct {
 
 	IMSVoice  IMSVoice
 	Emergency Emergency
-	Warnings  pws.Store
-
-	pwsRestarts *pws.RestartFilter
+	CBC       *pws.Distributor
 
 	// EPSNetworkFeatureSupport is advertised in Attach/TAU Accept (TS 24.301
 	// §9.9.3.12A); nil falls back to the default.
@@ -245,7 +243,6 @@ func New(cred credentialProvider, bearer bearerStore, session epsSessionManager)
 
 		handoverGuardTimeout: defaultHandoverGuardTimeout,
 		mtmsiFreezeTime:      DefaultMTMSIFreezeTime,
-		pwsRestarts:          pws.NewRestartFilter(),
 	}
 
 	m.relativeCapacity.Store(uint32(DefaultRelativeCapacity))

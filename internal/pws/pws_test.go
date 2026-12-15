@@ -235,3 +235,32 @@ func TestTargets(t *testing.T) {
 		t.Fatal("warning misses a radio in its tracking areas")
 	}
 }
+
+func TestEncodeTextRejectsCharactersOutsideUCS2(t *testing.T) {
+	if _, err := pws.EncodeText("fire \U0001F525"); !errors.Is(err, pws.ErrUnsupportedCharacter) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestReloadSendsRemainingBroadcasts(t *testing.T) {
+	created := time.Unix(1000, 0)
+	w := pws.Warning{CreatedAt: created, RepetitionPeriod: 60, NumberOfBroadcasts: 10}
+
+	cases := map[time.Duration]uint16{
+		0:                              10,
+		30 * time.Second:               10,
+		9 * time.Minute:                1,
+		8*time.Minute + 30*time.Second: 2,
+	}
+
+	for elapsed, want := range cases {
+		if got := w.Reload(created.Add(elapsed)).NumberOfBroadcasts; got != want {
+			t.Errorf("after %s: %d broadcasts, want %d", elapsed, got, want)
+		}
+	}
+
+	indefinite := pws.Warning{CreatedAt: created, RepetitionPeriod: 60}
+	if got := indefinite.Reload(created.Add(time.Hour)).NumberOfBroadcasts; got != 0 {
+		t.Fatalf("indefinite warning reloaded with %d broadcasts", got)
+	}
+}

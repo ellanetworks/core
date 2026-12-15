@@ -85,6 +85,28 @@ func (w *Warning) State(now time.Time) State {
 	return StateActive
 }
 
+func (w *Warning) Reload(now time.Time) Warning {
+	out := *w
+
+	if w.NumberOfBroadcasts == 0 || w.RepetitionPeriod == 0 {
+		return out
+	}
+
+	period := time.Duration(w.RepetitionPeriod) * time.Second
+	end := w.CreatedAt.Add(period * time.Duration(w.NumberOfBroadcasts))
+	remaining := (end.Sub(now) + period - 1) / period
+
+	if remaining < 1 {
+		remaining = 1
+	}
+
+	if remaining < time.Duration(w.NumberOfBroadcasts) {
+		out.NumberOfBroadcasts = uint16(remaining)
+	}
+
+	return out
+}
+
 func (w *Warning) WarningType() ([2]byte, bool) {
 	if !IsETWS(w.MessageIdentifier) {
 		return [2]byte{}, false

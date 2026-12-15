@@ -98,6 +98,28 @@ func runPublicWarning(ctx context.Context, env scenarios.Env, _ any) error {
 		return fmt.Errorf("MME reloaded warnings for a duplicate PWS Restart Indication")
 	}
 
+	late, err := startENBOn(env, env.FirstCore(), 1, false)
+	if err != nil {
+		return fmt.Errorf("start second eNB: %w", err)
+	}
+
+	sync, err := late.WaitForWriteReplaceWarningRequest(publicWarningTimeout)
+	if err != nil {
+		_ = late.Close()
+
+		return fmt.Errorf("await Write-Replace Warning Request on an eNB that connected later: %w", err)
+	}
+
+	if err := checkWriteReplaceWarning(sync, warning); err != nil {
+		_ = late.Close()
+
+		return fmt.Errorf("on an eNB that connected later: %w", err)
+	}
+
+	if err := late.Close(); err != nil {
+		return fmt.Errorf("close second eNB: %w", err)
+	}
+
 	if err := cl.CancelWarning(ctx, created.ID); err != nil {
 		return fmt.Errorf("cancel warning: %w", err)
 	}

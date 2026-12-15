@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/ellanetworks/core/internal/amf/util"
 	"github.com/ellanetworks/core/internal/logger"
@@ -28,21 +27,36 @@ func (r *Radio) servedTAIs() []models.Tai {
 	return out
 }
 
-func (amf *AMF) warningTargets(w *pws.Warning) []*Radio {
-	var out []*Radio
+func (amf *AMF) warningTargets(ctx context.Context, w *pws.Warning) []*Radio {
+	var (
+		out    []*Radio
+		served []models.Tai
+	)
 
 	for _, radio := range amf.SetupCompleteRadios() {
-		if w.Targets(radio.servedTAIs()) {
+		tais := radio.servedTAIs()
+		served = append(served, tais...)
+
+		if w.Targets(tais) {
 			out = append(out, radio)
 		}
 	}
 
+	logUnknownTrackingAreas(ctx, w, served)
+
 	return out
 }
 
-func (amf *AMF) BroadcastWarning(ctx context.Context, w *pws.Warning) {
-	targets := amf.warningTargets(w)
-	if len(targets) == 0 {
+func (amf *AMF) WriteReplaceWarning(ctx context.Context, w *pws.Warning, target *pws.Target) {
+	var radios []*Radio
+
+	if target == nil {
+		radios = amf.warningTargets(ctx, w)
+	} else if radio, ok := target.Radio.(*Radio); ok {
+		radios = []*Radio{radio}
+	}
+
+	if len(radios) == 0 {
 		return
 	}
 
@@ -52,20 +66,48 @@ func (amf *AMF) BroadcastWarning(ctx context.Context, w *pws.Warning) {
 		return
 	}
 
+	if target != nil && req.WarningAreaList == nil {
+		req.WarningAreaList = cellWarningAreaList(target.Cells)
+	}
+
 	b, err := req.Marshal()
 	if err != nil {
 		warningLog(ctx, w).Error("failed to marshal Write-Replace Warning Request", zap.Error(err))
 		return
 	}
 
-	for _, radio := range targets {
+	for _, radio := range radios {
 		_ = amf.SendToRadio(ctx, radio.Conn, NGAPProcedureWriteReplaceWarningRequest, b)
 	}
 }
 
-func (amf *AMF) CancelWarning(ctx context.Context, w *pws.Warning) {
-	targets := amf.warningTargets(w)
-	if len(targets) == 0 {
+func cellWarningAreaList(cells []pws.CellID) *ngap.WarningAreaList {
+	var (
+		eutra ngap.EUTRACGIListForWarning
+		nr    ngap.NRCGIListForWarning
+	)
+
+	for _, c := range cells {
+		if c.NR {
+			nr = append(nr, ngap.NRCGI{PLMNIdentity: ngap.PLMNIdentity(c.PLMN), NRCellIdentity: ngap.NRCellIdentity(c.Identity)})
+		} else {
+			eutra = append(eutra, ngap.EUTRACGI{PLMNIdentity: ngap.PLMNIdentity(c.PLMN), EUTRACellIdentity: ngap.EUTRACellIdentity(c.Identity)})
+		}
+	}
+
+	switch {
+	case len(nr) > 0 && len(eutra) == 0:
+		return &ngap.WarningAreaList{NRCGIListForWarning: &nr}
+	case len(eutra) > 0 && len(nr) == 0:
+		return &ngap.WarningAreaList{EUTRACGIListForWarning: &eutra}
+	default:
+		return nil
+	}
+}
+
+func (amf *AMF) StopWarning(ctx context.Context, w *pws.Warning) {
+	radios := amf.SetupCompleteRadios()
+	if len(radios) == 0 {
 		return
 	}
 
@@ -87,63 +129,46 @@ func (amf *AMF) CancelWarning(ctx context.Context, w *pws.Warning) {
 		return
 	}
 
-	for _, radio := range targets {
+	for _, radio := range radios {
 		_ = amf.SendToRadio(ctx, radio.Conn, NGAPProcedurePWSCancelRequest, b)
 	}
 }
 
-func (amf *AMF) ReloadWarnings(ctx context.Context, radio *Radio, cells ngap.CellIDListForRestart) {
-	var keys []string
+func (amf *AMF) SynchronizeWarnings(ctx context.Context, radio *Radio) {
+	if amf.CBC != nil {
+		amf.CBC.RadioSetup(ctx, amf, radio, radio.servedTAIs())
+	}
+}
 
-	if cells.EUTRACGIListforRestart != nil {
-		for _, c := range *cells.EUTRACGIListforRestart {
-			keys = append(keys, fmt.Sprintf("eutra/%x/%07x", c.PLMNIdentity, uint32(c.EUTRACellIdentity)))
+func (amf *AMF) PWSRestartIndication(ctx context.Context, radio *Radio, ind *ngap.PWSRestartIndication) {
+	if amf.CBC == nil {
+		return
+	}
+
+	restart := pws.RestartIndication{Radio: radio}
+
+	if l := ind.CellIDListForRestart.EUTRACGIListforRestart; l != nil {
+		for _, c := range *l {
+			restart.Cells = append(restart.Cells, pws.CellID{PLMN: c.PLMNIdentity, Identity: uint64(c.EUTRACellIdentity)})
 		}
 	}
 
-	if cells.NRCGIListforRestart != nil {
-		for _, c := range *cells.NRCGIListforRestart {
-			keys = append(keys, fmt.Sprintf("nr/%x/%09x", c.PLMNIdentity, uint64(c.NRCellIdentity)))
+	if l := ind.CellIDListForRestart.NRCGIListforRestart; l != nil {
+		for _, c := range *l {
+			restart.Cells = append(restart.Cells, pws.CellID{PLMN: c.PLMNIdentity, NR: true, Identity: uint64(c.NRCellIdentity)})
 		}
 	}
 
-	if len(amf.pwsRestarts.Fresh(keys)) == 0 {
-		radio.Log(ctx).Info("ignoring duplicate PWS Restart Indication")
-		return
-	}
-
-	if amf.Warnings == nil {
-		return
-	}
-
-	warnings, err := amf.Warnings.ListWarnings(ctx)
-	if err != nil {
-		radio.Log(ctx).Error("failed to read public warnings to reload", zap.Error(err))
-		return
-	}
-
-	served := radio.servedTAIs()
-	active := pws.ActiveFor(warnings, func(w *pws.Warning) bool { return w.Targets(served) }, time.Now())
-
-	radio.Log(ctx).Info("reloading public warnings after PWS restart", zap.Int("warnings", len(active)), zap.Int("cells", len(keys)))
-
-	for i := range active {
-		w := &active[i]
-
-		req, err := BuildWriteReplaceWarningRequest(w)
+	for _, t := range ind.TAIListForRestart {
+		plmn, err := util.PLMNToModels(t.PLMNIdentity)
 		if err != nil {
-			warningLog(ctx, w).Error("failed to build Write-Replace Warning Request", zap.Error(err))
 			continue
 		}
 
-		b, err := req.Marshal()
-		if err != nil {
-			warningLog(ctx, w).Error("failed to marshal Write-Replace Warning Request", zap.Error(err))
-			continue
-		}
-
-		_ = amf.SendToRadio(ctx, radio.Conn, NGAPProcedureWriteReplaceWarningRequest, b)
+		restart.TAIs = append(restart.TAIs, models.Tai{PlmnID: &plmn, Tac: fmt.Sprintf("%06x", uint32(t.TAC))})
 	}
+
+	amf.CBC.RestartIndication(ctx, amf, restart)
 }
 
 func BuildWriteReplaceWarningRequest(w *pws.Warning) (*ngap.WriteReplaceWarningRequest, error) {
@@ -208,6 +233,29 @@ func warningAreaList(w *pws.Warning) (*ngap.WarningAreaList, error) {
 	}
 
 	return &ngap.WarningAreaList{TAIListForWarning: &tais}, nil
+}
+
+func logUnknownTrackingAreas(ctx context.Context, w *pws.Warning, served []models.Tai) {
+	var unknown []string
+
+	for _, t := range w.TrackingAreas {
+		known := false
+
+		for _, s := range served {
+			if s.Equal(t) {
+				known = true
+				break
+			}
+		}
+
+		if !known && t.PlmnID != nil {
+			unknown = append(unknown, t.PlmnID.Mcc+t.PlmnID.Mnc+"-"+t.Tac)
+		}
+	}
+
+	if len(unknown) > 0 {
+		warningLog(ctx, w).Warn("no connected RAN node serves these tracking areas", zap.Strings("tracking_areas", unknown))
+	}
 }
 
 func warningLog(ctx context.Context, w *pws.Warning) *zap.Logger {

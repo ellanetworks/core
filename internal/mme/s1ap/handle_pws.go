@@ -51,7 +51,7 @@ func handlePWSRestartIndication(ctx context.Context, m *mme.MME, radio *mme.Radi
 		return
 	}
 
-	m.ReloadWarnings(ctx, radio, ind.ECGIListForRestart)
+	m.PWSRestartIndication(ctx, radio, ind)
 }
 
 func handlePWSFailureIndication(ctx context.Context, radio *mme.Radio, value []byte) {
