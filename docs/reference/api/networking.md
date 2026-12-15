@@ -776,8 +776,6 @@ This path updates the BGP configuration. Enabling BGP starts the embedded BGP sp
 
 This path returns the list of configured BGP peers with live session status.
 
-The state `prefix-limit-exceeded` means the peer advertised more than 1,000 prefixes in either IPv4 unicast or IPv6 unicast. The session is administratively down and its received routes have been removed. See [received-prefix limit recovery](../../how_to/bgp.md#recover-from-a-received-prefix-limit).
-
 | Method | Path                          |
 | ------ | ----------------------------- |
 | GET    | `/api/v1/networking/bgp/peers` |

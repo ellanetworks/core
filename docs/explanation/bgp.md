@@ -29,10 +29,6 @@ The next hop is always the default N6 interface address, so Ella Core advertises
 
 Ella Core receives routes from BGP peers and installs them into the kernel routing table. This allows operators to manage routes (e.g., a default route via an upstream router) through BGP instead of static routes.
 
-Each peer may advertise up to **1,000 IPv4 unicast prefixes and 1,000 IPv6 unicast prefixes**. These received-prefix limits include routes rejected by Ella Core's import policy or safety filter and apply even when kernel route learning is disabled. Exceeding either limit shuts down the entire peer session and removes its received routes. The peer remains down until explicitly recreated or the BGP speaker is restarted.
-
-Separately, Ella Core installs at most **1,000 routes per peer across both address families**. This limit also applies when an installed route changes owners. Eligible installed routes retain priority over new destinations when the kernel limit is reached.
-
 ### In an HA cluster
 
 Each node runs its own BGP speaker and advertises `/32` (IPv4) or `/64` (IPv6) prefixes for the sessions it currently hosts. See [High Availability](high_availability.md) for the broader cluster model.
