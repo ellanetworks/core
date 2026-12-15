@@ -36,6 +36,7 @@ type SettingsStore interface {
 	// network on every slice and none has an IPv6 pool; the reconciler
 	// maps that to advertising-off since no UE route would be reachable.
 	NATOnEveryDataNetwork(ctx context.Context) (bool, error)
+	DrainEligible(ctx context.Context) (bool, error)
 }
 
 // SettingsService is the narrow view the reconciler needs over a
@@ -64,12 +65,13 @@ type FilterBuilder func(ctx context.Context) (*RouteFilter, error)
 // Reconfigure all touch live BGP sessions, so unconditional
 // re-application would interrupt established peerings.
 type SettingsReconciler struct {
-	service       SettingsService
-	store         SettingsStore
-	filterBuilder FilterBuilder
-	wakeup        <-chan struct{}
-	backstop      time.Duration
-	log           *zap.Logger
+	service            SettingsService
+	store              SettingsStore
+	filterBuilder      FilterBuilder
+	wakeup             <-chan struct{}
+	onAdvertisingReady func()
+	backstop           time.Duration
+	log                *zap.Logger
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -96,6 +98,10 @@ func NewSettingsReconciler(service SettingsService, store SettingsStore, filterB
 		backstop:      defaultSettingsReconcileBackstop,
 		log:           logger.Scope("BGP/settings-reconciler"),
 	}
+}
+
+func (r *SettingsReconciler) SetAdvertisingReadyTrigger(trigger func()) {
+	r.onAdvertisingReady = trigger
 }
 
 // Start launches the background goroutine. Subsequent calls without a
@@ -188,6 +194,19 @@ func (r *SettingsReconciler) Reconcile(ctx context.Context) (err error) {
 		span.End()
 	}()
 
+	eligible, err := r.store.DrainEligible(ctx)
+	if err != nil || !eligible {
+		if r.service.IsRunning() {
+			if stopErr := r.service.Stop(); stopErr != nil {
+				return fmt.Errorf("stop: %w", stopErr)
+			}
+		}
+
+		if err != nil {
+			return fmt.Errorf("read local drain eligibility: %w", err)
+		}
+	}
+
 	desiredSettings, err := r.store.GetSettings(ctx)
 	if err != nil {
 		return fmt.Errorf("get settings: %w", err)
@@ -213,6 +232,8 @@ func (r *SettingsReconciler) Reconcile(ctx context.Context) (err error) {
 	prevAdvertising := r.appliedAdvertising
 	r.stateMu.Unlock()
 
+	started := false
+
 	switch {
 	case !desiredSettings.Enabled && r.service.IsRunning():
 		if err := r.service.Stop(); err != nil {
@@ -221,16 +242,18 @@ func (r *SettingsReconciler) Reconcile(ctx context.Context) (err error) {
 
 		r.log.Info("stopped BGP service from reconcile")
 
-	case desiredSettings.Enabled && !r.service.IsRunning():
+	case desiredSettings.Enabled && eligible && !r.service.IsRunning():
 		if err := r.service.Start(ctx, desiredSettings, desiredPeers, advertising); err != nil {
 			return fmt.Errorf("start: %w", err)
 		}
+
+		started = true
 
 		r.log.Info("started BGP service from reconcile",
 			zap.Int("peer_count", len(desiredPeers)),
 			zap.Bool("advertising", advertising))
 
-	case desiredSettings.Enabled && r.service.IsRunning():
+	case desiredSettings.Enabled && eligible && r.service.IsRunning():
 		settingsChanged := !hadApplied || prevSettings != desiredSettings
 		peersChanged := !hadApplied || !peersEqual(prevPeers, desiredPeers)
 
@@ -253,6 +276,10 @@ func (r *SettingsReconciler) Reconcile(ctx context.Context) (err error) {
 		if prevAdvertising == nil || *prevAdvertising != advertising {
 			r.service.SetAdvertising(advertising)
 			r.log.Info("set BGP advertising flag from reconcile", zap.Bool("advertising", advertising))
+		}
+
+		if advertising && (started || prevAdvertising == nil || !*prevAdvertising) && r.onAdvertisingReady != nil {
+			r.onAdvertisingReady()
 		}
 	}
 

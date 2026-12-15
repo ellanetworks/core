@@ -56,7 +56,6 @@ type fakeStore struct {
 	mu          sync.Mutex
 	members     map[string]*db.ClusterMember
 	self        string
-	bgpOn       bool
 	leader      bool
 	transfers   int
 	transferErr error
@@ -94,8 +93,6 @@ func (s *fakeStore) transferCount() int {
 
 	return s.transfers
 }
-
-func (s *fakeStore) IsBGPEnabled(context.Context) (bool, error) { return s.bgpOn, nil }
 
 func (s *fakeStore) GetClusterMember(_ context.Context, id string) (*db.ClusterMember, error) {
 	s.mu.Lock()
@@ -173,7 +170,7 @@ func newStore(selfState string, peerStates ...string) *fakeStore {
 func TestReconcileMakesADrainingNodeIneligible(t *testing.T) {
 	nf := &fakeNF{eligible: true}
 
-	New(newStore(db.DrainStateDraining, db.DrainStateActive), nil, nil, nf).Reconcile(context.Background())
+	New(newStore(db.DrainStateDraining, db.DrainStateActive), nil, nf).Reconcile(context.Background())
 
 	nf.mu.Lock()
 	defer nf.mu.Unlock()
@@ -186,7 +183,7 @@ func TestReconcileMakesADrainingNodeIneligible(t *testing.T) {
 func TestReconcileRestoresEligibilityWhenActive(t *testing.T) {
 	nf := &fakeNF{eligible: false}
 
-	New(newStore(db.DrainStateActive, db.DrainStateActive), nil, nil, nf).Reconcile(context.Background())
+	New(newStore(db.DrainStateActive, db.DrainStateActive), nil, nf).Reconcile(context.Background())
 
 	nf.mu.Lock()
 	defer nf.mu.Unlock()
@@ -200,7 +197,7 @@ func TestSweepOffloadsAndCompletesTheDrain(t *testing.T) {
 	store := newStore(db.DrainStateDraining, db.DrainStateActive)
 	nf := &fakeNF{remaining: offloadBatchSize + 3}
 
-	r := New(store, nil, nil, nf)
+	r := New(store, nil, nf)
 
 	r.sweep(context.Background())
 
@@ -226,7 +223,7 @@ func TestSweepDoesNotClobberAResumeRacingTheOffload(t *testing.T) {
 
 	nf := &fakeNF{remaining: 0}
 
-	New(store, nil, nil, nf).sweep(context.Background())
+	New(store, nil, nf).sweep(context.Background())
 
 	if got := store.stateOf(store.self); got != db.DrainStateActive {
 		t.Fatalf("state = %s, want the node to stay active after a resume", got)
@@ -242,7 +239,7 @@ func TestSweepIgnoresTheBatchBoundPastTheDeadline(t *testing.T) {
 
 	nf := &fakeNF{remaining: offloadBatchSize * 5}
 
-	r := New(store, nil, nil, nf)
+	r := New(store, nil, nf)
 	r.drainingSince = time.Now().Add(-2 * time.Hour)
 
 	r.sweep(context.Background())
@@ -258,7 +255,7 @@ func TestSweepDeadlineIgnoresAPeerClock(t *testing.T) {
 
 	nf := &fakeNF{remaining: offloadBatchSize * 5}
 
-	New(store, nil, nil, nf).sweep(context.Background())
+	New(store, nil, nf).sweep(context.Background())
 
 	if nf.remaining != offloadBatchSize*4 {
 		t.Fatalf("%d UEs left, want %d; a peer's clock decided this node's drain deadline",
@@ -271,7 +268,7 @@ func TestSweepDeadlineResetsWhenDrainStops(t *testing.T) {
 
 	nf := &fakeNF{remaining: offloadBatchSize}
 
-	r := New(store, nil, nil, nf)
+	r := New(store, nil, nf)
 	r.drainingSince = time.Now().Add(-2 * time.Hour)
 
 	store.mu.Lock()
@@ -289,7 +286,7 @@ func TestSweepDoesNotOffloadWithNoActivePeer(t *testing.T) {
 	store := newStore(db.DrainStateDraining, db.DrainStateDrained)
 	nf := &fakeNF{remaining: 5}
 
-	New(store, nil, nil, nf).sweep(context.Background())
+	New(store, nil, nf).sweep(context.Background())
 
 	if nf.offloaded != 0 {
 		t.Fatalf("off-loaded %d UEs with nowhere to send them", nf.offloaded)
@@ -303,7 +300,7 @@ func TestSweepDoesNotOffloadWithNoActivePeer(t *testing.T) {
 func TestSweepIgnoresANodeThatIsNotDraining(t *testing.T) {
 	nf := &fakeNF{remaining: 5}
 
-	New(newStore(db.DrainStateActive, db.DrainStateActive), nil, nil, nf).sweep(context.Background())
+	New(newStore(db.DrainStateActive, db.DrainStateActive), nil, nf).sweep(context.Background())
 
 	if nf.offloaded != 0 {
 		t.Fatalf("off-loaded %d UEs on an active node", nf.offloaded)
@@ -314,7 +311,7 @@ func TestReconcileYieldsLeadershipWhenDraining(t *testing.T) {
 	store := newStore(db.DrainStateDraining, db.DrainStateActive)
 	store.leader = true
 
-	r := New(store, nil, nil, &fakeNF{eligible: true})
+	r := New(store, nil, &fakeNF{eligible: true})
 
 	r.Reconcile(context.Background())
 
@@ -334,7 +331,7 @@ func TestReconcileRetriesAFailedLeadershipTransfer(t *testing.T) {
 	store.leader = true
 	store.transferErr = errors.New("no eligible voter")
 
-	r := New(store, nil, nil, &fakeNF{eligible: true})
+	r := New(store, nil, &fakeNF{eligible: true})
 
 	r.Reconcile(context.Background())
 	r.Reconcile(context.Background())
@@ -348,7 +345,7 @@ func TestReconcileKeepsLeadershipWhenActive(t *testing.T) {
 	store := newStore(db.DrainStateActive, db.DrainStateActive)
 	store.leader = true
 
-	New(store, nil, nil, &fakeNF{}).Reconcile(context.Background())
+	New(store, nil, &fakeNF{}).Reconcile(context.Background())
 
 	if store.transferCount() != 0 {
 		t.Fatalf("leadership transfers = %d, want none on an active node", store.transferCount())
@@ -358,7 +355,7 @@ func TestReconcileKeepsLeadershipWhenActive(t *testing.T) {
 func TestReconcileOnADrainingFollowerDoesNotTransfer(t *testing.T) {
 	store := newStore(db.DrainStateDraining, db.DrainStateActive)
 
-	New(store, nil, nil, &fakeNF{eligible: true}).Reconcile(context.Background())
+	New(store, nil, &fakeNF{eligible: true}).Reconcile(context.Background())
 
 	if store.transferCount() != 0 {
 		t.Fatalf("leadership transfers = %d, want none on a follower", store.transferCount())
@@ -370,7 +367,7 @@ func TestLoopReconcilesOnWakeup(t *testing.T) {
 	nf := &fakeNF{}
 	wakeup := make(chan struct{})
 
-	r := New(store, nil, wakeup, nf)
+	r := New(store, wakeup, nf)
 	r.backstop = time.Hour
 
 	r.Start()

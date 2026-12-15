@@ -104,6 +104,7 @@ type UpgradeConfig struct {
 	HSS                 server.IMSSubscribers
 	IMSProfiles         server.IMSProfileNotifier
 	BGP                 *bgp.BGPService
+	BGPLeaseReconcile   func()
 	LMF                 *lmf.LMF
 	Diameter            server.DiameterNode
 	SEPP                server.SEPPRuntime
@@ -307,9 +308,11 @@ func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
 			db.TopicDataNetworks,
 			db.TopicFramedRoutes,
 			db.TopicEncryptionKeys,
+			db.TopicClusterMembers,
 		)
 
 		bgpReconciler := bgp.NewSettingsReconciler(opts.BGP, bgpStore, filterBuilder, bgpSettingsWakeup)
+		bgpReconciler.SetAdvertisingReadyTrigger(opts.BGPLeaseReconcile)
 		seedReconcilerFromCurrentState(ctx, bgpReconciler, bgpStore)
 		bgpReconciler.Start()
 
@@ -350,6 +353,10 @@ func (a *bgpSettingsStoreAdapter) ListPeers(ctx context.Context) ([]bgp.BGPPeer,
 
 func (a *bgpSettingsStoreAdapter) NATOnEveryDataNetwork(ctx context.Context) (bool, error) {
 	return a.db.NATCoversEveryDataNetwork(ctx)
+}
+
+func (a *bgpSettingsStoreAdapter) DrainEligible(ctx context.Context) (bool, error) {
+	return a.db.LocalNodeDrainEligible(ctx)
 }
 
 func seedReconcilerFromCurrentState(ctx context.Context, r *bgp.SettingsReconciler, store *bgpSettingsStoreAdapter) {

@@ -65,6 +65,7 @@ type Reconciler struct {
 	store    LeaseStore
 	nodeID   string
 	wakeup   <-chan struct{}
+	trigger  chan struct{}
 	backstop time.Duration
 	log      *zap.Logger
 
@@ -83,6 +84,7 @@ func NewReconciler(rib RIB, store LeaseStore, nodeID string, wakeup <-chan struc
 		store:    store,
 		nodeID:   nodeID,
 		wakeup:   wakeup,
+		trigger:  make(chan struct{}, 1),
 		backstop: reconcileBackstop,
 		log:      logger.Scope("BGP/reconciler"),
 	}
@@ -123,6 +125,13 @@ func (r *Reconciler) Stop() {
 
 	cancel()
 	<-done
+}
+
+func (r *Reconciler) Trigger() {
+	select {
+	case r.trigger <- struct{}{}:
+	default:
+	}
 }
 
 // Reconcile performs one pass: compute desired set, diff against
@@ -223,6 +232,7 @@ func (r *Reconciler) loop(ctx context.Context, done chan struct{}) {
 		case <-ctx.Done():
 			return
 		case <-r.wakeup:
+		case <-r.trigger:
 		case <-backstop.C:
 		}
 

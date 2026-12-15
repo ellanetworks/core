@@ -201,6 +201,7 @@ func (b *BGPService) Start(ctx context.Context, settings BGPSettings, peers []BG
 		return fmt.Errorf("BGP service is already running")
 	}
 
+	b.paths = make(map[string]ownedPath)
 	b.advertising = advertising
 
 	return b.startLocked(ctx, settings, b.withAvailablePasswords(peers))
@@ -374,14 +375,12 @@ func (b *BGPService) startLocked(ctx context.Context, settings BGPSettings, peer
 	}
 
 	if b.paths == nil {
-		// Fresh start: the reconciler will populate the RIB on its next tick.
 		b.paths = make(map[string]ownedPath)
+	}
 
-		if !b.advertising {
-			b.logger.Info("Route advertisement suppressed (NAT is enabled)")
-		}
-	} else if b.advertising {
-		// Replay from in-memory paths map (after reconfiguration restart).
+	if !b.advertising {
+		b.logger.Info("Route advertisement suppressed (NAT is enabled)")
+	} else {
 		for _, op := range b.paths {
 			if !b.nextHopValidFor(op.prefix) {
 				continue
@@ -986,15 +985,18 @@ func (b *BGPService) announcePathPrefix(s *gobgp.BgpServer, prefix netip.Prefix)
 
 // withdrawPathPrefix removes a route with the given prefix from the GoBGP RIB.
 func (b *BGPService) withdrawPathPrefix(s *gobgp.BgpServer, prefix netip.Prefix) error {
-	path, err := b.buildPath(prefix)
-	if err != nil {
-		return err
+	family := bgppacket.RF_IPv4_UC
+	if prefix.Addr().Is6() {
+		family = bgppacket.RF_IPv6_UC
 	}
 
-	path.Withdrawal = true
+	nlri, err := bgppacket.NewIPAddrPrefix(prefix)
+	if err != nil {
+		return fmt.Errorf("failed to create NLRI: %w", err)
+	}
 
 	return s.DeletePath(apiutil.DeletePathRequest{
-		Paths: []*apiutil.Path{path},
+		Paths: []*apiutil.Path{{Family: family, Nlri: nlri, Withdrawal: true}},
 	})
 }
 
