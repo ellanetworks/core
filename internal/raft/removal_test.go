@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -80,9 +81,17 @@ func TestRemovedNodeThatMissedItsRemovalLearnsItFromAPeer(t *testing.T) {
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
-	for victim.voter() {
+
+	for {
+		servers := victim.Servers()
+		if slices.ContainsFunc(servers, func(s Server) bool {
+			return s.NodeID == victim.RaftID() && s.Suffrage == "nonvoter"
+		}) {
+			break
+		}
+
 		if time.Now().After(deadline) {
-			t.Fatal("the victim never learned it was demoted")
+			t.Fatalf("the victim never learned it was demoted: servers = %+v", servers)
 		}
 
 		time.Sleep(10 * time.Millisecond)
