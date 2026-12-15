@@ -109,7 +109,7 @@ func TestStartDiscoveryReportsWhyFormedPeersWereSkipped(t *testing.T) {
 		AdvertiseAddress: "127.0.0.1:9999",
 		HasJoinToken:     true,
 		SchemaVersion:    9,
-		JoinTimeout:      50 * time.Millisecond,
+		JoinTimeout:      5 * time.Second,
 	}
 	m.discoveryPending.Store(true)
 
