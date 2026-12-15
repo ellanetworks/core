@@ -188,3 +188,5 @@ func TestSendErrorIndicationReportOnAnUnknownTunnelTellsTheSMFNothing(t *testing
 		t.Errorf("SMF got %d reports for an unresolved Error Indication, want 0", len(smf.reports))
 	}
 }
+
+func (*recordingReportHandler) HandleControlPlaneDownlink(context.Context, uint64, []byte) {}

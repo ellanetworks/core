@@ -111,6 +111,7 @@ func leaf(v any) (any, bool) {
 }
 
 var bitStringWidths = map[reflect.Type]int{
+	reflect.TypeFor[s1ap.DLNASMAC]():                                16,
 	reflect.TypeFor[s1ap.CSGId]():                                   27,
 	reflect.TypeFor[s1ap.ExtendedUEIdentityIndexValue]():            14,
 	reflect.TypeFor[s1ap.MaskedIMEISV]():                            64,

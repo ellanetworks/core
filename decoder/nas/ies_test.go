@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"slices"
 	"testing"
+
+	"github.com/ellanetworks/core/nas/eps"
 )
 
 // TS 24.301 §9.9.3.36 packs each algorithm set MSB-first, and bit 8 of the UIA
@@ -53,5 +55,12 @@ func TestUESecurityCapabilityKeepsBytesOnBadLength(t *testing.T) {
 
 	if got.Hex != "010203" {
 		t.Errorf("hex = %q, want the bytes preserved for the bidding-down check", got.Hex)
+	}
+}
+
+func TestUENetworkCapabilityRendersCIoTBits(t *testing.T) {
+	out := UENetworkCapabilityFrom(eps.UENetworkCapability{HasUMTS: true, Rest: []byte{0x00, 0x7c, 0x09}})
+	if !out.CPCIoT || !out.UPCIoT || !out.S1UData || !out.ERwoPDN || !out.HCCPCIoT || !out.MultipleDRB || !out.CPBackoff {
+		t.Fatalf("UE network capability = %+v", out)
 	}
 }

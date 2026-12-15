@@ -80,7 +80,7 @@ struct {
  * references them and n3_bpf.h may be processed first by clang-tidy. */
 enum ctx_action send_to_gtp_tunnel(struct packet_context *ctx,
 				   const struct far_info *far,
-				   __u8 tos, __u8 qfi);
+				   __u8 tos, __u8 qfi, __u64 seid);
 
 /*
  * fe80::/10 is rejected, so a future link-local-sourced feature (NS/NA proxy,
@@ -257,8 +257,10 @@ local_switch_to_ue(struct packet_context *ctx, const struct pdr_info *dl_pdr,
 					 GTP_ENCAP_SIZE_IPV4;
 		if (sel->target.far.outer_header_creation & OHC_NO_PSC)
 			encap_size -= GTP_PSC_EXT_SIZE;
-		long mtu_ret = bpf_check_mtu(ctx->ctx_buff, n3_mtu_ifindex(),
-					     &mtu_len, encap_size, 0);
+		long mtu_ret = 0;
+		if (!(sel->target.far.outer_header_creation & OHC_TO_CP))
+			mtu_ret = bpf_check_mtu(ctx->ctx_buff, n3_mtu_ifindex(),
+						&mtu_len, encap_size, 0);
 		if (mtu_ret < 0)
 			return abort_with(ctx, UPF_DROP_INTERNAL_MTU_CHECK_FAILED);
 		if (mtu_ret > 0 &&
@@ -285,7 +287,7 @@ local_switch_to_ue(struct packet_context *ctx, const struct pdr_info *dl_pdr,
 		     FLOW_DOWNLINK, ALLOW);
 
 	enum ctx_action tunnel_ret = send_to_gtp_tunnel(
-		ctx, &sel->target.far, tos, sel->target.qer.qfi);
+		ctx, &sel->target.far, tos, sel->target.qer.qfi, sel->seid);
 
 	if (ctx_action_forwards(tunnel_ret)) {
 		ctx->statistics->byte_counter.bytes += frame_bytes;

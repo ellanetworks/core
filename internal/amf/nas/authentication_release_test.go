@@ -175,7 +175,12 @@ func TestT3560ExpiryReportsTheAuthentication(t *testing.T) {
 	ue, _ := registeredIdentityTestUE(t, amfInstance, amf.RegStepAuthenticating)
 	ue.Tai = ue.Conn().Tai
 
-	startTestAuthentication(t, amfInstance, fake, ue, "ctx-expired")
+	fake.AvKgAka = zeroChallenge("ctx-expired")
+
+	pass, err := authenticationProcedure(t.Context(), amfInstance, ue)
+	if err != nil || pass {
+		t.Fatalf("authenticationProcedure = %v, %v, want a challenge", pass, err)
+	}
 
 	deadline := time.Now().Add(5 * time.Second)
 	for len(fake.Failed()) == 0 && time.Now().Before(deadline) {

@@ -88,4 +88,10 @@ const (
 	ieiNon3GppNwPolicies      uint8 = 0xD0 // non-3GPP NW policies (type 1)
 
 	ieiSMSIndication uint8 = 0xF0
+
+	ieiCIoTSmallDataContainer      uint8 = 0x6F
+	ieiPayloadContainerType        uint8 = 0x80
+	ieiReleaseAssistanceIndication uint8 = 0xF0
+	ieiUERequestType               uint8 = 0x29
+	ieiPagingRestriction           uint8 = 0x28
 )

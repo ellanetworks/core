@@ -129,6 +129,8 @@ func buildInitiatingMessage(m *ngap.InitiatingMessage) NGAPMessageValue {
 		return buildInitialUEMessage(m.Value)
 	case ngap.ProcDownlinkNASTransport:
 		return buildDownlinkNASTransport(m.Value)
+	case ngap.ProcConnectionEstablishmentIndication:
+		return buildConnectionEstablishmentIndication(m.Value)
 	case ngap.ProcUplinkNASTransport:
 		return buildUplinkNASTransport(m.Value)
 	case ngap.ProcInitialContextSetup:

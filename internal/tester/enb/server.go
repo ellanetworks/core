@@ -13,6 +13,7 @@ import (
 	"github.com/ellanetworks/core/internal/tester/air"
 	"github.com/ellanetworks/core/internal/tester/gnb"
 	"github.com/ellanetworks/core/internal/tester/logger"
+	"github.com/ellanetworks/core/nas/fgs"
 	"github.com/ellanetworks/core/ngap"
 	"github.com/ellanetworks/core/sctp"
 	"go.uber.org/zap"
@@ -200,11 +201,18 @@ func (n *NgeNB) SendInitialUEMessage(nasPDU []byte, ranUENGAPID int64, guti5G []
 		RRCEstablishmentCause: cause,
 		CEModeB:               n.CEModeB,
 		LTEM:                  n.LTEM,
+		NoUEContextRequest:    isControlPlaneServiceRequest(nasPDU),
 	}
 
 	pkt, err := BuildInitialUEMessage(opts)
 	if err != nil {
 		return fmt.Errorf("couldn't build InitialUEMessage: %v", err)
+	}
+
+	if u, err := n.LoadUE(ranUENGAPID); err == nil {
+		if k, ok := u.(air.ASKeyHolder); ok {
+			k.NoteInitialNAS(nasPDU)
+		}
 	}
 
 	err = n.SendToRan(pkt, gnb.NGAPProcedureInitialUEMessage)
@@ -259,4 +267,21 @@ func (n *NgeNB) sendUplinkNASTransport(opts *UplinkNasTransportOpts) error {
 	}
 
 	return n.SendMessage(pdu, gnb.NGAPProcedureUplinkNASTransport)
+}
+
+func isControlPlaneServiceRequest(nasPDU []byte) bool {
+	plain := nasPDU
+
+	if sht, err := fgs.PeekSecurityHeaderType(nasPDU); err == nil && sht != fgs.SHTPlain {
+		spm, err := fgs.ParseSecurityProtectedMessage(nasPDU)
+		if err != nil {
+			return false
+		}
+
+		plain = spm.UnverifiedPayload
+	}
+
+	mt, err := fgs.PeekMessageType(plain)
+
+	return err == nil && mt == fgs.MsgControlPlaneServiceRequest
 }

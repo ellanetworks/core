@@ -349,3 +349,11 @@ func TestPathSwitchCommitOfASupersededConnectionLeavesTheCurrentOneAlone(t *test
 		t.Fatal("a path switch of a superseded connection rebound the UE's current connection")
 	}
 }
+
+func (*gatedSessionManager) BindControlPlane(context.Context, string) error { return nil }
+
+func (*gatedSessionManager) SendUplinkData(context.Context, string, []byte) error { return nil }
+
+func (*deferringSessionManager) BindControlPlane(context.Context, string) error { return nil }
+
+func (*deferringSessionManager) SendUplinkData(context.Context, string, []byte) error { return nil }

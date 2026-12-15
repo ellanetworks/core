@@ -113,6 +113,7 @@ func adoptArrivingSessions(ctx context.Context, amfInstance *amf.AMF, ue *amf.Ue
 			continue
 		}
 
+		ue.SetSmContextControlPlane(c.PDUSessionID, amfInstance.Session.SessionControlPlaneOnly(ref))
 		ue.SetEPSBearerIdentity(c.PDUSessionID, c.EPSBearerIdentity)
 		ue.SetFlowEPSBearerIdentities(c.PDUSessionID, flowEBIs)
 

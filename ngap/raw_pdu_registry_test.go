@@ -196,6 +196,14 @@ var typedCodecs = map[typedKey]func([]byte) (typedMessage, error){
 
 		return m, nil
 	},
+	{TriggeringInitiatingMessage, ProcConnectionEstablishmentIndication}: func(v []byte) (typedMessage, error) {
+		m, err := ParseConnectionEstablishmentIndication(v)
+		if err != nil {
+			return nil, err
+		}
+
+		return m, nil
+	},
 	{TriggeringInitiatingMessage, ProcDownlinkNASTransport}: func(v []byte) (typedMessage, error) {
 		m, err := ParseDownlinkNASTransport(v)
 		if err != nil {

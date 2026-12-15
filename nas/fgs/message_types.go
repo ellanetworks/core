@@ -62,6 +62,9 @@ func (m *ServiceRequest) MessageType() MessageType       { return MsgServiceRequ
 func (m *ServiceAccept) MessageType() MessageType        { return MsgServiceAccept }
 func (m *DLNASTransport) MessageType() MessageType       { return MsgDLNASTransport }
 func (m *ULNASTransport) MessageType() MessageType       { return MsgULNASTransport }
+func (m *ControlPlaneServiceRequest) MessageType() MessageType {
+	return MsgControlPlaneServiceRequest
+}
 
 // Every 5GSM message reports its type.
 func (m *PDUSessionEstablishmentRequest) MessageType() GSMMessageType {
@@ -131,6 +134,7 @@ func (m *ServiceRequest) isMessage()                      {}
 func (m *ServiceAccept) isMessage()                       {}
 func (m *DLNASTransport) isMessage()                      {}
 func (m *ULNASTransport) isMessage()                      {}
+func (m *ControlPlaneServiceRequest) isMessage()          {}
 func (m *PDUSessionEstablishmentRequest) isMessage()      {}
 func (m *PDUSessionEstablishmentReject) isMessage()       {}
 func (m *PDUSessionEstablishmentAccept) isMessage()       {}
@@ -174,6 +178,7 @@ var (
 	_ GMMMessage = (*ServiceAccept)(nil)
 	_ GMMMessage = (*DLNASTransport)(nil)
 	_ GMMMessage = (*ULNASTransport)(nil)
+	_ GMMMessage = (*ControlPlaneServiceRequest)(nil)
 	_ GSMMessage = (*PDUSessionEstablishmentRequest)(nil)
 	_ GSMMessage = (*PDUSessionEstablishmentReject)(nil)
 	_ GSMMessage = (*PDUSessionEstablishmentAccept)(nil)

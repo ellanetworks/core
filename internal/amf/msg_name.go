@@ -41,6 +41,7 @@ var gmmMessageTypeNames = map[uint8]string{
 	uint8(fgs.MsgNotificationResponse):        "NotificationResponse",
 	uint8(fgs.MsgULNASTransport):              "ULNASTransport",
 	uint8(fgs.MsgDLNASTransport):              "DLNASTransport",
+	uint8(fgs.MsgControlPlaneServiceRequest):  "ControlPlaneServiceRequest",
 }
 
 func GmmMessageTypeName(code uint8) string {
@@ -69,6 +70,7 @@ var gmmUplinkTypes = map[uint8]bool{
 	uint8(fgs.MsgGMMStatus):                   true,
 	uint8(fgs.MsgNotificationResponse):        true,
 	uint8(fgs.MsgULNASTransport):              true,
+	uint8(fgs.MsgControlPlaneServiceRequest):  true,
 }
 
 // gmmTypeDefined reports whether code is a 5GMM message type the AMF can receive from

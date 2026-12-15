@@ -211,7 +211,7 @@ func TestPagingCarriesEDRXAndCoverage(t *testing.T) {
 
 	ue.SetPowerSaving(PowerSaving{ExtendedDRX: &nas.ExtendedDRXParameters{PagingTimeWindow: 3, Value: 5}}, PowerSavingGrant{})
 	ue.mu.Lock()
-	ue.setRadioAccessLocked(true, true)
+	ue.setRadioAccessLocked(true, true, false)
 	ue.mu.Unlock()
 	ue.StoreCELevel(&ngap.PagingAssisDataforCEcapabUE{
 		EUTRACGI:                 ngap.EUTRACGI{PLMNIdentity: ngap.PLMNIdentity{0x00, 0xf1, 0x10}, EUTRACellIdentity: 0x110},
@@ -275,7 +275,7 @@ func TestCEModeBAndRATType(t *testing.T) {
 	}
 
 	ue.mu.Lock()
-	ue.setRadioAccessLocked(true, true)
+	ue.setRadioAccessLocked(true, true, false)
 	ue.mu.Unlock()
 
 	if got := ue.RATType(); got != wire.RatLTEM {
@@ -309,7 +309,7 @@ func TestExtendedNASTimers(t *testing.T) {
 	}
 
 	ue.mu.Lock()
-	ue.setRadioAccessLocked(true, false)
+	ue.setRadioAccessLocked(true, false, false)
 	ue.mu.Unlock()
 
 	if got := conn.nasGuardCfgFor(cfg, "T3550 (Registration Accept)").ExpireTime; got != 18*time.Second {

@@ -85,14 +85,17 @@ Ella Core is a visited network for subscribers of roaming partners, with local b
 - **Local breakout.** When the home subscription allows it.
 - **4G/5G interworking.** For roamers of partners with both a 4G and a 5G agreement.
 
-### LTE-M (Cat-M)
+### IoT
 
-LTE-M (Cat-M) devices on 4G, and on 5G through an ng-eNB.
+NR RedCap devices on 5G. LTE-M (Cat-M) and NB-IoT devices on 4G, and on 5G through an ng-eNB. See [IoT](../explanation/iot.md).
 
+- **NR RedCap.** The RAT type is NR RedCap when the radio indicates a RedCap device, including after handover (TS 23.501 §5.41).
 - **LTE-M.** The RAT type reported to the home network is LTE-M when the radio indicates an LTE-M device.
+- **NB-IoT.** NB-IoT RAT type, registration areas limited to NB-IoT tracking areas, and NB-IoT paging.
 - **Power saving mode.** 4G: T3324 and extended T3412 (TS 24.301 §5.3.11). 5G: MICO mode, with T3324 and the requested T3512 (TS 24.501 §5.3.6). Ella Core grants the values the device requests, except while it has an emergency session. Ella Core does not page a device in power saving mode.
 - **Extended DRX.** E-UTRA eDRX (TS 24.301 §5.3.12, TS 24.501 §5.3.16). Ella Core grants the values the device requests, and sends them to the radio in Paging.
 - **Enhanced coverage.** CE mode A and B. CE mode B is restricted for voice-centric devices. The extended NAS timers of WB-S1/CE mode apply to devices that support CE mode B. The extended NAS timers of WB-N1/CE mode apply to devices whose CE mode B is not restricted. Ella Core replays the coverage level reported by the radio in Paging.
+- **Control plane CIoT optimisation.** User data over NAS for IP sessions (TS 24.301 §6.6.4, TS 24.501 §5.4.5), including in the Control Plane Service Request, and with release assistance indication.
 
 ### Location (beta)
 

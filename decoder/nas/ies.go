@@ -26,6 +26,13 @@ type UENetworkCapability struct {
 	// between the default alphabet and UCS2, clear means it prefers the default
 	// alphabet. It is not a statement of UCS2 support.
 	UCS2NoPreference bool   `json:"ucs2_no_preference,omitempty"`
+	CPCIoT           bool   `json:"cp_ciot,omitempty"`
+	UPCIoT           bool   `json:"up_ciot,omitempty"`
+	S1UData          bool   `json:"s1u_data,omitempty"`
+	ERwoPDN          bool   `json:"er_wo_pdn,omitempty"`
+	HCCPCIoT         bool   `json:"hc_cp_ciot,omitempty"`
+	MultipleDRB      bool   `json:"multiple_drb,omitempty"`
+	CPBackoff        bool   `json:"cp_backoff,omitempty"`
 	Error            string `json:"error,omitempty"`
 }
 
@@ -53,9 +60,16 @@ func UENetworkCapabilityFrom(c eps.UENetworkCapability) *UENetworkCapability {
 	}
 
 	out := &UENetworkCapability{
-		Hex: hex.EncodeToString(raw),
-		EEA: utils.AlgorithmNames("EEA", c.EEA),
-		EIA: utils.AlgorithmNames("EIA", c.EIA),
+		Hex:         hex.EncodeToString(raw),
+		EEA:         utils.AlgorithmNames("EEA", c.EEA),
+		EIA:         utils.AlgorithmNames("EIA", c.EIA),
+		CPCIoT:      c.SupportsCPCIoT(),
+		UPCIoT:      c.SupportsUPCIoT(),
+		S1UData:     c.SupportsS1UData(),
+		ERwoPDN:     c.SupportsERwoPDN(),
+		HCCPCIoT:    c.SupportsHCCPCIoT(),
+		MultipleDRB: c.SupportsMultipleDRB(),
+		CPBackoff:   c.SupportsCPBackoff(),
 	}
 
 	if c.HasUMTS {

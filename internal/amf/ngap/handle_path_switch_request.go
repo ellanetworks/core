@@ -164,6 +164,10 @@ func HandlePathSwitchRequest(ctx context.Context, amfInstance *amf.AMF, ran *amf
 		ueConn.UpdateLocation(ctx, *msg.UserLocationInformation)
 	}
 
+	if msg.RedCapIndication != nil {
+		amfUe.MarkRedCap()
+	}
+
 	ueConn.SendPathSwitchRequestAcknowledge(ctx, amfUe.UESecCap(), ncc, nh[:], switched, released, snssaiList)
 
 	amfUe.TraceConnection(ctx)

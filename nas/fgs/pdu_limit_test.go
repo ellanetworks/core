@@ -28,6 +28,7 @@ func TestAppendBinaryEnforcesPDULimit(t *testing.T) {
 		&AuthenticationResponse{},
 		&ConfigurationUpdateCommand{},
 		&ConfigurationUpdateComplete{},
+		&ControlPlaneServiceRequest{},
 		&DLNASTransport{},
 		&DeregistrationAcceptUEOriginating{},
 		&DeregistrationAcceptUETerminated{},

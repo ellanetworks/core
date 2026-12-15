@@ -23,6 +23,9 @@ const (
 	powerSavingIMSI = "001017271246640"
 	extendedDRXIMSI = "001017271246641"
 	nbIoTIMSI       = "001017271246642"
+	cpPingIMSI      = "001017271246643"
+	cpIdleIMSI      = "001017271246644"
+	cpPagingIMSI    = "001017271246645"
 )
 
 type cellularIoTParams struct {
@@ -32,13 +35,17 @@ type cellularIoTParams struct {
 
 func init() {
 	for _, s := range []struct {
-		name string
-		imsi string
-		run  func(context.Context, scenarios.Env, *client.Client) error
+		name  string
+		imsi  string
+		run   func(context.Context, scenarios.Env, *client.Client) error
+		usage bool
 	}{
-		{"s1enb/cellular_iot/power_saving", powerSavingIMSI, runS1ENBPowerSaving},
-		{"s1enb/cellular_iot/extended_drx", extendedDRXIMSI, runS1ENBExtendedDRX},
-		{"s1enb/cellular_iot/nb_iot", nbIoTIMSI, runS1ENBNBIoT},
+		{"s1enb/cellular_iot/power_saving", powerSavingIMSI, runS1ENBPowerSaving, false},
+		{"s1enb/cellular_iot/extended_drx", extendedDRXIMSI, runS1ENBExtendedDRX, false},
+		{"s1enb/cellular_iot/nb_iot", nbIoTIMSI, runS1ENBNBIoT, false},
+		{"s1enb/cellular_iot/control_plane_ping", cpPingIMSI, runS1ENBControlPlanePing, true},
+		{"s1enb/cellular_iot/control_plane_idle_uplink", cpIdleIMSI, runS1ENBControlPlaneIdleUplink, true},
+		{"s1enb/cellular_iot/control_plane_paging", cpPagingIMSI, runS1ENBControlPlanePaging, true},
 	} {
 		scenarios.Register(scenarios.Scenario{
 			Name: s.name,
@@ -65,9 +72,15 @@ func init() {
 				return s.run(ctx, env, cl)
 			},
 			Fixture: func(_ scenarios.Env) scenarios.FixtureSpec {
-				return scenarios.FixtureSpec{
+				spec := scenarios.FixtureSpec{
 					Subscribers: []scenarios.SubscriberSpec{scenarios.DefaultSubscriberWith(s.imsi, "")},
 				}
+
+				if s.usage {
+					spec.AssertUsageForIMSIs = []string{s.imsi}
+				}
+
+				return spec
 			},
 		})
 	}

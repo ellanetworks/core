@@ -150,3 +150,7 @@ func TestHandleNAS_ArrivingOnAStaleConnectionIsNotJudgedAgainstTheCurrentOne(t *
 		t.Fatal("the UE left its current connection")
 	}
 }
+
+func (*clearPagingHookSmf) BindControlPlane(context.Context, string) error { return nil }
+
+func (*clearPagingHookSmf) SendUplinkData(context.Context, string, []byte) error { return nil }

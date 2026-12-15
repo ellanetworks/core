@@ -29,6 +29,7 @@ type RegistrationRequestOpts struct {
 	EPSBearerContextStatus *nas.EPSBearerContextStatus
 	RequestSMS             bool
 	PowerSaving            PowerSavingRequest
+	ControlPlaneCIoT       bool
 }
 
 type PowerSavingRequest struct {
@@ -125,6 +126,19 @@ func registrationRequestMessage(opts *RegistrationRequestOpts) (*fgs.Registratio
 
 	if opts.RequestSMS {
 		m.UpdateType5GS = &fgs.UpdateType5GS{SMSRequested: true}
+	}
+
+	if opts.ControlPlaneCIoT {
+		if m.GMMCapability != nil {
+			m.GMMCapability.CPCIoT = true
+			m.GMMCapability.N3Data = true
+		}
+
+		if m.UpdateType5GS == nil {
+			m.UpdateType5GS = &fgs.UpdateType5GS{}
+		}
+
+		m.UpdateType5GS.PNBCIoT5GS = fgs.CIoTControlPlane
 	}
 
 	if opts.PowerSaving.MICO {

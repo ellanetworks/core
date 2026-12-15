@@ -249,6 +249,7 @@ func newMessageCases() []newMessageCase {
 		pathSwitchRequestAcknowledgeGoldenCases(),
 		tnlGoldenCases(),
 		transparentContainerGoldenCases(),
+		connectionEstablishmentIndicationGoldenCases(),
 	)...)
 }
 
@@ -321,6 +322,7 @@ func TestNewMessagesWireCriticality(t *testing.T) {
 		"PathSwitchRequestAcknowledgeMMEUES1APID2":           {{IDMMEUES1APID, CriticalityIgnore}, {IDENBUES1APID, CriticalityIgnore}, {IDSecurityContext, CriticalityReject}, {IDMMEUES1APID2, CriticalityIgnore}},
 		"PathSwitchRequestAcknowledgeERABToBeSwitchedULList": {{IDMMEUES1APID, CriticalityIgnore}, {IDENBUES1APID, CriticalityIgnore}, {IDERABToBeSwitchedULList, CriticalityIgnore}, {IDSecurityContext, CriticalityReject}},
 		"ERABModifyRequestTransportInformation":              {{IDMMEUES1APID, CriticalityReject}, {IDENBUES1APID, CriticalityReject}, {IDERABToBeModifiedListBearerModReq, CriticalityReject}},
+		"ConnectionEstablishmentIndicationAllIEs":            {{IDMMEUES1APID, CriticalityIgnore}, {IDENBUES1APID, CriticalityIgnore}, {IDUERadioCapability, CriticalityIgnore}, {IDEnhancedCoverageRestricted, CriticalityIgnore}, {IDDLCPSecurityInformation, CriticalityIgnore}, {IDCEModeBRestricted, CriticalityIgnore}, {IDEndIndication, CriticalityIgnore}, {IDSubscriptionBasedUEDifferentiationInfo, CriticalityIgnore}, {IDUELevelQoSParameters, CriticalityIgnore}, {IDUERadioCapabilityID, CriticalityReject}, {IDMaskedIMEISV, CriticalityIgnore}, {IDCoarseUELocation, CriticalityIgnore}},
 		"RerouteNASRequest":                                  {{IDENBUES1APID, CriticalityReject}, {IDMMEUES1APID, CriticalityIgnore}, {IDS1Message, CriticalityReject}, {IDMMEGroupID, CriticalityReject}, {IDAdditionalGUTI, CriticalityIgnore}, {IDUEUsageType, CriticalityIgnore}},
 	}
 

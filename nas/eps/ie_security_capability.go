@@ -415,6 +415,37 @@ func (c UENetworkCapability) SupportsN1Mode() bool {
 	return c.Rest[n1ModeOctet]&n1ModeBit != 0
 }
 
+// SupportsCPCIoT reports control plane CIoT EPS optimization support (octet 8,
+// bit 3).
+func (c UENetworkCapability) SupportsCPCIoT() bool { return c.restBit(1, 2) }
+
+// SupportsUPCIoT reports user plane CIoT EPS optimization support (octet 8,
+// bit 4).
+func (c UENetworkCapability) SupportsUPCIoT() bool { return c.restBit(1, 3) }
+
+// SupportsS1UData reports S1-U data transfer support (octet 8, bit 5).
+func (c UENetworkCapability) SupportsS1UData() bool { return c.restBit(1, 4) }
+
+// SupportsERwoPDN reports EMM-REGISTERED without PDN connection support (octet
+// 8, bit 6).
+func (c UENetworkCapability) SupportsERwoPDN() bool { return c.restBit(1, 5) }
+
+// SupportsHCCPCIoT reports header compression for control plane CIoT EPS
+// optimization support (octet 8, bit 7).
+func (c UENetworkCapability) SupportsHCCPCIoT() bool { return c.restBit(1, 6) }
+
+// SupportsMultipleDRB reports multiple DRB support in NB-S1 mode (octet 9, bit
+// 1).
+func (c UENetworkCapability) SupportsMultipleDRB() bool { return c.restBit(2, 0) }
+
+// SupportsCPBackoff reports control plane data back-off timer support (octet 9,
+// bit 4).
+func (c UENetworkCapability) SupportsCPBackoff() bool { return c.restBit(2, 3) }
+
+func (c UENetworkCapability) restBit(index int, bit uint8) bool {
+	return len(c.Rest) > index && c.Rest[index]&(1<<bit) != 0
+}
+
 // CSLCSName returns the name TS 24.301 §9.9.3.12A gives the location services
 // indicator in the CS domain, or the empty string for a value the table does not
 // name. Zero means no information is available rather than "not supported", so

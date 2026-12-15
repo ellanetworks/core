@@ -89,6 +89,10 @@ func handleTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 
 	adoptIdlePDNsFrom5GS(ctx, m, ue, ueConn)
 
+	if req.EPSUpdateType != eps.EPSUpdateTypePeriodic {
+		ue.UpdateCIoT(req.AdditionalUpdateType)
+	}
+
 	if req.EPSBearerContextStatus != nil {
 		reconcileBearerContextStatus(ctx, m, ue, *req.EPSBearerContextStatus)
 	}
@@ -125,7 +129,8 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 		return nasreply.Handled()
 	}
 
-	reestablish := ueConn.ICS() != mme.ICSCompleted && req.ActiveFlag
+	reestablish := ueConn.ICS() != mme.ICSCompleted && req.ActiveFlag && hasUserPlanePDN(m, ue)
+	keepSignalling := ue.CIoT().ControlPlane && (req.ActiveFlag || req.AdditionalUpdateType != nil && req.AdditionalUpdateType.SAF)
 
 	var ueAmbr models.Ambr
 
@@ -167,6 +172,8 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 		}
 
 		logger.From(ctx, logger.MmeLog).Info("Tracking Area Update accepted (bearer re-established)")
+	case keepSignalling:
+		logger.From(ctx, logger.MmeLog).Info("Tracking Area Update accepted (signalling connection kept)")
 	default:
 		releaseOnComplete = true
 
@@ -190,6 +197,11 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 
 	if releaseOnComplete {
 		ueConn.TauReleaseOnComplete = true
+	}
+
+	if keepSignalling {
+		m.BindControlPlaneSessions(ctx, ue)
+		m.DeliverBufferedControlPlaneData(ctx, ue, ueConn)
 	}
 
 	ueConn.ArmNASGuard(ctx, "Tracking Area Update Accept", acceptPlain, eps.SHTIntegrityProtectedCiphered)
@@ -317,7 +329,7 @@ func buildTrackingAreaUpdateAccept(ctx context.Context, m *mme.MME, ue *mme.UeCo
 		T3412:                 &t3412,
 		GUTI:                  &guti,
 		TAIList:               &taiList,
-		NetworkFeatureSupport: m.NetworkFeatureSupport(ue.UeNetCap(), m.DecideIMSVoPS(ctx, ue), m.DecideEmergencySupport(ctx, ue)),
+		NetworkFeatureSupport: m.NetworkFeatureSupport(ue.UeNetCap(), ue.CIoT(), m.DecideIMSVoPS(ctx, ue), m.DecideEmergencySupport(ctx, ue)),
 		PowerSavingGrant:      grant,
 	}
 
@@ -422,6 +434,16 @@ func combinedResult[R ~uint8](ctx context.Context, m *mme.MME, ue *mme.UeContext
 func hasEmergencyPDN(m *mme.MME, ue *mme.UeContext) bool {
 	for _, p := range m.SnapshotPDNs(ue) {
 		if p.Emergency {
+			return true
+		}
+	}
+
+	return false
+}
+
+func hasUserPlanePDN(m *mme.MME, ue *mme.UeContext) bool {
+	for _, p := range m.SnapshotPDNs(ue) {
+		if !p.ControlPlaneOnly {
 			return true
 		}
 	}

@@ -77,11 +77,12 @@ type Amf struct {
 }
 
 type PDUSessionInfo struct {
-	PDUSessionID uint8
-	UEIPv4       string
-	UEIPv6       string
-	MTU          uint16
-	QFI          uint8
+	PDUSessionID     uint8
+	UEIPv4           string
+	UEIPv6           string
+	MTU              uint16
+	QFI              uint8
+	ControlPlaneOnly bool
 }
 
 type LPPRequest struct {
@@ -127,6 +128,8 @@ type UE struct {
 	lastProtectedCount     nas.Count
 	kgnbCount              nas.Count
 	kgnbKnown              bool
+	controlPlaneCIoT       bool
+	downlinkData           []CIoTData
 }
 
 func (ue *UE) SetPDUSession(pduSession PDUSessionInfo) {
@@ -232,6 +235,7 @@ type UEOpts struct {
 	RequestSMS            bool
 	NoS1Mode              bool
 	PowerSaving           PowerSavingRequest
+	ControlPlaneCIoT      bool
 }
 
 var DefaultS1UENetworkCapability = eps.UENetworkCapability{EEA: 0xf0, EIA: 0x70}
@@ -246,6 +250,7 @@ func NewUE(opts *UEOpts) (*UE, error) {
 	ue.NoAutoPDUSession = opts.NoAutoPDUSession
 	ue.requestSMS = opts.RequestSMS
 	ue.powerSaving = opts.PowerSaving
+	ue.controlPlaneCIoT = opts.ControlPlaneCIoT
 	ue.SMS = smsue.New(ue.sendSMS)
 
 	ue.UeSecurity.UeSecurityCapability = opts.UeSecurityCapability
@@ -897,6 +902,7 @@ func (ue *UE) sendRegistrationRequest(ranUENGAPID int64, regType uint8, uplinkDa
 		InitialNASMessage:     true,
 		RequestSMS:            ue.requestSMS,
 		PowerSaving:           ue.powerSaving,
+		ControlPlaneCIoT:      ue.controlPlaneCIoT,
 	})
 	if err != nil {
 		return fmt.Errorf("could not build Registration Request NAS PDU: %v", err)

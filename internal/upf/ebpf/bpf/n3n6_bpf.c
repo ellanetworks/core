@@ -553,6 +553,7 @@ int veth_xdp_func(struct __ctx_buff *ctx)
 	}
 
 	const struct far_info far = pdr->far;
+	const __u64 seid = pdr->local_seid;
 	const __u8 qfi = pdr->qer.qfi;
 	const __u8 tos = tlm_dscp(&far);
 
@@ -581,12 +582,20 @@ int veth_xdp_func(struct __ctx_buff *ctx)
 	upf_printk("upf: veth received RA for dest %pI6c", &ip6->daddr);
 
 	struct packet_context pkt_ctx = {
+		.data = data,
+		.data_end = data_end,
 		.ctx_buff = ctx,
 		.routing_ifindex = ctx_ingress_ifindex(ctx),
 		.interface = INTERFACE_N6,
 		.eth = eth,
 		.ip6 = ip6,
 	};
+
+	if (far.outer_header_creation & OHC_TO_CP) {
+		if (!cp_deliver(&pkt_ctx, seid))
+			upf_printk("upf: veth RA not delivered to the control plane");
+		return ctx_verdict(CTX_ACT_DROP);
+	}
 
 	int ret;
 	if (far.outer_header_creation & OHC_GTP_U_UDP_IPv4) {

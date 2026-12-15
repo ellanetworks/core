@@ -67,7 +67,7 @@ func s1apStreamForProcedure(p S1APProcedure) (uint16, error) {
 		return S1apStreamNonUE, nil
 	case S1APProcedureInitialContextSetupRequest, S1APProcedureUEContextReleaseCommand,
 		S1APProcedureUEContextModRequest,
-		S1APProcedureDownlinkNASTransport,
+		S1APProcedureDownlinkNASTransport, S1APProcedureConnectionEstablishmentIndication,
 		S1APProcedureERABSetupRequest, S1APProcedureERABModifyRequest, S1APProcedureERABReleaseCommand,
 		S1APProcedureERABModificationConfirm,
 		S1APProcedureHandoverRequest, S1APProcedureHandoverCommand, S1APProcedureHandoverPreparationFailure,

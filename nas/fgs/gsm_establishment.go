@@ -340,6 +340,7 @@ type PDUSessionEstablishmentAccept struct {
 	QoSFlowDescriptions QoSFlowDescriptions               // optional
 	ExtendedPCO         *nas.ProtocolConfigurationOptions // optional
 	DNN                 *DNN                              // optional
+	ControlPlaneOnly    bool
 
 	// MappedEPSBearerContexts is the EPS bearer contexts the session's QoS flows
 	// map to (IEI 0x75). The SMF provides them only for an N26 network:
@@ -459,6 +460,10 @@ func (m *PDUSessionEstablishmentAccept) AppendBinary(b []byte) ([]byte, error) {
 		o.TLV(ieiDNN, raw)
 	}
 
+	if m.ControlPlaneOnly {
+		o.TV1(ieiControlPlaneOnlyIndication, 0x01)
+	}
+
 	o.Raw(m.Unrecognized...)
 	o.WriteTo(w)
 
@@ -573,6 +578,13 @@ func ParsePDUSessionEstablishmentAccept(b []byte) (*PDUSessionEstablishmentAccep
 			}
 
 			out.MappedEPSBearerContexts = parsed
+		case ieiControlPlaneOnlyIndication:
+			v := tv1Value(value)
+			if v == nil || *v&0x01 == 0 {
+				return false, nil
+			}
+
+			out.ControlPlaneOnly = true
 		default:
 			return false, nil
 		}

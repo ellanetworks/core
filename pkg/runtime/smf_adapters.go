@@ -347,6 +347,14 @@ func (a *smfUPFAdapter) UnregisterIPv6Session(_ context.Context, ulTEID uint32) 
 	return nil
 }
 
+func (a *smfUPFAdapter) InjectUplink(teid uint32, qfi uint8, s1u bool, packet []byte) error {
+	if a.upf == nil {
+		return errors.New("no UPF")
+	}
+
+	return a.upf.InjectUplink(teid, qfi, s1u, packet)
+}
+
 // ---------------------------------------------------------------------------
 // smfAMFAdapter adapts AMF methods to smf.AMFCallback.
 // ---------------------------------------------------------------------------
@@ -397,6 +405,18 @@ func (a *smfAMFAdapter) ExtendedNASTimers(supi etsi.SUPI) bool {
 
 func (a *smfAMFAdapter) NBIoT(supi etsi.SUPI) bool {
 	return a.amf.NBIoT(supi)
+}
+
+func (a *smfAMFAdapter) ControlPlaneOnly(supi etsi.SUPI) bool {
+	return a.amf.ControlPlaneOnly(supi)
+}
+
+func (a *smfAMFAdapter) PageForControlPlaneData(ctx context.Context, supi etsi.SUPI, pduSessionID uint8) error {
+	return a.amf.PageForControlPlaneData(ctx, supi, pduSessionID)
+}
+
+func (a *smfAMFAdapter) DeliverDownlinkData(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, packet []byte) error {
+	return a.amf.DeliverDownlinkData(ctx, supi, pduSessionID, packet)
 }
 
 func (a *smfAMFAdapter) ReleaseSession(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, n1Msg, n2Transfer []byte) error {
@@ -453,6 +473,10 @@ func (a *smfMMEAdapter) ModifyDedicatedBearer(ctx context.Context, imsi string, 
 
 func (a *smfMMEAdapter) DeactivateDedicatedBearer(ctx context.Context, imsi string, ebi uint8, sgwTEID uint32) error {
 	return mmeReachability(a.MME.DeactivateDedicatedBearer(ctx, imsi, ebi, sgwTEID))
+}
+
+func (a *smfMMEAdapter) DeliverDownlinkData(ctx context.Context, imsi string, ebi uint8, packet []byte) error {
+	return a.MME.DeliverDownlinkData(ctx, imsi, ebi, packet)
 }
 
 func mmeReachability(err error) error {

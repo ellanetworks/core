@@ -46,6 +46,7 @@ type GmmMessage struct {
 	GMMStatus                          *GMMCauseOnly                       `json:"gmm_status,omitempty"`
 	SecurityModeReject                 *GMMCauseOnly                       `json:"security_mode_reject,omitempty"`
 	NotificationResponse               *NotificationResponse               `json:"notification_response,omitempty"`
+	ControlPlaneServiceRequest         *ControlPlaneServiceRequest         `json:"control_plane_service_request,omitempty"`
 }
 
 type GsmHeader struct {
@@ -136,7 +137,12 @@ func DecodeNASMessage(raw []byte) *NASMessage {
 	switch sht {
 	case fgs.SHTIntegrityProtected, fgs.SHTIntegrityProtectedNewContext:
 		// Integrity-protected but NOT ciphered — the inner NAS is plaintext.
-		return decodePlainNAS(nasMsg, spm.UnverifiedPayload)
+		decoded := decodePlainNAS(nasMsg, spm.UnverifiedPayload)
+		if decoded.GmmMessage != nil && decoded.GmmMessage.ControlPlaneServiceRequest != nil {
+			hideCipheredContainers(decoded.GmmMessage.ControlPlaneServiceRequest)
+		}
+
+		return decoded
 	case fgs.SHTIntegrityProtectedCiphered, fgs.SHTIntegrityProtectedCipheredNewContext:
 		// The security header does not name the cipher, so decode the payload and keep
 		// the result only if it resolves to a recognized message: under null ciphering
@@ -252,6 +258,8 @@ func buildGmmMessage(raw []byte) *GmmMessage {
 		gmmMessage.SecurityModeComplete = buildSecurityModeComplete(msg)
 	case *fgs.ServiceRequest:
 		gmmMessage.ServiceRequest = buildServiceRequest(msg)
+	case *fgs.ControlPlaneServiceRequest:
+		gmmMessage.ControlPlaneServiceRequest = buildControlPlaneServiceRequest(msg)
 	case *fgs.ServiceAccept:
 		gmmMessage.ServiceAccept = buildServiceAccept(msg)
 	case *fgs.ServiceReject:

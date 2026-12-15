@@ -670,6 +670,10 @@ func (d dataPlane) forwardingParameters() *models.ForwardingParameters {
 }
 
 func accessForwardingParameters(an AnchorBinding, access AccessType, marking uint16) *models.ForwardingParameters {
+	if an.ControlPlane {
+		return &models.ForwardingParameters{DestinationInterface: models.InterfaceCPFunction}
+	}
+
 	params := &models.ForwardingParameters{DestinationInterface: models.InterfaceAccess}
 
 	params.TransportLevelMarking = marking

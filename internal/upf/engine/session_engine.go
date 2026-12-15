@@ -266,6 +266,10 @@ func (pc *SessionEngine) InitializeFiltersFromDB(ctx context.Context, dbInstance
 	return nil
 }
 
+func (pc *SessionEngine) N3Addresses() (netip.Addr, netip.Addr) {
+	return pc.n3AddressIPv4, pc.n3AddressIPv6
+}
+
 func (pc *SessionEngine) GetAdvertisedN3Addresses() (netip.Addr, netip.Addr) {
 	pc.mu.RLock()
 	defer pc.mu.RUnlock()

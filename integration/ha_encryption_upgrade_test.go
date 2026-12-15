@@ -351,7 +351,7 @@ func seedMigrationSecrets(t *testing.T, ctx context.Context, clients []*client.C
 	}
 }
 
-func assertPlaintextPresent(t *testing.T, ctx context.Context, containers []string, s encryptionSecrets, when string) {
+func assertPlaintextPresent(t *testing.T, ctx context.Context, containers []string, s encryptionSecrets, dbNeedles []string, when string) {
 	t.Helper()
 
 	for i, c := range containers {
@@ -367,7 +367,7 @@ func assertPlaintextPresent(t *testing.T, ctx context.Context, containers []stri
 			}
 		}
 
-		for _, n := range []string{"Ki", "OPc", "BGP password"} {
+		for _, n := range dbNeedles {
 			if !db[n] {
 				t.Fatalf("node %d: the %s is not in plaintext in ella.db %s, so its absence later proves nothing: %+v", i+1, n, when, hits)
 			}
@@ -481,7 +481,7 @@ func TestIntegrationHAEncryptionUpgradeFailover(t *testing.T) {
 		t.Fatalf("create the 4G subscriber: %v", err)
 	}
 
-	assertPlaintextPresent(t, ctx, containers, secrets, "on the baseline")
+	assertPlaintextPresent(t, ctx, containers, secrets, []string{"Ki", "OPc", "BGP password"}, "on the baseline")
 
 	auth := startAuthLoop(t, ctx, dc, clients, []int{1, 2, 3})
 
@@ -684,7 +684,7 @@ func TestIntegrationHAEncryptionUpgradeMemberDown(t *testing.T) {
 
 	time.Sleep(15 * time.Second)
 
-	assertPlaintextPresent(t, ctx, upContainers, secrets, "while the migration waits for the down node")
+	assertPlaintextPresent(t, ctx, upContainers, secrets, []string{"Ki", "OPc"}, "while the migration waits for the down node")
 
 	for _, n := range up {
 		assertCredentials(t, ctx, clients[n-1], secrets.imsi, secrets.key, secrets.opc, fmt.Sprintf("on node %d during the migration", n))

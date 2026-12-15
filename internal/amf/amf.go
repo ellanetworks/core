@@ -105,6 +105,10 @@ type SmfSbi interface {
 	HandleN1N2TransferFailure(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, cause models.N1N2MessageTransferCause) error
 	ClearPagingSuppression(ctx context.Context, supi etsi.SUPI, pduSessionID uint8) error
 	RATChanged(smContextRef string)
+	BindControlPlane(ctx context.Context, smContextRef string) error
+	SendUplinkData(ctx context.Context, smContextRef string, packet []byte) error
+	SessionControlPlaneOnly(smContextRef string) bool
+	ReleaseForReactivation(ctx context.Context, smContextRef string) error
 }
 
 type NetworkFeatureSupport5GS struct {

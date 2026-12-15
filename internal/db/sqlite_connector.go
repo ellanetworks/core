@@ -46,6 +46,11 @@ func (c *sqliteConnector) Connect(ctx context.Context) (driver.Conn, error) {
 		return nil, fmt.Errorf("set temp_store: %w", err)
 	}
 
+	if _, err := sqliteConn.ExecContext(ctx, fmt.Sprintf("PRAGMA journal_size_limit = %d", walSizeLimit), nil); err != nil {
+		_ = sqliteConn.Close()
+		return nil, fmt.Errorf("set journal_size_limit: %w", err)
+	}
+
 	return &generationConn{SQLiteConn: sqliteConn, generation: generation, connector: c}, nil
 }
 

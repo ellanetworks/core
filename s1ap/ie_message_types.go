@@ -164,6 +164,29 @@ func (v *DCNID) UnmarshalPER(r *per.Reader, enc per.Encoding) error {
 	return nil
 }
 
+type DLCPSecurityInformation struct {
+	DLNASMAC     DLNASMAC
+	iEExtensions extensionMeta          `per:",exttable"`
+	extensions   per.ExtensionAdditions `per:",extraw"`
+}
+
+type DLNASMAC uint16
+
+func (v DLNASMAC) MarshalPER(w *per.Writer, enc per.Encoding) error {
+	return encodeBitStringUint(w, enc, uint64(v), 16)
+}
+
+func (v *DLNASMAC) UnmarshalPER(r *per.Reader, enc per.Encoding) error {
+	n, err := decodeBitStringUint(r, enc, 16)
+	if err != nil {
+		return err
+	}
+
+	*v = DLNASMAC(n)
+
+	return nil
+}
+
 type DLNASPDUDeliveryAckRequest uint8
 
 const (

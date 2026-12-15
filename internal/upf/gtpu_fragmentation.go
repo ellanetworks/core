@@ -308,23 +308,11 @@ func (f *FragmentationResponder) receive(d engine.GTPUDatagram) {
 		return
 	}
 
-	frame, ok := reinjectionFrame(f.dstMAC, f.srcMAC, d)
-	if !ok {
+	err := f.inject(d)
+	if errors.Is(err, errReinjectTooLarge) {
 		gtpuFragmentation.WithLabelValues(directionUplink, reasmTooLarge).Inc()
 		return
 	}
-
-	f.mu.Lock()
-	fd := f.injectFD
-	closed := f.closed
-
-	var err error
-	if closed || fd < 0 {
-		err = errors.New("responder closed")
-	} else {
-		err = f.send(fd, frame)
-	}
-	f.mu.Unlock()
 
 	if err != nil {
 		gtpuFragmentation.WithLabelValues(directionUplink, reasmInjectFailed).Inc()
@@ -335,6 +323,24 @@ func (f *FragmentationResponder) receive(d engine.GTPUDatagram) {
 	}
 
 	gtpuFragmentation.WithLabelValues(directionUplink, reasmReassembled).Inc()
+}
+
+var errReinjectTooLarge = errors.New("frame too large to re-inject")
+
+func (f *FragmentationResponder) inject(d engine.GTPUDatagram) error {
+	frame, ok := reinjectionFrame(f.dstMAC, f.srcMAC, d)
+	if !ok {
+		return errReinjectTooLarge
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.closed || f.injectFD < 0 {
+		return errors.New("responder closed")
+	}
+
+	return f.send(f.injectFD, frame)
 }
 
 func (f *FragmentationResponder) sendErrorIndication(d engine.GTPUDatagram, teid uint32) {

@@ -41,6 +41,7 @@ type PDUSessionEstablishmentAccept struct {
 	RQTimerValue                 *nasie.GPRSTimer2Value `json:"rq_timer_value,omitempty"`
 	AlwaysonPDUSessionIndication *bool                  `json:"alwayson_pdu_session_indication,omitempty"`
 	EAPMessage                   *utils.RawOctets       `json:"eap_message,omitempty"`
+	ControlPlaneOnly             bool                   `json:"control_plane_only,omitempty"`
 
 	UnrecognizedIEs []utils.RawIE `json:"unrecognized_ies,omitempty"`
 }
@@ -91,6 +92,7 @@ func buildPDUSessionEstablishmentAccept(msg *fgs.PDUSessionEstablishmentAccept) 
 	estAcc.RQTimerValue = nasie.GPRSTimer2(msg.RQTimer)
 	estAcc.AlwaysonPDUSessionIndication = msg.AlwaysOn
 	estAcc.EAPMessage = utils.NewRawOctets(msg.EAP)
+	estAcc.ControlPlaneOnly = msg.ControlPlaneOnly
 	estAcc.UnrecognizedIEs = utils.RawIEs(msg.Unrecognized)
 
 	return estAcc

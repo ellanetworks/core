@@ -469,3 +469,5 @@ func (*fakeSmfSbi) UpdateSmContextN2InfoPduResModifyFail(context.Context, string
 func (*fakeSmfSbi) UpdateSmContextN2InfoNotify(context.Context, string, []byte) error {
 	return nil
 }
+
+func (f *fakeSmfSbi) SessionControlPlaneOnly(string) bool { return false }

@@ -64,6 +64,7 @@ type UPF struct {
 	notificationReader *ringbuf.Reader
 	noNeighReader      *ringbuf.Reader
 	errorIndReader     *ringbuf.Reader
+	cpDeliveryReader   *ringbuf.Reader
 	raResponder        *RAResponder
 	bufferResponder    *BufferResponder
 	fragResponder      *FragmentationResponder
@@ -234,6 +235,11 @@ func Start(ctx context.Context, smfHandler engine.SMFReportHandler, n3Interface 
 		return nil, fmt.Errorf("coud not start error indication reader: %s", err.Error())
 	}
 
+	cpDeliveryReader, err := ringbuf.NewReader(bpfObjects.CpDeliveryMap)
+	if err != nil {
+		return nil, fmt.Errorf("could not start control plane delivery reader: %w", err)
+	}
+
 	upf := &UPF{
 		attachedMode:       attachedMode,
 		n3Link:             n3Link,
@@ -248,6 +254,7 @@ func Start(ctx context.Context, smfHandler engine.SMFReportHandler, n3Interface 
 		notificationReader: notificationReader,
 		noNeighReader:      noNeighReader,
 		errorIndReader:     errorIndReader,
+		cpDeliveryReader:   cpDeliveryReader,
 		ctx:                ctx,
 	}
 
@@ -318,6 +325,8 @@ func Start(ctx context.Context, smfHandler engine.SMFReportHandler, n3Interface 
 	go upf.listenForMissingNeighbours() // #nosec: G118 -- lifecycle goroutine, not request-scoped
 
 	go upf.listenForErrorIndications() // #nosec: G118 -- lifecycle goroutine, not request-scoped
+
+	go upf.listenForControlPlaneDelivery() // #nosec: G118 -- lifecycle goroutine, not request-scoped
 
 	if masquerade {
 		upf.startGC(ctx)
@@ -463,6 +472,10 @@ func (u *UPF) Close(ctx context.Context) {
 
 		if err := u.errorIndReader.Close(); err != nil {
 			logger.UpfLog.Warn("Failed to close error indication reader", zap.Error(err))
+		}
+
+		if err := u.cpDeliveryReader.Close(); err != nil {
+			logger.UpfLog.Warn("Failed to close control plane delivery reader", zap.Error(err))
 		}
 	}()
 

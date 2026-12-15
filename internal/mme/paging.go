@@ -45,6 +45,18 @@ func (m *MME) NotifyDownlinkData(ctx context.Context, imsi string, ebi uint8, ca
 		return nil
 	}
 
+	if p := m.LookupPDN(ue, ebi); p != nil && p.ControlPlaneOnly {
+		if m.holdUntilReleased(ue, req, nil) {
+			return nil
+		}
+
+		if ue.Connected() {
+			m.BindControlPlaneSessions(ctx, ue)
+
+			return nil
+		}
+	}
+
 	arm := func() error { return ue.beginPaging(req) }
 
 	err := m.page(ctx, ue, arm)
@@ -94,6 +106,7 @@ func (m *MME) ResumeDeferredServiceRequest(ctx context.Context, ue *UeContext) {
 	arm := func() error { return ue.beginPaging(req) }
 
 	if err := m.page(ctx, ue, arm); err != nil && !errors.Is(err, errPagingSkipped) {
+		ue.controlPlaneDownlink.take()
 		logger.From(ctx, logger.MmeLog).Warn("could not page the UE after releasing S1 for a GTP-U Error Indication",
 			logger.SUPI(ue.Supi().String()), zap.Error(err))
 	}
@@ -101,6 +114,8 @@ func (m *MME) ResumeDeferredServiceRequest(ctx context.Context, ue *UeContext) {
 
 func (m *MME) DropDeferredServiceRequest(ctx context.Context, ue *UeContext) {
 	req := ue.takeDeferredServiceRequest()
+	ue.controlPlaneDownlink.take()
+
 	if req == nil || req.Ebi == 0 || m.Session == nil {
 		return
 	}
@@ -243,6 +258,8 @@ func (m *MME) abandonPaging(link trace.SpanContext, ue *UeContext, attempt uint6
 	}
 
 	logger.From(ctx, logger.MmeLog).Info("paging unanswered, abandoning procedure", logger.SUPIFromIMSI(imsi))
+
+	ue.controlPlaneDownlink.take()
 
 	if m.Session == nil {
 		return
