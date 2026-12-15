@@ -64,12 +64,17 @@ func TestWarningMessageCancel(t *testing.T) {
 		t.Fatalf("second cancel: %v", err)
 	}
 
+	again, err := database.GetWarningMessage(ctx, w.ID)
+	if err != nil || again.CancelledAt == nil || *again.CancelledAt != 300 {
+		t.Fatalf("second cancel did not record its time: %+v, %v", again, err)
+	}
+
 	got, err := database.GetWarningMessage(ctx, w.ID)
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
 
-	if got.CancelledAt == nil || *got.CancelledAt != 200 {
+	if got.CancelledAt == nil || *got.CancelledAt != 300 {
 		t.Fatalf("cancelled at = %v", got.CancelledAt)
 	}
 

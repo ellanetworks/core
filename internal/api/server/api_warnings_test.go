@@ -80,8 +80,12 @@ func TestWarningLifecycle(t *testing.T) {
 		t.Fatalf("unexpected warning: %+v", got)
 	}
 
-	if status := warningRequest(t, client, "DELETE", base+"/"+created.ID, token, "", nil); status != http.StatusOK {
+	if status := warningRequest(t, client, "POST", base+"/"+created.ID+"/cancel", token, "", nil); status != http.StatusOK {
 		t.Fatalf("cancel: status %d", status)
+	}
+
+	if status := warningRequest(t, client, "POST", base+"/"+created.ID+"/cancel", token, "", nil); status != http.StatusOK {
+		t.Fatalf("second cancel: status %d", status)
 	}
 
 	var list []warningTestResponse
@@ -93,7 +97,7 @@ func TestWarningLifecycle(t *testing.T) {
 		t.Fatalf("unexpected list: %+v", list)
 	}
 
-	if status := warningRequest(t, client, "DELETE", base+"/missing", token, "", nil); status != http.StatusNotFound {
+	if status := warningRequest(t, client, "POST", base+"/missing/cancel", token, "", nil); status != http.StatusNotFound {
 		t.Fatalf("cancel missing: status %d", status)
 	}
 }

@@ -296,7 +296,7 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 	mux.HandleFunc("GET /api/v1/ran/warnings", Authenticate(jwtSecret, dbInstance, Authorize(PermListWarnings, ListWarnings(dbInstance))).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/ran/warnings", Authenticate(jwtSecret, dbInstance, Authorize(PermCreateWarning, CreateWarning(dbInstance))).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/ran/warnings/{id}", Authenticate(jwtSecret, dbInstance, Authorize(PermReadWarning, GetWarning(dbInstance))).ServeHTTP)
-	mux.HandleFunc("DELETE /api/v1/ran/warnings/{id}", Authenticate(jwtSecret, dbInstance, Authorize(PermDeleteWarning, CancelWarning(dbInstance))).ServeHTTP)
+	mux.HandleFunc("POST /api/v1/ran/warnings/{id}/cancel", Authenticate(jwtSecret, dbInstance, Authorize(PermCancelWarning, CancelWarning(dbInstance))).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/ran/events/{id}", Authenticate(jwtSecret, dbInstance, Authorize(PermGetRadioEvent, GetRadioEvent(dbInstance))).ServeHTTP)
 
 	// Flow Reports (Authenticated)

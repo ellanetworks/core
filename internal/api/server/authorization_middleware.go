@@ -70,7 +70,7 @@ var PermissionsByRole = map[RoleID][]string{
 		PermReadLocation,
 		PermReadDeferredLocation, PermCreateDeferredLocation, PermDeleteDeferredLocation,
 		PermListCellPositions, PermReadCellPosition, PermCreateCellPosition, PermUpdateCellPosition, PermDeleteCellPosition,
-		PermListWarnings, PermReadWarning, PermCreateWarning, PermDeleteWarning,
+		PermListWarnings, PermReadWarning, PermCreateWarning, PermCancelWarning,
 		PermReadClusterHealth,
 	},
 }
@@ -250,7 +250,7 @@ const (
 	PermListWarnings  = "warning:list"
 	PermReadWarning   = "warning:read"
 	PermCreateWarning = "warning:create"
-	PermDeleteWarning = "warning:delete"
+	PermCancelWarning = "warning:cancel"
 )
 
 func roleHasPermission(roleID RoleID, permission string) bool {

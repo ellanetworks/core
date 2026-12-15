@@ -29,7 +29,7 @@ This path returns the public warnings, newest first.
 | `tracking_areas`       | array   | Tracking areas the warning is broadcast in. Empty when broadcast through every radio. |
 | `state`                | string  | `active`, `finished` or `cancelled`. |
 | `created_at`           | string  | When the warning was created (RFC 3339). |
-| `cancelled_at`         | string  | When the warning was cancelled (RFC 3339). Absent unless cancelled. |
+| `cancelled_at`         | string  | When the warning was last cancelled (RFC 3339). Absent unless cancelled. |
 
 A warning is `finished` once `repetition_period` × `number_of_broadcasts` seconds have passed since `created_at`. A warning with `number_of_broadcasts` `0` stays `active` until cancelled.
 
@@ -149,11 +149,11 @@ This path returns a public warning.
 
 ## Cancel a Public Warning
 
-This path cancels a public warning and stops its broadcast. The warning stays in the list in the `cancelled` state.
+This path cancels a public warning and sends the cancel to every connected radio. Cancelling an already-cancelled warning sends the cancel again. The warning stays in the list in the `cancelled` state, and `cancelled_at` holds the time of the latest cancel.
 
-| Method | Path                        |
-| ------ | --------------------------- |
-| DELETE | `/api/v1/ran/warnings/{id}` |
+| Method | Path                               |
+| ------ | ---------------------------------- |
+| POST   | `/api/v1/ran/warnings/{id}/cancel` |
 
 ### Sample Response
 

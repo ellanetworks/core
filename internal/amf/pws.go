@@ -27,22 +27,24 @@ func (r *Radio) servedTAIs() []models.Tai {
 	return out
 }
 
-func (amf *AMF) warningTargets(ctx context.Context, w *pws.Warning) []*Radio {
-	var (
-		out    []*Radio
-		served []models.Tai
-	)
+func (amf *AMF) RadioTAIs() []models.Tai {
+	var out []models.Tai
 
 	for _, radio := range amf.SetupCompleteRadios() {
-		tais := radio.servedTAIs()
-		served = append(served, tais...)
+		out = append(out, radio.servedTAIs()...)
+	}
 
-		if w.Targets(tais) {
+	return out
+}
+
+func (amf *AMF) warningTargets(w *pws.Warning) []*Radio {
+	var out []*Radio
+
+	for _, radio := range amf.SetupCompleteRadios() {
+		if w.Targets(radio.servedTAIs()) {
 			out = append(out, radio)
 		}
 	}
-
-	logUnknownTrackingAreas(ctx, w, served)
 
 	return out
 }
@@ -51,7 +53,7 @@ func (amf *AMF) WriteReplaceWarning(ctx context.Context, w *pws.Warning, target 
 	var radios []*Radio
 
 	if target == nil {
-		radios = amf.warningTargets(ctx, w)
+		radios = amf.warningTargets(w)
 	} else if radio, ok := target.Radio.(*Radio); ok {
 		radios = []*Radio{radio}
 	}
@@ -233,29 +235,6 @@ func warningAreaList(w *pws.Warning) (*ngap.WarningAreaList, error) {
 	}
 
 	return &ngap.WarningAreaList{TAIListForWarning: &tais}, nil
-}
-
-func logUnknownTrackingAreas(ctx context.Context, w *pws.Warning, served []models.Tai) {
-	var unknown []string
-
-	for _, t := range w.TrackingAreas {
-		known := false
-
-		for _, s := range served {
-			if s.Equal(t) {
-				known = true
-				break
-			}
-		}
-
-		if !known && t.PlmnID != nil {
-			unknown = append(unknown, t.PlmnID.Mcc+t.PlmnID.Mnc+"-"+t.Tac)
-		}
-	}
-
-	if len(unknown) > 0 {
-		warningLog(ctx, w).Warn("no connected RAN node serves these tracking areas", zap.Strings("tracking_areas", unknown))
-	}
 }
 
 func warningLog(ctx context.Context, w *pws.Warning) *zap.Logger {

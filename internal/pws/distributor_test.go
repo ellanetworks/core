@@ -26,6 +26,7 @@ type recorder struct {
 	cancelled []string
 	reloads   []Warning
 	targets   []*Target
+	counts    []uint16
 }
 
 func (r *recorder) WriteReplaceWarning(_ context.Context, w *Warning, target *Target) {
@@ -40,6 +41,11 @@ func (r *recorder) WriteReplaceWarning(_ context.Context, w *Warning, target *Ta
 	}
 
 	r.broadcast = append(r.broadcast, w.ID)
+	r.counts = append(r.counts, w.NumberOfBroadcasts)
+}
+
+func (r *recorder) RadioTAIs() []models.Tai {
+	return nil
 }
 
 func (r *recorder) StopWarning(_ context.Context, w *Warning) {
@@ -171,7 +177,7 @@ func TestDistributorBroadcastsSingleBroadcastWithZeroPeriod(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	store.warnings = []Warning{{ID: "once", CreatedAt: time.Unix(1000, 0), NumberOfBroadcasts: 1}}
+	store.warnings = []Warning{{ID: "once", CreatedAt: time.Now(), NumberOfBroadcasts: 1}}
 
 	if err := d.Sync(context.Background()); err != nil {
 		t.Fatal(err)
@@ -227,10 +233,16 @@ func TestDistributorRestartIndication(t *testing.T) {
 		t.Fatal("reload sent through a broadcaster that did not report the restart")
 	}
 
+	d.RestartIndication(context.Background(), rec, ind)
+
+	if len(rec.reloads) != 2 {
+		t.Fatal("duplicate restart indication was not ignored")
+	}
+
 	d.RestartIndication(context.Background(), other, ind)
 
-	if len(other.reloads) != 0 {
-		t.Fatal("duplicate restart indication through another broadcaster was not ignored")
+	if len(other.reloads) != 2 {
+		t.Fatalf("restart indication through another interface was ignored: %+v", other.reloads)
 	}
 }
 
@@ -250,5 +262,62 @@ func TestDistributorRadioSetupSendsActiveWarnings(t *testing.T) {
 
 	if len(rec.reloads) != 1 || rec.reloads[0].ID != "active" || rec.targets[0].Radio != "gnb" || len(rec.targets[0].Cells) != 0 {
 		t.Fatalf("reloads %+v, targets %+v", rec.reloads, rec.targets)
+	}
+}
+
+func TestDistributorResendsCancelWhenCancelledAgain(t *testing.T) {
+	first := time.Unix(1000, 0)
+	again := time.Unix(2000, 0)
+	store := &fakeStore{warnings: []Warning{{ID: "w", CreatedAt: first, RepetitionPeriod: 60, CancelledAt: &first}}}
+	rec := &recorder{}
+	d := NewDistributor(store, zap.NewNop(), rec)
+
+	if err := d.Prime(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := d.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(rec.cancelled) != 0 {
+		t.Fatalf("cancelled %v without a new cancel", rec.cancelled)
+	}
+
+	store.warnings[0].CancelledAt = &again
+
+	if err := d.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(rec.cancelled, []string{"w"}) {
+		t.Fatalf("cancelled %v", rec.cancelled)
+	}
+}
+
+func TestDistributorCatchUpSkipsFinishedAndSendsRemaining(t *testing.T) {
+	store := &fakeStore{}
+	rec := &recorder{}
+	d := NewDistributor(store, zap.NewNop(), rec)
+
+	if err := d.Prime(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	store.warnings = []Warning{
+		{ID: "finished", CreatedAt: time.Now().Add(-time.Hour), RepetitionPeriod: 60, NumberOfBroadcasts: 10},
+		{ID: "running", CreatedAt: time.Now().Add(-9 * time.Minute), RepetitionPeriod: 60, NumberOfBroadcasts: 10},
+	}
+
+	if err := d.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(rec.broadcast, []string{"running"}) {
+		t.Fatalf("broadcast %v", rec.broadcast)
+	}
+
+	if rec.counts[0] != 1 {
+		t.Fatalf("sent %d broadcasts, want the 1 remaining", rec.counts[0])
 	}
 }

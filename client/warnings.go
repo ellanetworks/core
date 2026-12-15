@@ -112,8 +112,8 @@ func (c *Client) CreateWarning(ctx context.Context, opts *CreateWarningOptions) 
 func (c *Client) CancelWarning(ctx context.Context, id string) error {
 	_, err := c.Requester.Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
-		Method: "DELETE",
-		Path:   "api/v1/ran/warnings/" + id,
+		Method: "POST",
+		Path:   "api/v1/ran/warnings/" + id + "/cancel",
 	})
 
 	return err

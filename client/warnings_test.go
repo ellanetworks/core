@@ -113,7 +113,7 @@ func TestCancelWarning_Success(t *testing.T) {
 		t.Fatalf("expected no error, got: %v", err)
 	}
 
-	if fake.lastOpts.Method != "DELETE" || fake.lastOpts.Path != "api/v1/ran/warnings/w-1" {
+	if fake.lastOpts.Method != "POST" || fake.lastOpts.Path != "api/v1/ran/warnings/w-1/cancel" {
 		t.Fatalf("unexpected request: %s %s", fake.lastOpts.Method, fake.lastOpts.Path)
 	}
 }

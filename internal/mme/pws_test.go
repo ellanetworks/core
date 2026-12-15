@@ -4,6 +4,7 @@
 package mme
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -81,5 +82,13 @@ func TestWriteReplaceWarningETWSWithoutText(t *testing.T) {
 
 	if got.WarningAreaList != nil || got.DataCodingScheme != nil || got.WarningMessageContents != nil {
 		t.Fatal("expected no area list and no content")
+	}
+}
+
+func TestWarningAreaListWithOnlyNRTrackingAreas(t *testing.T) {
+	w := &pws.Warning{TrackingAreas: []models.Tai{{PlmnID: &models.PlmnID{Mcc: "001", Mnc: "01"}, Tac: "010000"}}}
+
+	if _, err := warningAreaList(w); !errors.Is(err, errNoS1APTrackingArea) {
+		t.Fatalf("err = %v", err)
 	}
 }

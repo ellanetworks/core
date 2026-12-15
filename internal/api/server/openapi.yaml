@@ -3921,11 +3921,13 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
-    delete:
+
+  /api/v1/ran/warnings/{id}/cancel:
+    post:
       operationId: cancelWarning
       tags: [Public Warnings]
       summary: Cancel a public warning
-      description: Cancels a public warning and stops its broadcast. The warning stays in the list with the cancelled state. Requires the Admin or Network Manager role.
+      description: Cancels a public warning and sends the cancel to every connected radio. Cancelling an already-cancelled warning sends the cancel again. The warning stays in the list with the cancelled state. Requires the Admin or Network Manager role.
       parameters:
         - $ref: "#/components/parameters/WarningIdPath"
       responses:
@@ -9289,6 +9291,7 @@ components:
         cancelled_at:
           type: string
           format: date-time
+          description: When the warning was last cancelled.
 
     WarningResponseEnvelope:
       type: object

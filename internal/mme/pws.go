@@ -5,6 +5,7 @@ package mme
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -16,6 +17,8 @@ import (
 )
 
 const maxS1APRepetitionPeriod = 4095
+
+var errNoS1APTrackingArea = errors.New("no tracking area has a 16-bit TAC")
 
 func (r *Radio) servedTAIs() []models.Tai {
 	r.m.mu.RLock()
@@ -29,26 +32,26 @@ func (r *Radio) servedTAIs() []models.Tai {
 	return out
 }
 
-func (m *MME) warningTargets(ctx context.Context, w *pws.Warning) []*Radio {
-	var (
-		out    []*Radio
-		served []models.Tai
-	)
+func (m *MME) RadioTAIs() []models.Tai {
+	var out []models.Tai
 
 	for _, radio := range m.ConnectedRadios() {
-		if !radio.SetupComplete() {
-			continue
-		}
-
-		tais := radio.servedTAIs()
-		served = append(served, tais...)
-
-		if w.Targets(tais) {
-			out = append(out, radio)
+		if radio.SetupComplete() {
+			out = append(out, radio.servedTAIs()...)
 		}
 	}
 
-	logUnknownTrackingAreas(ctx, w, served)
+	return out
+}
+
+func (m *MME) warningTargets(w *pws.Warning) []*Radio {
+	var out []*Radio
+
+	for _, radio := range m.ConnectedRadios() {
+		if radio.SetupComplete() && w.Targets(radio.servedTAIs()) {
+			out = append(out, radio)
+		}
+	}
 
 	return out
 }
@@ -57,7 +60,7 @@ func (m *MME) WriteReplaceWarning(ctx context.Context, w *pws.Warning, target *p
 	var radios []*Radio
 
 	if target == nil {
-		radios = m.warningTargets(ctx, w)
+		radios = m.warningTargets(w)
 	} else if radio, ok := target.Radio.(*Radio); ok {
 		radios = []*Radio{radio}
 	}
@@ -110,6 +113,10 @@ func (m *MME) StopWarning(ctx context.Context, w *pws.Warning) {
 	}
 
 	area, err := warningAreaList(w)
+	if errors.Is(err, errNoS1APTrackingArea) {
+		return
+	}
+
 	if err != nil {
 		warningLog(ctx, w).Error("failed to build the warning area list", zap.Error(err))
 		return
@@ -235,33 +242,10 @@ func warningAreaList(w *pws.Warning) (*s1ap.WarningAreaList, error) {
 	}
 
 	if len(tais) == 0 {
-		return nil, fmt.Errorf("no tracking area has a 16-bit TAC")
+		return nil, errNoS1APTrackingArea
 	}
 
 	return &s1ap.WarningAreaList{TrackingAreaListforWarning: &tais}, nil
-}
-
-func logUnknownTrackingAreas(ctx context.Context, w *pws.Warning, served []models.Tai) {
-	var unknown []string
-
-	for _, t := range w.TrackingAreas {
-		known := false
-
-		for _, s := range served {
-			if s.Equal(t) {
-				known = true
-				break
-			}
-		}
-
-		if !known && t.PlmnID != nil {
-			unknown = append(unknown, t.PlmnID.Mcc+t.PlmnID.Mnc+"-"+t.Tac)
-		}
-	}
-
-	if len(unknown) > 0 {
-		warningLog(ctx, w).Warn("no connected eNB serves these tracking areas", zap.Strings("tracking_areas", unknown))
-	}
 }
 
 func warningLog(ctx context.Context, w *pws.Warning) *zap.Logger {

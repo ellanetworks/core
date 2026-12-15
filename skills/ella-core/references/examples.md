@@ -65,7 +65,7 @@ curl -sk -X POST -H "Authorization: Bearer $ELLA_CORE_TOKEN" \
 
 ## Broadcast a public warning
 
-`message_identifier` is a TS 23.041 identifier: 4352–4356 (ETWS), or 4370–4382, 4396, 4398. `text` is optional for ETWS only. `DELETE /api/v1/ran/warnings/{id}` cancels the broadcast.
+`message_identifier` is a TS 23.041 identifier: 4352–4356 (ETWS), or 4370–4382, 4396, 4398. `text` is optional for ETWS only. `POST /api/v1/ran/warnings/{id}/cancel` cancels the broadcast.
 
 ```bash
 curl -sk -X POST -H "Authorization: Bearer $ELLA_CORE_TOKEN" \

@@ -23,13 +23,12 @@ const warningMessagesSchema = 35
 const warningMessageColumns = "id, messageIdentifier, serialNumber, text, emergencyUserAlert, popup, repetitionPeriod, numberOfBroadcasts, trackingAreas, createdAt, cancelledAt"
 
 const (
-	insertWarningMessageSQL      = "INSERT INTO " + WarningMessagesTableName + " (" + warningMessageColumns + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)"
-	getWarningMessageSQL         = "SELECT " + warningMessageColumns + " FROM " + WarningMessagesTableName + " WHERE id==?"
-	listWarningMessagesSQL       = "SELECT " + warningMessageColumns + " FROM " + WarningMessagesTableName + " ORDER BY createdAt DESC, id DESC"
-	lastWarningSerialNumberSQL   = "SELECT serialNumber FROM " + WarningMessagesTableName + " WHERE messageIdentifier==? ORDER BY createdAt DESC, id DESC LIMIT 1"
-	cancelWarningMessageSQL      = "UPDATE " + WarningMessagesTableName + " SET cancelledAt=? WHERE id==? AND cancelledAt IS NULL"
-	activeWarningSerialsSQL      = "SELECT serialNumber, repetitionPeriod, numberOfBroadcasts, createdAt FROM " + WarningMessagesTableName + " WHERE messageIdentifier==? AND cancelledAt IS NULL"
-	warningMessageCancelledAtSQL = "SELECT cancelledAt FROM " + WarningMessagesTableName + " WHERE id==?"
+	insertWarningMessageSQL    = "INSERT INTO " + WarningMessagesTableName + " (" + warningMessageColumns + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)"
+	getWarningMessageSQL       = "SELECT " + warningMessageColumns + " FROM " + WarningMessagesTableName + " WHERE id==?"
+	listWarningMessagesSQL     = "SELECT " + warningMessageColumns + " FROM " + WarningMessagesTableName + " ORDER BY createdAt DESC, id DESC"
+	lastWarningSerialNumberSQL = "SELECT serialNumber FROM " + WarningMessagesTableName + " WHERE messageIdentifier==? ORDER BY createdAt DESC, id DESC LIMIT 1"
+	cancelWarningMessageSQL    = "UPDATE " + WarningMessagesTableName + " SET cancelledAt=? WHERE id==?"
+	activeWarningSerialsSQL    = "SELECT serialNumber, repetitionPeriod, numberOfBroadcasts, createdAt FROM " + WarningMessagesTableName + " WHERE messageIdentifier==? AND cancelledAt IS NULL"
 )
 
 type WarningTrackingArea struct {
@@ -167,23 +166,18 @@ func (db *Database) applyCreateWarningMessage(ctx context.Context, w *WarningMes
 }
 
 func (db *Database) applyCancelWarningMessage(ctx context.Context, p *cancelWarningPayload) (any, error) {
-	var cancelledAt sql.NullInt64
-
-	err := db.runner(ctx).QueryRowContext(ctx, warningMessageCancelledAtSQL, p.ID).Scan(&cancelledAt)
+	res, err := db.runner(ctx).ExecContext(ctx, cancelWarningMessageSQL, p.CancelledAt, p.ID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
-
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
-	if cancelledAt.Valid {
-		return nil, nil
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
-	if _, err := db.runner(ctx).ExecContext(ctx, cancelWarningMessageSQL, p.CancelledAt, p.ID); err != nil {
-		return nil, fmt.Errorf("query failed: %w", err)
+	if n == 0 {
+		return nil, ErrNotFound
 	}
 
 	return nil, nil

@@ -6,6 +6,7 @@ package pws
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -41,13 +42,14 @@ type Target struct {
 type Broadcaster interface {
 	WriteReplaceWarning(ctx context.Context, w *Warning, target *Target)
 	StopWarning(ctx context.Context, w *Warning)
+	RadioTAIs() []models.Tai
 }
 
 type Distributor struct {
 	store        Store
 	broadcasters []Broadcaster
 	log          *zap.Logger
-	cancelled    map[string]bool
+	cancelled    map[string]time.Time
 	restarts     *RestartFilter
 }
 
@@ -75,9 +77,12 @@ func (d *Distributor) RestartIndication(ctx context.Context, from Broadcaster, i
 	keys := make([]string, 0, len(ind.Cells))
 	cells := make(map[string]CellID, len(ind.Cells))
 
+	via := d.broadcasterIndex(from)
+
 	for _, c := range ind.Cells {
-		keys = append(keys, c.key())
-		cells[c.key()] = c
+		key := fmt.Sprintf("%d/%s", via, c.key())
+		keys = append(keys, key)
+		cells[key] = c
 	}
 
 	fresh := d.restarts.Fresh(keys)
@@ -133,10 +138,10 @@ func (d *Distributor) Prime(ctx context.Context) error {
 		return err
 	}
 
-	d.cancelled = make(map[string]bool, len(warnings))
+	d.cancelled = make(map[string]time.Time, len(warnings))
 
 	for _, w := range warnings {
-		d.cancelled[w.ID] = w.CancelledAt != nil
+		d.cancelled[w.ID] = cancelledAt(&w)
 	}
 
 	return nil
@@ -154,21 +159,30 @@ func (d *Distributor) Sync(ctx context.Context) error {
 
 	var wg sync.WaitGroup
 
+	now := time.Now()
+
 	for i := range warnings {
 		w := &warnings[i]
-		cancelled := w.CancelledAt != nil
+		at := cancelledAt(w)
 
-		wasCancelled, known := d.cancelled[w.ID]
-		d.cancelled[w.ID] = cancelled
+		previous, known := d.cancelled[w.ID]
+		d.cancelled[w.ID] = at
 
 		switch {
-		case !known && !cancelled:
+		case !known && at.IsZero():
+			if w.State(now) != StateActive && now.Sub(w.CreatedAt) > newWarningGrace {
+				continue
+			}
+
+			reload := w.Reload(now)
+
 			d.log.Info("broadcasting public warning", zap.String("id", w.ID), zap.Uint16("message_identifier", w.MessageIdentifier), zap.Uint16("serial_number", w.SerialNumber))
+			d.logUnknownTrackingAreas(w)
 
 			for _, b := range d.broadcasters {
-				wg.Go(func() { b.WriteReplaceWarning(ctx, w, nil) })
+				wg.Go(func() { b.WriteReplaceWarning(ctx, &reload, nil) })
 			}
-		case known && !wasCancelled && cancelled:
+		case known && !at.IsZero() && !at.Equal(previous):
 			d.log.Info("cancelling public warning", zap.String("id", w.ID), zap.Uint16("message_identifier", w.MessageIdentifier), zap.Uint16("serial_number", w.SerialNumber))
 
 			for _, b := range d.broadcasters {
@@ -182,6 +196,39 @@ func (d *Distributor) Sync(ctx context.Context) error {
 	return nil
 }
 
+func (d *Distributor) broadcasterIndex(b Broadcaster) int {
+	for i, candidate := range d.broadcasters {
+		if candidate == b {
+			return i
+		}
+	}
+
+	return -1
+}
+
+func (d *Distributor) logUnknownTrackingAreas(w *Warning) {
+	if len(w.TrackingAreas) == 0 {
+		return
+	}
+
+	var served []models.Tai
+	for _, b := range d.broadcasters {
+		served = append(served, b.RadioTAIs()...)
+	}
+
+	var unknown []string
+
+	for _, t := range w.TrackingAreas {
+		if t.PlmnID != nil && !slices.ContainsFunc(served, t.Equal) {
+			unknown = append(unknown, t.PlmnID.Mcc+t.PlmnID.Mnc+"-"+t.Tac)
+		}
+	}
+
+	if len(unknown) > 0 {
+		d.log.Warn("no connected radio serves these tracking areas", zap.String("id", w.ID), zap.Strings("tracking_areas", unknown))
+	}
+}
+
 type RestartFilter struct {
 	mu     sync.Mutex
 	window time.Duration
@@ -189,7 +236,10 @@ type RestartFilter struct {
 	now    func() time.Time
 }
 
-const RestartDuplicateWindow = 5 * time.Second
+const (
+	RestartDuplicateWindow = 5 * time.Second
+	newWarningGrace        = 10 * time.Second
+)
 
 func NewRestartFilter() *RestartFilter {
 	return &RestartFilter{window: RestartDuplicateWindow, seen: map[string]time.Time{}, now: time.Now}
@@ -240,4 +290,12 @@ func ActiveFor(warnings []Warning, supported func(*Warning) bool, now time.Time)
 	}
 
 	return out
+}
+
+func cancelledAt(w *Warning) time.Time {
+	if w.CancelledAt == nil {
+		return time.Time{}
+	}
+
+	return *w.CancelledAt
 }
