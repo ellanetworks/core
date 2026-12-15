@@ -861,46 +861,53 @@ func validateNoIPv6Overlap(ctx context.Context, dbInstance *db.Database, cidr st
 	return nil
 }
 
-func CollectUEPools(ctx context.Context, dbInstance *db.Database) []netip.Prefix {
+func CollectUEPools(ctx context.Context, dbInstance *db.Database) ([]netip.Prefix, error) {
 	dataNetworks, err := dbInstance.ListAllDataNetworks(ctx)
 	if err != nil {
-		logger.APILog.Warn("failed to list data networks for BGP filter rebuild")
-
-		return nil
+		return nil, fmt.Errorf("list data networks for BGP filter: %w", err)
 	}
 
 	var pools []netip.Prefix
 
 	for _, dn := range dataNetworks {
-		if prefix, err := netip.ParsePrefix(dn.IPv4Pool); err == nil {
+		if dn.IPv4Pool != "" {
+			prefix, err := netip.ParsePrefix(dn.IPv4Pool)
+			if err != nil {
+				return nil, fmt.Errorf("parse IPv4 pool for %s: %w", dn.Name, err)
+			}
+
 			pools = append(pools, prefix)
 		}
 
 		if dn.IPv6Pool != "" {
-			if prefix, err := netip.ParsePrefix(dn.IPv6Pool); err == nil {
-				pools = append(pools, prefix)
+			prefix, err := netip.ParsePrefix(dn.IPv6Pool)
+			if err != nil {
+				return nil, fmt.Errorf("parse IPv6 pool for %s: %w", dn.Name, err)
 			}
+
+			pools = append(pools, prefix)
 		}
 	}
 
-	return pools
+	return pools, nil
 }
 
-func CollectFramedRoutes(ctx context.Context, dbInstance *db.Database) []netip.Prefix {
+func CollectFramedRoutes(ctx context.Context, dbInstance *db.Database) ([]netip.Prefix, error) {
 	rows, err := dbInstance.ListAllFramedRoutes(ctx)
 	if err != nil {
-		logger.APILog.Warn("failed to list framed routes for BGP filter rebuild")
-
-		return nil
+		return nil, fmt.Errorf("list framed routes for BGP filter: %w", err)
 	}
 
 	prefixes := make([]netip.Prefix, 0, len(rows))
 
 	for i := range rows {
-		if prefix, err := netip.ParsePrefix(rows[i].Prefix); err == nil {
-			prefixes = append(prefixes, prefix)
+		prefix, err := netip.ParsePrefix(rows[i].Prefix)
+		if err != nil {
+			return nil, fmt.Errorf("parse framed route %q: %w", rows[i].Prefix, err)
 		}
+
+		prefixes = append(prefixes, prefix)
 	}
 
-	return prefixes
+	return prefixes, nil
 }

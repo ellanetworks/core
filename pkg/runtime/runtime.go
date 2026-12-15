@@ -427,9 +427,13 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 
 	realKernel := kernel.NewRealKernel(cfg.Interfaces.N3.Name, cfg.Interfaces.N6.Name)
 
-	uePools := collectUEPools(ctx, dbInstance)
 	n3Addr, _ := netip.ParseAddr(cfg.Interfaces.N3.Address)
-	routeFilter := bgp.BuildRouteFilter(uePools, n3Addr, cfg.Interfaces.N6.Name)
+
+	routeFilter, filterErr := server.BuildBGPRouteFilter(ctx, dbInstance, n3Addr, cfg.Interfaces.N6.Name)
+	if filterErr != nil {
+		logger.EllaLog.Warn("BGP will not start until the route safety filter is available", zap.Error(filterErr))
+	}
+
 	importStore := &bgpImportPrefixAdapter{db: dbInstance}
 
 	bgpService := bgp.New(n6AddrV4, n6AddrV6, logger.EllaLog,
@@ -452,7 +456,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		}
 	}
 
-	if bgpEligible {
+	if bgpEligible && routeFilter != nil {
 		bgpPeers, err := dbInstance.ListAllBGPPeers(ctx)
 		if err != nil {
 			return fmt.Errorf("couldn't list BGP peers: %w", err)
@@ -491,14 +495,31 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	// interface.
 	n6WatchCtx, stopN6Watch := context.WithCancel(ctx)
 	n6WatchDone := make(chan struct{})
+	bgpSettingsN6Wakeup := make(chan struct{}, 1)
 
 	defer stopN6Watch()
 
 	go func() {
 		defer close(n6WatchDone)
 
+		refreshFilter := func(refreshCtx context.Context) error {
+			filter, err := server.BuildBGPRouteFilter(refreshCtx, dbInstance, n3Addr, cfg.Interfaces.N6.Name)
+			if err != nil {
+				return err
+			}
+
+			bgpService.UpdateFilter(refreshCtx, filter)
+
+			return nil
+		}
+
 		watchN6Addresses(n6WatchCtx, cfg.Interfaces.N6.Name, bgpService, func(v4 netip.Addr) {
 			adoptRouterIDWhenMissing(n6WatchCtx, dbInstance, v4)
+		}, refreshFilter, func() {
+			select {
+			case bgpSettingsN6Wakeup <- struct{}{}:
+			default:
+			}
 		})
 	}()
 
@@ -739,6 +760,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		IMSProfiles:         imsProfiles,
 		BGP:                 bgpService,
 		BGPLeaseReconcile:   bgpReconciler.Trigger,
+		BGPSettingsWakeup:   bgpSettingsN6Wakeup,
 		LMF:                 lmfInstance,
 		Diameter:            diameterNode,
 		SEPP:                seppManager,
@@ -1558,32 +1580,6 @@ func resolveN3Addresses(n3Interface config.N3Interface) (n3IPv4, n3IPv6 netip.Ad
 	}
 
 	return n3IPv4, n3IPv6
-}
-
-// collectUEPools returns the UE IP pool CIDRs from all data networks.
-func collectUEPools(ctx context.Context, dbInstance *db.Database) []netip.Prefix {
-	dataNetworks, err := dbInstance.ListAllDataNetworks(ctx)
-	if err != nil {
-		logger.EllaLog.Warn("failed to list data networks for BGP filter", zap.Error(err))
-
-		return nil
-	}
-
-	var pools []netip.Prefix
-
-	for _, dn := range dataNetworks {
-		if prefix, err := netip.ParsePrefix(dn.IPv4Pool); err == nil {
-			pools = append(pools, prefix)
-		}
-
-		if dn.IPv6Pool != "" {
-			if prefix, err := netip.ParsePrefix(dn.IPv6Pool); err == nil {
-				pools = append(pools, prefix)
-			}
-		}
-	}
-
-	return pools
 }
 
 func sctpLogger(log *zap.Logger, name string) *slog.Logger {

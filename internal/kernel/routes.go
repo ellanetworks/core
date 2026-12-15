@@ -337,19 +337,21 @@ func (rk *RealKernel) ReplaceRoute(ctx context.Context, destination netip.Prefix
 		nlRoute.Via = via
 	}
 
+	if gw != nil {
+		if err := addNeighbourForLink(gw, link); err != nil {
+			return fmt.Errorf("failed to configure route neighbour: %w", err)
+		}
+	} else if via != nil {
+		if err := addNeighbourForLink(via.Addr, link); err != nil {
+			return fmt.Errorf("failed to configure route neighbour: %w", err)
+		}
+	}
+
 	if err := kernelRouteReplace(&nlRoute); err != nil {
 		return fmt.Errorf("failed to replace route: %v", err)
 	}
 
 	logger.EllaLog.Debug("Replaced route", zap.String("destination", destination.String()), zap.String("gateway", gateway.String()), zap.Int("priority", priority), zap.String("interface", interfaceName))
-
-	if gw != nil {
-		return addNeighbourForLink(gw, link)
-	}
-
-	if via != nil {
-		return addNeighbourForLink(via.Addr, link)
-	}
 
 	return nil
 }

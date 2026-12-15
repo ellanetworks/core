@@ -276,6 +276,36 @@ func TestRouteCleanupRetainsFailedDeletions(t *testing.T) {
 	}
 }
 
+func TestStoppedRouteCleanupRetriesFailedDeletion(t *testing.T) {
+	b, k := newRouteLimitService()
+	route := limitTestRoute("192.0.2.2", false, 0)
+	seedLimitRoute(b, k, route)
+	b.running = false
+	k.failDelete[route.prefix.String()] = true
+
+	b.CleanupStoppedRoutes(t.Context())
+	assertLimitKernel(t, b, k)
+
+	delete(k.failDelete, route.prefix.String())
+
+	b.filter = nil
+	b.CleanupStoppedRoutes(t.Context())
+	assertLimitKernel(t, b, k)
+
+	if len(b.learnedRoutes) != 0 || len(k.routes) != 0 {
+		t.Fatal("failed deletion was not retried after BGP stopped")
+	}
+
+	b.running = true
+	seedLimitRoute(b, k, route)
+	b.CleanupStoppedRoutes(t.Context())
+	assertLimitKernel(t, b, k)
+
+	if len(b.learnedRoutes) != 1 {
+		t.Fatal("stopped-state cleanup removed a route from a running speaker")
+	}
+}
+
 func TestStaleCleanupReleasesRetainedOwnership(t *testing.T) {
 	b, k := newRouteLimitService()
 	seedLimitRoute(b, k, limitTestRoute("192.0.2.2", false, 0))

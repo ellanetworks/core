@@ -45,6 +45,7 @@ type SettingsService interface {
 	IsRunning() bool
 	Start(ctx context.Context, settings BGPSettings, peers []BGPPeer, advertising bool) error
 	Stop() error
+	CleanupStoppedRoutes(ctx context.Context)
 	Reconfigure(ctx context.Context, settings BGPSettings, peers []BGPPeer) error
 	SetAdvertising(advertising bool)
 	UpdateFilter(ctx context.Context, filter *RouteFilter)
@@ -69,8 +70,10 @@ type SettingsReconciler struct {
 	store              SettingsStore
 	filterBuilder      FilterBuilder
 	wakeup             <-chan struct{}
+	topologyWakeup     <-chan struct{}
 	onAdvertisingReady func()
 	backstop           time.Duration
+	cleanupInterval    time.Duration
 	log                *zap.Logger
 
 	mu     sync.Mutex
@@ -91,17 +94,22 @@ type SettingsReconciler struct {
 // only the backstop sweep fires).
 func NewSettingsReconciler(service SettingsService, store SettingsStore, filterBuilder FilterBuilder, wakeup <-chan struct{}) *SettingsReconciler {
 	return &SettingsReconciler{
-		service:       service,
-		store:         store,
-		filterBuilder: filterBuilder,
-		wakeup:        wakeup,
-		backstop:      defaultSettingsReconcileBackstop,
-		log:           logger.Scope("BGP/settings-reconciler"),
+		service:         service,
+		store:           store,
+		filterBuilder:   filterBuilder,
+		wakeup:          wakeup,
+		backstop:        defaultSettingsReconcileBackstop,
+		cleanupInterval: ribPollInterval,
+		log:             logger.Scope("BGP/settings-reconciler"),
 	}
 }
 
 func (r *SettingsReconciler) SetAdvertisingReadyTrigger(trigger func()) {
 	r.onAdvertisingReady = trigger
+}
+
+func (r *SettingsReconciler) SetTopologyWakeup(wakeup <-chan struct{}) {
+	r.topologyWakeup = wakeup
 }
 
 // Start launches the background goroutine. Subsequent calls without a
@@ -165,12 +173,19 @@ func (r *SettingsReconciler) loop(ctx context.Context, done chan struct{}) {
 	backstop := time.NewTicker(r.backstop)
 	defer backstop.Stop()
 
+	cleanup := time.NewTicker(r.cleanupInterval)
+	defer cleanup.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-r.wakeup:
+		case <-r.topologyWakeup:
 		case <-backstop.C:
+		case <-cleanup.C:
+			r.service.CleanupStoppedRoutes(ctx)
+			continue
 		}
 
 		if err := r.Reconcile(ctx); err != nil {
@@ -230,7 +245,30 @@ func (r *SettingsReconciler) Reconcile(ctx context.Context) (err error) {
 	prevSettings := r.appliedSettings
 	prevPeers := clonePeers(r.appliedPeers)
 	prevAdvertising := r.appliedAdvertising
+	prevFilter := r.appliedFilter
 	r.stateMu.Unlock()
+
+	var nextFilter *RouteFilter
+
+	if r.filterBuilder != nil {
+		f, buildErr := r.filterBuilder(ctx)
+		if buildErr != nil {
+			if !desiredSettings.Enabled && r.service.IsRunning() {
+				if stopErr := r.service.Stop(); stopErr != nil {
+					return fmt.Errorf("stop: %w", stopErr)
+				}
+			}
+
+			return fmt.Errorf("build filter: %w", buildErr)
+		}
+
+		nextFilter = f
+
+		if !filtersEqual(prevFilter, nextFilter) {
+			r.service.UpdateFilter(ctx, nextFilter)
+			r.log.Info("updated BGP route filter from reconcile")
+		}
+	}
 
 	started := false
 
@@ -280,26 +318,6 @@ func (r *SettingsReconciler) Reconcile(ctx context.Context) (err error) {
 
 		if advertising && (started || prevAdvertising == nil || !*prevAdvertising) && r.onAdvertisingReady != nil {
 			r.onAdvertisingReady()
-		}
-	}
-
-	var nextFilter *RouteFilter
-
-	if r.filterBuilder != nil {
-		f, err := r.filterBuilder(ctx)
-		if err != nil {
-			return fmt.Errorf("build filter: %w", err)
-		}
-
-		nextFilter = f
-
-		r.stateMu.Lock()
-		prevFilter := r.appliedFilter
-		r.stateMu.Unlock()
-
-		if !filtersEqual(prevFilter, nextFilter) {
-			r.service.UpdateFilter(ctx, nextFilter)
-			r.log.Info("updated BGP route filter from reconcile")
 		}
 	}
 
