@@ -89,6 +89,19 @@ func (db *Database) GetClusterMember(ctx context.Context, nodeID string) (_ *Clu
 	return &row, nil
 }
 
+func (db *Database) LocalNodeDrainEligible(ctx context.Context) (bool, error) {
+	if !db.ClusterEnabled() {
+		return true, nil
+	}
+
+	member, err := db.GetClusterMember(ctx, db.RaftID())
+	if err != nil {
+		return false, err
+	}
+
+	return member.DrainState == "" || member.DrainState == DrainStateActive, nil
+}
+
 func (db *Database) UpsertClusterMember(ctx context.Context, member *ClusterMember) (err error) {
 	ctx, finish := startDBQuery(ctx, ClusterMembersTableName, "UPSERT")
 	defer func() { finish(err) }()

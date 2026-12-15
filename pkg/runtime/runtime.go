@@ -444,7 +444,15 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		return fmt.Errorf("couldn't get BGP settings: %w", err)
 	}
 
+	bgpEligible := false
 	if bgpSettings.Enabled {
+		bgpEligible, err = dbInstance.LocalNodeDrainEligible(ctx)
+		if err != nil {
+			logger.EllaLog.Warn("BGP will not start until local drain eligibility can be determined", zap.Error(err))
+		}
+	}
+
+	if bgpEligible {
 		bgpPeers, err := dbInstance.ListAllBGPPeers(ctx)
 		if err != nil {
 			return fmt.Errorf("couldn't list BGP peers: %w", err)
@@ -691,7 +699,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	drainWakeup, stopDrainWakeup := dbInstance.Changefeed().Wakeup(db.TopicClusterMembers)
 	defer stopDrainWakeup()
 
-	drainReconciler := drain.New(dbInstance, bgpService, drainWakeup, mmeInstance, amfInstance)
+	drainReconciler := drain.New(dbInstance, drainWakeup, mmeInstance, amfInstance)
 	drainReconciler.Start()
 
 	defer drainReconciler.Stop()
@@ -730,6 +738,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		HSS:                 hssInstance,
 		IMSProfiles:         imsProfiles,
 		BGP:                 bgpService,
+		BGPLeaseReconcile:   bgpReconciler.Trigger,
 		LMF:                 lmfInstance,
 		Diameter:            diameterNode,
 		SEPP:                seppManager,

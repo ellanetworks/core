@@ -61,6 +61,47 @@ func TestStartStop(t *testing.T) {
 	}
 }
 
+func TestStartDoesNotReplayRoutesFromBeforeStop(t *testing.T) {
+	svc := newTestService(t)
+	settings := bgp.BGPSettings{Enabled: true, LocalAS: 65000, RouterID: "10.0.0.1"}
+
+	if err := svc.Start(t.Context(), settings, nil, true); err != nil {
+		t.Fatal(err)
+	}
+
+	stale := netip.MustParsePrefix("10.45.0.1/32")
+	if err := svc.Announce(stale, "imsi-released"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.Stop(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := svc.Paths()[stale.String()]; !ok {
+		t.Fatal("stopped service did not retain the route needed for the regression setup")
+	}
+
+	if err := svc.Start(t.Context(), settings, nil, true); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = svc.Stop() })
+
+	if paths := svc.Paths(); len(paths) != 0 {
+		t.Fatalf("stale paths retained after start: %v", paths)
+	}
+
+	routes, err := svc.GetRoutes()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(routes) != 0 {
+		t.Fatalf("stale paths replayed on start: %v", routes)
+	}
+}
+
 func TestStartAlreadyRunning(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
