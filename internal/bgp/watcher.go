@@ -124,6 +124,17 @@ func (b *BGPService) removeAllLearnedRoutes(ctx context.Context) {
 	}
 }
 
+func (b *BGPService) CleanupStoppedRoutes(ctx context.Context) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+
+	if b.running || b.kernel == nil {
+		return
+	}
+
+	b.removeAllLearnedRoutes(ctx)
+}
+
 // removeLearnedRoutesForPeer removes learned routes from the kernel
 // that were advertised by the given peer address and removes successfully
 // deleted routes from the in-memory map. Called when a peer is removed during reconciliation.

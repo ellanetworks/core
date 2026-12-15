@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"github.com/osrg/gobgp/v4/pkg/config/oc"
 	bgppacket "github.com/osrg/gobgp/v4/pkg/packet/bgp"
 	gobgp "github.com/osrg/gobgp/v4/pkg/server"
+	"github.com/vishvananda/netlink"
 	"go.uber.org/zap"
 )
 
@@ -75,9 +77,12 @@ type BGPService struct {
 	listenPort  int32
 
 	// Route learning dependencies (optional — nil means route learning is disabled)
-	kernel      kernel.Kernel
-	importStore ImportPrefixStore
-	filter      *RouteFilter
+	kernel          kernel.Kernel
+	importStore     ImportPrefixStore
+	filter          *RouteFilter
+	baseFilter      *RouteFilter
+	n6SafetySubnets []netip.Prefix
+	blockImports    bool
 
 	// learnedMu protects learnedRoutes. Acquired after mu when both are needed.
 	learnedMu     sync.RWMutex
@@ -101,7 +106,7 @@ func WithImportPrefixStore(s ImportPrefixStore) Option {
 
 // WithRouteFilter sets the safety rejection filter for learned routes.
 func WithRouteFilter(f *RouteFilter) Option {
-	return func(b *BGPService) { b.filter = f }
+	return func(b *BGPService) { b.filter, b.baseFilter = f, f }
 }
 
 func WithN6Interface(name string) Option {
@@ -115,7 +120,49 @@ func (b *BGPService) UpdateFilter(ctx context.Context, f *RouteFilter) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	b.filter = f
+	b.baseFilter = f
+	b.applyFilterLocked(ctx)
+}
+
+func (b *BGPService) ProtectN6Subnets(ctx context.Context, subnets []netip.Prefix) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.n6SafetySubnets = slices.Clone(subnets)
+	b.blockImports = false
+	b.applyFilterLocked(ctx)
+}
+
+func (b *BGPService) BlockRouteImports(ctx context.Context) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.blockImports = true
+	b.applyFilterLocked(ctx)
+}
+
+func (b *BGPService) applyFilterLocked(ctx context.Context) {
+	base := b.baseFilter
+	if base == nil {
+		base = b.filter
+	}
+
+	var prefixes []netip.Prefix
+	if base != nil {
+		prefixes = append(prefixes, base.RejectPrefixes...)
+	}
+
+	prefixes = append(prefixes, b.n6SafetySubnets...)
+	if b.blockImports {
+		prefixes = append(prefixes, netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0"))
+	}
+
+	if base == nil && len(prefixes) == 0 {
+		b.filter = nil
+		return
+	}
+
+	b.filter = &RouteFilter{RejectPrefixes: prefixes}
 
 	if !b.running || !b.routeLearningEnabled() {
 		return
@@ -129,7 +176,7 @@ func (b *BGPService) UpdateFilter(ctx context.Context, f *RouteFilter) {
 	for prefixStr, lr := range b.learnedRoutes {
 		dst := lr.prefix
 
-		if f.overlapsAny(dst) {
+		if b.filter.overlapsAny(dst) {
 			err := b.kernel.DeleteRoute(ctx, dst, lr.gateway, bgpRouteMetric, kernel.N6)
 			if err != nil {
 				b.logger.Warn("failed to remove route rejected by updated filter",
@@ -281,34 +328,94 @@ func (b *BGPService) routeLearningEnabled() bool {
 	return b.kernel != nil && b.importStore != nil && b.filter != nil
 }
 
-func (b *BGPService) vrfContext(settings BGPSettings) string {
+func (b *BGPService) vrfContext(settings BGPSettings) (string, error) {
 	if settings.ListenAddress != "" {
-		if host, _, err := net.SplitHostPort(settings.ListenAddress); err == nil && host != "" {
-			if addr, err := netip.ParseAddr(host); err == nil && !addr.IsUnspecified() {
-				device, err := netutil.VRFDeviceForAddress(addr.String())
-				if err != nil {
-					b.logger.Warn("failed to resolve VRF device for BGP listen address, falling back to interface binding",
-						zap.String("address", addr.String()), zap.Error(err))
-				} else {
-					return device
-				}
+		host, _, err := net.SplitHostPort(settings.ListenAddress)
+		if err != nil {
+			return "", fmt.Errorf("parse BGP listen address: %w", err)
+		}
+
+		if host != "" {
+			addr, err := netip.ParseAddr(host)
+			if err != nil {
+				return "", fmt.Errorf("parse BGP listen host: %w", err)
+			}
+
+			if !addr.IsUnspecified() {
+				return vrfDeviceForLocalAddress(addr)
 			}
 		}
 	}
 
 	if b.n6Interface == "" {
-		return ""
+		return "", nil
 	}
 
 	device, err := netutil.VRFDeviceForInterface(b.n6Interface)
 	if err != nil {
-		b.logger.Warn("failed to resolve VRF device for BGP, running without VRF binding",
-			zap.String("interface", b.n6Interface), zap.Error(err))
-
-		return ""
+		return "", fmt.Errorf("resolve VRF for BGP interface %s: %w", b.n6Interface, err)
 	}
 
-	return device
+	return device, nil
+}
+
+func vrfDeviceForLocalAddress(addr netip.Addr) (string, error) {
+	if addr.IsLoopback() {
+		return "", nil
+	}
+
+	addrs, err := netutil.AddrList(nil, netlink.FAMILY_ALL)
+	if err != nil {
+		return "", fmt.Errorf("list addresses for BGP listen host %s: %w", addr, err)
+	}
+
+	for _, entry := range addrs {
+		if !entry.IP.Equal(net.IP(addr.AsSlice())) {
+			continue
+		}
+
+		link, err := netutil.LinkByIndex(entry.LinkIndex)
+		if err != nil {
+			return "", fmt.Errorf("resolve interface for BGP listen host %s: %w", addr, err)
+		}
+
+		master, err := netutil.VRFMasterOf(link)
+		if err != nil {
+			return "", err
+		}
+
+		if master == nil {
+			return "", nil
+		}
+
+		return master.Attrs().Name, nil
+	}
+
+	return "", fmt.Errorf("BGP listen host %s is not assigned to a local interface", addr)
+}
+
+func (b *BGPService) ReconcileVRF(ctx context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if !b.running {
+		return nil
+	}
+
+	device, resolveErr := b.vrfContext(b.settings)
+	if resolveErr == nil && device == b.bindDevice {
+		return nil
+	}
+
+	if err := b.stopLocked(ctx); err != nil {
+		return fmt.Errorf("stop BGP after routing domain change: %w", err)
+	}
+
+	if resolveErr != nil {
+		return fmt.Errorf("resolve active BGP routing domain: %w", resolveErr)
+	}
+
+	return fmt.Errorf("BGP routing domain changed to %q; stopped until it can restart with the new binding", device)
 }
 
 // startLocked starts the GoBGP server. Must be called with mu held.
@@ -327,6 +434,11 @@ func (b *BGPService) startLocked(ctx context.Context, settings BGPSettings, peer
 	listenPort := b.resolveListenPort(settings)
 	listenAddresses := resolveListenAddresses(settings)
 
+	bindDevice, err := b.vrfContext(settings)
+	if err != nil {
+		return fmt.Errorf("resolve BGP routing domain: %w", err)
+	}
+
 	// Clean stale BGP routes from a prior crash before starting the speaker.
 	if b.routeLearningEnabled() {
 		b.cleanStaleRoutes(ctx)
@@ -342,9 +454,9 @@ func (b *BGPService) startLocked(ctx context.Context, settings BGPSettings, peer
 		uint32(oc.AfiSafiTypeToIntMap[oc.AFI_SAFI_TYPE_IPV6_UNICAST]),
 	}
 
-	b.bindDevice = b.vrfContext(settings)
+	b.bindDevice = bindDevice
 
-	err := s.StartBgp(ctx, &api.StartBgpRequest{
+	err = s.StartBgp(ctx, &api.StartBgpRequest{
 		Global: &api.Global{
 			Asn:             uint32(settings.LocalAS),
 			RouterId:        routerID,

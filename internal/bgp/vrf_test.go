@@ -275,3 +275,99 @@ func TestSpeakerNoBindWithoutVRF(t *testing.T) {
 		t.Errorf("Global.BindToDevice = %q, want \"\" without VRF", resp.Global.BindToDevice)
 	}
 }
+
+func TestSpeakerWaitsForN6VRFResolution(t *testing.T) {
+	links, addrs := bgpVRFTopo()
+	delete(links, "up-vrf")
+	stubBGPNetlink(t, links, addrs)
+
+	svc := New(netip.MustParseAddr("10.6.0.2"), netip.Addr{}, zap.NewNop(), WithN6Interface("n6"))
+	svc.SetListenPort(-1)
+
+	settings := BGPSettings{Enabled: true, LocalAS: 65000, RouterID: "10.6.0.2"}
+
+	if err := svc.Start(t.Context(), settings, nil, true); err == nil || svc.IsRunning() || svc.server != nil {
+		t.Fatalf("BGP started without resolving its N6 VRF: %v", err)
+	}
+
+	netutil.LinkByIndex = func(index int) (netlink.Link, error) {
+		if index == 10 {
+			return &netlink.Vrf{LinkAttrs: netlink.LinkAttrs{Name: "up-vrf", Index: 10}, Table: 1001}, nil
+		}
+
+		return nil, errors.New("no such link")
+	}
+
+	if err := svc.Start(t.Context(), settings, nil, true); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = svc.Stop() })
+
+	if svc.bindDevice != "up-vrf" {
+		t.Fatalf("recovered speaker bound to %q, want up-vrf", svc.bindDevice)
+	}
+}
+
+func TestSpeakerRejectsUnresolvedExplicitListenHost(t *testing.T) {
+	links, addrs := bgpVRFTopo()
+	stubBGPNetlink(t, links, addrs)
+
+	svc := New(netip.MustParseAddr("10.6.0.2"), netip.Addr{}, zap.NewNop(), WithN6Interface("n6"))
+	svc.SetListenPort(-1)
+
+	settings := BGPSettings{Enabled: true, LocalAS: 65000, RouterID: "10.6.0.2", ListenAddress: "10.6.0.99:179"}
+
+	if err := svc.Start(t.Context(), settings, nil, true); err == nil || svc.IsRunning() {
+		t.Fatalf("BGP started after the listen host disappeared: %v", err)
+	}
+
+	settings.ListenAddress = "10.6.0.2:179"
+	netutil.LinkByIndex = func(int) (netlink.Link, error) { return nil, errors.New("link lookup failed") }
+
+	if err := svc.Start(t.Context(), settings, nil, true); err == nil || svc.IsRunning() {
+		t.Fatalf("BGP fell back after listen host link lookup failed: %v", err)
+	}
+}
+
+func TestSpeakerStopsWhenRoutingDomainChanges(t *testing.T) {
+	links, addrs := bgpVRFTopo()
+	stubBGPNetlink(t, links, addrs)
+
+	svc := New(netip.MustParseAddr("10.6.0.2"), netip.Addr{}, zap.NewNop(), WithN6Interface("n6"))
+	svc.SetListenPort(-1)
+
+	settings := BGPSettings{Enabled: true, LocalAS: 65000, RouterID: "10.6.0.2"}
+
+	if err := svc.Start(t.Context(), settings, nil, true); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = svc.Stop() })
+
+	netutil.LinkByIndex = func(index int) (netlink.Link, error) {
+		if index == 10 {
+			return &netlink.Vrf{LinkAttrs: netlink.LinkAttrs{Name: "new-vrf", Index: 10}, Table: 1002}, nil
+		}
+
+		return nil, errors.New("no such link")
+	}
+
+	if err := svc.ReconcileVRF(t.Context()); err == nil || svc.IsRunning() {
+		t.Fatalf("BGP remained bound to its old VRF: %v", err)
+	}
+
+	if err := svc.Start(t.Context(), settings, nil, true); err != nil {
+		t.Fatal(err)
+	}
+
+	if svc.bindDevice != "new-vrf" {
+		t.Fatalf("restarted speaker bound to %q, want new-vrf", svc.bindDevice)
+	}
+
+	netutil.LinkByIndex = func(int) (netlink.Link, error) { return nil, errors.New("VRF lookup failed") }
+
+	if err := svc.ReconcileVRF(t.Context()); err == nil || svc.IsRunning() {
+		t.Fatalf("BGP remained active after losing VRF resolution: %v", err)
+	}
+}

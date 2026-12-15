@@ -770,6 +770,20 @@ func GetBGPLearnedRoutes(bgpService *bgp.BGPService) http.Handler {
 
 // buildRejectedPrefixes constructs the list of safety rejection prefixes
 // from builtins, data networks, and interface configuration.
+func BuildBGPRouteFilter(ctx context.Context, dbInstance *db.Database, n3Addr netip.Addr, n6IfName string) (*bgp.RouteFilter, error) {
+	pools, err := CollectUEPools(ctx, dbInstance)
+	if err != nil {
+		return nil, err
+	}
+
+	framed, err := CollectFramedRoutes(ctx, dbInstance)
+	if err != nil {
+		return nil, err
+	}
+
+	return bgp.BuildRouteFilter(append(pools, framed...), n3Addr, n6IfName)
+}
+
 func buildRejectedPrefixes(ctx context.Context, dbInstance *db.Database, cfg config.Config) []RejectedPrefix {
 	var filters []RejectedPrefix
 

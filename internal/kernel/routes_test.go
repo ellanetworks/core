@@ -405,6 +405,46 @@ func recordRouteOperations(t *testing.T) *routeOperationRecorder {
 	return recorder
 }
 
+func TestReplaceRouteNeighbourFailureLeavesRouteUntouched(t *testing.T) {
+	recorder := recordRouteOperations(t)
+	rk := NewRealKernel("n3", "n6")
+	wantErr := errors.New("neighbour setup failed")
+
+	for _, test := range []struct {
+		destination string
+		gateway     string
+	}{
+		{destination: "10.45.0.0/24", gateway: "192.0.2.2"},
+		{destination: "10.45.0.0/24", gateway: "2001:db8::2"},
+	} {
+		t.Run(test.gateway, func(t *testing.T) {
+			recorder.routes = nil
+			neighSet = func(*netlink.Neigh) error { return wantErr }
+
+			dst := netip.MustParsePrefix(test.destination)
+			gw := netip.MustParseAddr(test.gateway)
+
+			if err := rk.ReplaceRoute(t.Context(), dst, gw, 200, N6); !errors.Is(err, wantErr) {
+				t.Fatalf("replace error = %v, want %v", err, wantErr)
+			}
+
+			if len(recorder.routes) != 0 {
+				t.Fatalf("neighbour failure still replaced the route: %v", recorder.routes)
+			}
+
+			neighSet = func(*netlink.Neigh) error { return nil }
+
+			if err := rk.ReplaceRoute(t.Context(), dst, gw, 200, N6); err != nil {
+				t.Fatal(err)
+			}
+
+			if len(recorder.routes) != 1 {
+				t.Fatalf("retry replaced %d routes, want 1", len(recorder.routes))
+			}
+		})
+	}
+}
+
 func TestRouteWrites_RejectMappedDestinations(t *testing.T) {
 	recorder := recordRouteOperations(t)
 	rk := NewRealKernel("n3", "n6")

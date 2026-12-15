@@ -105,6 +105,7 @@ type UpgradeConfig struct {
 	IMSProfiles         server.IMSProfileNotifier
 	BGP                 *bgp.BGPService
 	BGPLeaseReconcile   func()
+	BGPSettingsWakeup   <-chan struct{}
 	LMF                 *lmf.LMF
 	Diameter            server.DiameterNode
 	SEPP                server.SEPPRuntime
@@ -293,13 +294,9 @@ func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
 	if opts.BGP != nil {
 		bgpStore := &bgpSettingsStoreAdapter{db: opts.DB}
 		filterBuilder := func(fbCtx context.Context) (*bgp.RouteFilter, error) {
-			// Advertised prefixes (UE pools and framed routes) join the import
-			// reject set so a reflected prefix is not relearned into the kernel FIB.
-			reject := server.CollectUEPools(fbCtx, opts.DB)
-			reject = append(reject, server.CollectFramedRoutes(fbCtx, opts.DB)...)
 			n3Addr, _ := netip.ParseAddr(s.cfg.Interfaces.N3.Address)
 
-			return bgp.BuildRouteFilter(reject, n3Addr, s.cfg.Interfaces.N6.Name), nil
+			return server.BuildBGPRouteFilter(fbCtx, opts.DB, n3Addr, s.cfg.Interfaces.N6.Name)
 		}
 
 		bgpSettingsWakeup, stopBGPSettingsWakeup := opts.DB.Changefeed().Wakeup(
@@ -313,6 +310,7 @@ func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
 
 		bgpReconciler := bgp.NewSettingsReconciler(opts.BGP, bgpStore, filterBuilder, bgpSettingsWakeup)
 		bgpReconciler.SetAdvertisingReadyTrigger(opts.BGPLeaseReconcile)
+		bgpReconciler.SetTopologyWakeup(opts.BGPSettingsWakeup)
 		seedReconcilerFromCurrentState(ctx, bgpReconciler, bgpStore)
 		bgpReconciler.Start()
 
