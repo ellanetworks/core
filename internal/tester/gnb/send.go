@@ -21,8 +21,8 @@ const (
 	NGAPProcedureRANConfigurationUpdate      NGAPProcedure = "RANConfigurationUpdate"
 	NGAPProcedureAMFConfigUpdateAck          NGAPProcedure = "AMFConfigurationUpdateAcknowledge"
 	NGAPProcedureWriteReplaceWarningResponse NGAPProcedure = "WriteReplaceWarningResponse"
-	NGAPProcedurePWSCancelResponse           NGAPProcedure = "PWSCancelResponse"
-	NGAPProcedurePWSRestartIndication        NGAPProcedure = "PWSRestartIndication"
+	NGAPProcedurePWSCancelResponse           NGAPProcedure = "PWSCancelResponse"    // #nosec: G101
+	NGAPProcedurePWSRestartIndication        NGAPProcedure = "PWSRestartIndication" // #nosec: G101
 
 	// UE-associated NGAP procedures
 	NGAPProcedureInitialUEMessage                  NGAPProcedure = "InitialUEMessage"

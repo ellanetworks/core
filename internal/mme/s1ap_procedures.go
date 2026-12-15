@@ -71,8 +71,8 @@ const (
 	S1APProcedureWriteReplaceWarningResponse       S1APProcedure = "WriteReplaceWarningResponse"
 	S1APProcedureKillRequest                       S1APProcedure = "KillRequest"
 	S1APProcedureKillResponse                      S1APProcedure = "KillResponse"
-	S1APProcedurePWSRestartIndication              S1APProcedure = "PWSRestartIndication"
-	S1APProcedurePWSFailureIndication              S1APProcedure = "PWSFailureIndication"
+	S1APProcedurePWSRestartIndication              S1APProcedure = "PWSRestartIndication" // #nosec: G101
+	S1APProcedurePWSFailureIndication              S1APProcedure = "PWSFailureIndication" // #nosec: G101
 
 	S1APProcedureUnknown S1APProcedure = "UnknownMessage"
 )

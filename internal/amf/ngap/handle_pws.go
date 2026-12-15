@@ -14,9 +14,9 @@ import (
 
 const (
 	writeReplaceWarningResponseMessageType amf.NGAPProcedure = "WriteReplaceWarningResponse"
-	pwsCancelResponseMessageType           amf.NGAPProcedure = "PWSCancelResponse"
-	pwsRestartIndicationMessageType        amf.NGAPProcedure = "PWSRestartIndication"
-	pwsFailureIndicationMessageType        amf.NGAPProcedure = "PWSFailureIndication"
+	pwsCancelResponseMessageType           amf.NGAPProcedure = "PWSCancelResponse"    // #nosec: G101
+	pwsRestartIndicationMessageType        amf.NGAPProcedure = "PWSRestartIndication" // #nosec: G101
+	pwsFailureIndicationMessageType        amf.NGAPProcedure = "PWSFailureIndication" // #nosec: G101
 )
 
 func receiveWriteReplaceWarningResponse(ctx context.Context, amfInstance *amf.AMF, ran *amf.Radio, msg []byte, so *ngap.SuccessfulOutcome, span trace.Span) {
