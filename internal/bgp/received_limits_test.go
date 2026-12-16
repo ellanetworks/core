@@ -39,6 +39,7 @@ func TestReceivedPrefixLimitsOnBGPSession(t *testing.T) {
 
 				opts = []bgp.Option{
 					bgp.WithKernel(&fakeKernel{}), bgp.WithImportPrefixStore(store), bgp.WithRouteFilter(&bgp.RouteFilter{}),
+					bgp.WithStaticRouteStore(&fakeStaticRouteStore{}),
 				}
 			}
 

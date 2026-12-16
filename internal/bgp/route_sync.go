@@ -19,6 +19,32 @@ import (
 )
 
 func (b *BGPService) collectRIBRoutes(ctx context.Context, server *gobgp.BgpServer, peers []BGPPeer, filter *RouteFilter, ownedPaths map[string]ownedPath, n6AddrV4 netip.Addr) (map[string][]learnedRoute, error) {
+	b.learnedMu.RLock()
+	staticPolicyVersion := b.staticPolicyVersion
+	b.learnedMu.RUnlock()
+
+	staticRoutes, err := b.loadN6StaticRoutes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list N6 static routes: %w", err)
+	}
+
+	staticPrefixes := make(map[string]struct{}, len(staticRoutes))
+	for _, route := range staticRoutes {
+		if route.Metric == RouteMetric {
+			staticPrefixes[route.Prefix.String()] = struct{}{}
+		}
+	}
+
+	b.learnedMu.Lock()
+	if staticPolicyVersion == b.staticPolicyVersion {
+		b.staticBlocked = staticPrefixes
+	} else {
+		for prefix := range b.staticBlocked {
+			staticPrefixes[prefix] = struct{}{}
+		}
+	}
+	b.learnedMu.Unlock()
+
 	prefixCache := b.preloadImportPrefixes(ctx, peers)
 	routes := make(map[string][]learnedRoute)
 
@@ -50,6 +76,10 @@ func (b *BGPService) collectRIBRoutes(ctx context.Context, server *gobgp.BgpServ
 				}
 
 				prefixStr := prefix.String()
+				if _, blocked := staticPrefixes[prefixStr]; blocked {
+					continue
+				}
+
 				peerAddr := path.PeerAddress.String()
 
 				// Skip locally-originated routes.
@@ -190,11 +220,15 @@ func (b *BGPService) installRIBRoute(ctx context.Context, route learnedRoute, pe
 		return
 	}
 
+	if _, blocked := b.staticBlocked[prefix]; blocked {
+		return
+	}
+
 	if (!exists || current.peer != route.peer) && peerCounts[route.peer] >= MaxLearnedRoutesPerPeer {
 		return
 	}
 
-	if err := b.kernel.ReplaceRoute(ctx, route.prefix, route.gateway, bgpRouteMetric, kernel.N6); err != nil {
+	if err := b.kernel.ReplaceRoute(ctx, route.prefix, route.gateway, RouteMetric, kernel.N6); err != nil {
 		b.logger.Warn("failed to install BGP route", zap.String("prefix", prefix), zap.Error(err))
 
 		return
@@ -216,7 +250,7 @@ func (b *BGPService) deleteLearnedRoute(ctx context.Context, prefix string, rout
 		return false
 	}
 
-	if err := b.kernel.DeleteRoute(ctx, route.prefix, route.gateway, bgpRouteMetric, kernel.N6); err != nil {
+	if err := b.kernel.DeleteBGPRoute(ctx, route.prefix, route.gateway, RouteMetric, kernel.N6); err != nil {
 		b.logger.Warn("failed to remove BGP route", zap.String("prefix", prefix), zap.Error(err))
 
 		return false
@@ -227,4 +261,32 @@ func (b *BGPService) deleteLearnedRoute(ctx context.Context, prefix string, rout
 	b.logger.Info("removed BGP route", zap.String("prefix", prefix), zap.String("peer", route.peer))
 
 	return true
+}
+
+func (b *BGPService) ReleaseStaticConflicts(ctx context.Context) error {
+	staticRoutes, err := b.loadN6StaticRoutes(ctx)
+	if err != nil {
+		return fmt.Errorf("list N6 static routes: %w", err)
+	}
+
+	blocked := make(map[string]struct{}, len(staticRoutes))
+	for _, route := range staticRoutes {
+		if route.Metric == RouteMetric {
+			blocked[route.Prefix.String()] = struct{}{}
+		}
+	}
+
+	b.learnedMu.Lock()
+	defer b.learnedMu.Unlock()
+
+	b.staticBlocked = blocked
+	b.staticPolicyVersion++
+
+	for prefix, route := range b.learnedRoutes {
+		if _, conflict := blocked[prefix]; conflict && !b.deleteLearnedRoute(ctx, prefix, route) {
+			return fmt.Errorf("remove BGP route %s conflicting with static route", prefix)
+		}
+	}
+
+	return nil
 }

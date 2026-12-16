@@ -29,12 +29,10 @@ const (
 	N6
 )
 
-// rtProtoElla tags every route Ella inserts into the kernel routing
-// table. Listing and deletion paths filter on it so the reconciler can
-// remove stale Ella routes without touching operator-installed ones.
-// Value sits in the user-defined range (192-255) to avoid collisions
-// with kernel-defined RTPROT_* constants.
-const rtProtoElla netlink.RouteProtocol = 0xEC
+const (
+	rtProtoElla    netlink.RouteProtocol = 0xEC
+	rtProtoEllaBGP netlink.RouteProtocol = 0xEB
+)
 
 var (
 	kernelLinkByName        = netlink.LinkByName
@@ -49,6 +47,18 @@ type ManagedRoute struct {
 	Destination netip.Prefix
 	Gateway     netip.Addr
 	Priority    int
+	Protocol    netlink.RouteProtocol
+	Table       int
+	LinkIndex   int
+}
+
+var ErrRouteConflict = errors.New("route is owned by another source")
+
+type BGPKernel interface {
+	Kernel
+	DeleteBGPRoute(ctx context.Context, destination netip.Prefix, gateway netip.Addr, priority int, ifKey NetworkInterface) error
+	ListBGPRoutes(ctx context.Context, ifKey NetworkInterface) ([]ManagedRoute, error)
+	ListRoutes(ctx context.Context, ifKey NetworkInterface) ([]ManagedRoute, error)
 }
 
 // Kernel defines the interface for kernel route management.
@@ -252,6 +262,14 @@ func (rk *RealKernel) CreateRoute(ctx context.Context, destination netip.Prefix,
 // Matches only routes carrying Ella's protocol marker, so an operator-installed
 // route with the same prefix/gateway/metric is left alone.
 func (rk *RealKernel) DeleteRoute(ctx context.Context, destination netip.Prefix, gateway netip.Addr, priority int, ifKey NetworkInterface) error {
+	return rk.deleteRoute(ctx, destination, gateway, priority, ifKey, rtProtoElla)
+}
+
+func (rk *RealKernel) DeleteBGPRoute(ctx context.Context, destination netip.Prefix, gateway netip.Addr, priority int, ifKey NetworkInterface) error {
+	return rk.deleteRoute(ctx, destination, gateway, priority, ifKey, rtProtoEllaBGP)
+}
+
+func (rk *RealKernel) deleteRoute(ctx context.Context, destination netip.Prefix, gateway netip.Addr, priority int, ifKey NetworkInterface, protocol netlink.RouteProtocol) error {
 	_, span := tracer.Start(ctx, "kernel/delete_route",
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(semconv.NetworkInterfaceName(rk.ifMapping[ifKey])),
@@ -281,7 +299,7 @@ func (rk *RealKernel) DeleteRoute(ctx context.Context, destination netip.Prefix,
 		LinkIndex: link.Attrs().Index,
 		Priority:  priority,
 		Table:     table,
-		Protocol:  rtProtoElla,
+		Protocol:  protocol,
 	}
 	if via != nil {
 		nlRoute.Via = via
@@ -325,13 +343,24 @@ func (rk *RealKernel) ReplaceRoute(ctx context.Context, destination netip.Prefix
 
 	gw, via := gwOrVia(destination, gateway)
 
+	routes, err := rk.ListRoutes(ctx, ifKey)
+	if err != nil {
+		return fmt.Errorf("check route ownership: %w", err)
+	}
+
+	for _, existing := range routes {
+		if existing.Destination == destination.Masked() && existing.Priority == priority && (existing.Protocol != rtProtoEllaBGP || existing.LinkIndex != link.Attrs().Index) {
+			return fmt.Errorf("%w: %s metric %d protocol %d", ErrRouteConflict, destination, priority, existing.Protocol)
+		}
+	}
+
 	nlRoute := netlink.Route{
 		Dst:       prefixToIPNet(destination),
 		Gw:        gw,
 		LinkIndex: link.Attrs().Index,
 		Priority:  priority,
 		Table:     table,
-		Protocol:  rtProtoElla,
+		Protocol:  rtProtoEllaBGP,
 	}
 	if via != nil {
 		nlRoute.Via = via
@@ -361,6 +390,18 @@ func (rk *RealKernel) ReplaceRoute(ctx context.Context, destination netip.Prefix
 // caller can diff against a desired set and call DeleteRoute for stale
 // entries.
 func (rk *RealKernel) ListManagedRoutes(ctx context.Context, ifKey NetworkInterface) ([]ManagedRoute, error) {
+	return rk.listRoutes(ctx, ifKey, rtProtoElla, true)
+}
+
+func (rk *RealKernel) ListBGPRoutes(ctx context.Context, ifKey NetworkInterface) ([]ManagedRoute, error) {
+	return rk.listRoutes(ctx, ifKey, rtProtoEllaBGP, true)
+}
+
+func (rk *RealKernel) ListRoutes(ctx context.Context, ifKey NetworkInterface) ([]ManagedRoute, error) {
+	return rk.listRoutes(ctx, ifKey, 0, false)
+}
+
+func (rk *RealKernel) listRoutes(ctx context.Context, ifKey NetworkInterface, protocol netlink.RouteProtocol, managedOnly bool) ([]ManagedRoute, error) {
 	_, span := tracer.Start(ctx, "kernel/list_managed_routes",
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(semconv.NetworkInterfaceName(rk.ifMapping[ifKey])),
@@ -382,16 +423,19 @@ func (rk *RealKernel) ListManagedRoutes(ctx context.Context, ifKey NetworkInterf
 		return nil, fmt.Errorf("failed to resolve route table for interface %q: %v", interfaceName, err)
 	}
 
-	nlRoute := netlink.Route{
-		LinkIndex: link.Attrs().Index,
-		Table:     table,
-		Protocol:  rtProtoElla,
+	nlRoute := netlink.Route{Table: table}
+	filterMask := netlink.RT_FILTER_TABLE
+
+	if managedOnly {
+		nlRoute.LinkIndex = link.Attrs().Index
+		nlRoute.Protocol = protocol
+		filterMask |= netlink.RT_FILTER_OIF | netlink.RT_FILTER_PROTOCOL
 	}
 
 	var allRoutes []netlink.Route
 
 	for _, af := range []int{unix.AF_INET, unix.AF_INET6} {
-		routes, err := kernelRouteListFiltered(af, &nlRoute, netlink.RT_FILTER_OIF|netlink.RT_FILTER_TABLE|netlink.RT_FILTER_PROTOCOL)
+		routes, err := kernelRouteListFiltered(af, &nlRoute, filterMask)
 		if err != nil {
 			return nil, fmt.Errorf("failed to list routes: %v", err)
 		}
@@ -402,13 +446,24 @@ func (rk *RealKernel) ListManagedRoutes(ctx context.Context, ifKey NetworkInterf
 	result := make([]ManagedRoute, 0, len(allRoutes))
 
 	for _, r := range allRoutes {
-		if r.Dst == nil {
-			continue
-		}
+		var dst netip.Prefix
 
-		dst, ok := prefixFromIPNet(r.Dst)
-		if !ok {
-			continue
+		if r.Dst == nil {
+			switch r.Family {
+			case unix.AF_INET:
+				dst = netip.MustParsePrefix("0.0.0.0/0")
+			case unix.AF_INET6:
+				dst = netip.MustParsePrefix("::/0")
+			default:
+				continue
+			}
+		} else {
+			var ok bool
+
+			dst, ok = prefixFromIPNet(r.Dst)
+			if !ok {
+				continue
+			}
 		}
 
 		var gw netip.Addr
@@ -426,6 +481,9 @@ func (rk *RealKernel) ListManagedRoutes(ctx context.Context, ifKey NetworkInterf
 			Destination: dst,
 			Gateway:     gw,
 			Priority:    r.Priority,
+			Protocol:    r.Protocol,
+			Table:       r.Table,
+			LinkIndex:   r.LinkIndex,
 		})
 	}
 
@@ -503,6 +561,10 @@ func (rk *RealKernel) RouteExists(ctx context.Context, destination netip.Prefix,
 	}
 
 	for _, r := range routes {
+		if r.Priority != priority {
+			continue
+		}
+
 		if r.Gw != nil {
 			if gw, ok := addrFromNetIP(r.Gw); ok && gw == gateway.Unmap() {
 				return true, nil
