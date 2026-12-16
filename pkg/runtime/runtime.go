@@ -439,6 +439,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	bgpService := bgp.New(n6AddrV4, n6AddrV6, logger.EllaLog,
 		bgp.WithKernel(realKernel),
 		bgp.WithImportPrefixStore(importStore),
+		bgp.WithStaticRouteStore(&bgpStaticRouteAdapter{db: dbInstance}),
 		bgp.WithRouteFilter(routeFilter),
 		bgp.WithN6Interface(cfg.Interfaces.N6.Name),
 	)
@@ -1389,6 +1390,38 @@ func dbIMSRegistration(imsi string, reg *hss.Registration) (*db.IMSRegistration,
 // bgpImportPrefixAdapter adapts *db.Database to the bgp.ImportPrefixStore interface.
 type bgpImportPrefixAdapter struct {
 	db *db.Database
+}
+
+type bgpStaticRouteAdapter struct {
+	db *db.Database
+}
+
+func (a *bgpStaticRouteAdapter) ListN6StaticRoutes(ctx context.Context) ([]bgp.StaticRoute, error) {
+	routes, err := a.db.ListAllRoutes(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]bgp.StaticRoute, 0, len(routes))
+	for _, route := range routes {
+		if route.Interface != db.N6 {
+			continue
+		}
+
+		prefix, err := netip.ParsePrefix(route.Destination)
+		if err != nil {
+			return nil, fmt.Errorf("parse N6 static route %d destination: %w", route.ID, err)
+		}
+
+		gateway, err := netip.ParseAddr(route.Gateway)
+		if err != nil {
+			return nil, fmt.Errorf("parse N6 static route %d gateway: %w", route.ID, err)
+		}
+
+		out = append(out, bgp.StaticRoute{Prefix: kernel.UnmapPrefix(prefix).Masked(), Gateway: gateway.Unmap(), Metric: route.Metric})
+	}
+
+	return out, nil
 }
 
 func (a *bgpImportPrefixAdapter) ListImportPrefixes(ctx context.Context, peerID int) ([]bgp.ImportPrefixEntry, error) {

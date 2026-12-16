@@ -91,6 +91,7 @@ func TestExportPolicyBlocksLearnedRoutes(t *testing.T) {
 			logCore, logs := observer.New(zap.DebugLevel)
 			network := newExportPolicyNetwork(t, !test.disableAdvertising, test.sourceAS, zap.New(logCore),
 				bgp.WithKernel(fk), bgp.WithImportPrefixStore(store),
+				bgp.WithStaticRouteStore(&fakeStaticRouteStore{}),
 				bgp.WithRouteFilter(&bgp.RouteFilter{RejectPrefixes: bgp.BuildRejectPrefixes([]netip.Prefix{
 					netip.MustParsePrefix("10.45.0.0/16"),
 				})}),

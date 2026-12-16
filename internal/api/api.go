@@ -235,30 +235,38 @@ func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
 
 	kernelInt := kernel.NewRealKernel(s.cfg.Interfaces.N3.Name, s.cfg.Interfaces.N6.Name)
 	secureCookie := resolveScheme(s.cfg) == HTTPS
+	reconcile := routeReconciler
+	reconcileRoutes := func(rcCtx context.Context) error {
+		if opts.BGP != nil {
+			if err := opts.BGP.ReleaseStaticConflicts(rcCtx); err != nil {
+				return fmt.Errorf("remove BGP routes conflicting with static routes: %w", err)
+			}
+		}
+
+		return reconcile(rcCtx, opts.DB, kernelInt)
+	}
 
 	fullHandler := server.NewHandler(server.HandlerConfig{
-		DB:                 opts.DB,
-		Config:             s.cfg,
-		JWTSecret:          jwtSecret,
-		SecureCookie:       secureCookie,
-		FrontendFS:         opts.EmbedFS,
-		Sessions:           opts.Sessions,
-		AMF:                opts.AMF,
-		MME:                opts.MME,
-		HSS:                opts.HSS,
-		IMSProfiles:        opts.IMSProfiles,
-		BGP:                opts.BGP,
-		LMF:                opts.LMF,
-		Diameter:           opts.Diameter,
-		SEPP:               opts.SEPP,
-		BcryptCost:         bcrypt.DefaultCost,
-		DatapathAttachMode: opts.DatapathAttachMode,
-		Context:            ctx,
-		Ready:              &s.ready,
-		Encryption:         s.encryption,
-		ReconcileRoutes: func(rcCtx context.Context) error {
-			return routeReconciler(rcCtx, opts.DB, kernelInt)
-		},
+		DB:                  opts.DB,
+		Config:              s.cfg,
+		JWTSecret:           jwtSecret,
+		SecureCookie:        secureCookie,
+		FrontendFS:          opts.EmbedFS,
+		Sessions:            opts.Sessions,
+		AMF:                 opts.AMF,
+		MME:                 opts.MME,
+		HSS:                 opts.HSS,
+		IMSProfiles:         opts.IMSProfiles,
+		BGP:                 opts.BGP,
+		LMF:                 opts.LMF,
+		Diameter:            opts.Diameter,
+		SEPP:                opts.SEPP,
+		BcryptCost:          bcrypt.DefaultCost,
+		DatapathAttachMode:  opts.DatapathAttachMode,
+		Context:             ctx,
+		Ready:               &s.ready,
+		Encryption:          s.encryption,
+		ReconcileRoutes:     reconcileRoutes,
 		RegisterExtraRoutes: opts.RegisterExtraRoutes,
 		ClusterListener:     opts.ClusterListener,
 	})
@@ -267,11 +275,9 @@ func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
 	s.ready.Store(true)
 	close(s.upgraded)
 
-	reconcile := routeReconciler
-
 	go func() {
 		runReconcile := func() {
-			if err := reconcile(ctx, opts.DB, kernelInt); err != nil {
+			if err := reconcileRoutes(ctx); err != nil {
 				logger.APILog.Error("couldn't reconcile routes", zap.Error(err))
 			}
 		}
@@ -448,11 +454,6 @@ func resolveScheme(cfg config.Config) Scheme {
 // from the kernel and removes Ella-owned kernel routes that no longer
 // have a DB counterpart. Operator-installed routes are untouched
 // because the deletion pass is scoped to Ella's protocol marker.
-//
-// BGP-learned routes are managed by internal/bgp/watcher.go; this
-// reconciler skips the bgpRouteMetric to avoid stepping on it.
-const bgpRouteMetric = 200
-
 func ReconcileKernelRouting(ctx context.Context, dbInstance *db.Database, kernelInt kernel.Kernel) (err error) {
 	ctx, span := tracer.Start(ctx, "api/reconcile_routes",
 		trace.WithSpanKind(trace.SpanKindInternal),
@@ -539,11 +540,6 @@ func ReconcileKernelRouting(ctx context.Context, dbInstance *db.Database, kernel
 		}
 
 		for _, r := range managed {
-			// BGP watcher owns its own metric; never reclaim those here.
-			if r.Priority == bgpRouteMetric {
-				continue
-			}
-
 			dest := kernel.UnmapPrefix(r.Destination)
 			gw := r.Gateway.Unmap()
 
@@ -564,6 +560,10 @@ func ReconcileKernelRouting(ctx context.Context, dbInstance *db.Database, kernel
 					zap.String("gateway", gw.String()),
 					zap.Int("priority", r.Priority),
 					zap.Error(err))
+			} else if netIf == kernel.N6 && r.Priority == bgp.RouteMetric {
+				logger.APILog.Info("removed unmatched legacy Ella route",
+					zap.String("prefix", dest.String()), zap.String("gateway", gw.String()),
+					zap.Int("metric", r.Priority), zap.String("interface", "n6"), zap.Int("table", r.Table))
 			}
 		}
 	}

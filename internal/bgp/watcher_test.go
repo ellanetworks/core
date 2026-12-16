@@ -5,6 +5,7 @@ package bgp_test
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"strings"
 	"sync"
@@ -20,10 +21,11 @@ import (
 
 // fakeKernel records route operations for test assertions.
 type fakeKernel struct {
-	mu       sync.Mutex
-	replaced []fakeRoute
-	deleted  []fakeRoute
-	managed  []kernel.ManagedRoute // routes returned by ListManagedRoutes
+	mu         sync.Mutex
+	replaced   []fakeRoute
+	deleted    []fakeRoute
+	managed    []kernel.ManagedRoute // routes returned by ListManagedRoutes
+	bgpManaged []kernel.ManagedRoute
 }
 
 type fakeRoute struct {
@@ -74,6 +76,18 @@ func (fk *fakeKernel) ListManagedRoutes(_ context.Context, _ kernel.NetworkInter
 	return fk.managed, nil
 }
 
+func (fk *fakeKernel) ListBGPRoutes(_ context.Context, _ kernel.NetworkInterface) ([]kernel.ManagedRoute, error) {
+	return fk.bgpManaged, nil
+}
+
+func (fk *fakeKernel) ListRoutes(_ context.Context, _ kernel.NetworkInterface) ([]kernel.ManagedRoute, error) {
+	return nil, nil
+}
+
+func (fk *fakeKernel) DeleteBGPRoute(ctx context.Context, dst netip.Prefix, gw netip.Addr, priority int, ifKey kernel.NetworkInterface) error {
+	return fk.DeleteRoute(ctx, dst, gw, priority, ifKey)
+}
+
 func (fk *fakeKernel) InterfaceExists(_ context.Context, _ kernel.NetworkInterface) (bool, error) {
 	return true, nil
 }
@@ -91,6 +105,24 @@ func (fk *fakeKernel) EnsureGatewaysOnInterfaceInNeighTable(_ context.Context, _
 // fakeImportStore returns configurable import prefix entries per peer.
 type fakeImportStore struct {
 	entries map[int][]bgp.ImportPrefixEntry
+}
+
+type fakeStaticRouteStore struct {
+	routes []bgp.StaticRoute
+	err    error
+}
+
+type failingLegacyKernel struct {
+	*fakeKernel
+	err error
+}
+
+func (k *failingLegacyKernel) DeleteRoute(context.Context, netip.Prefix, netip.Addr, int, kernel.NetworkInterface) error {
+	return k.err
+}
+
+func (s *fakeStaticRouteStore) ListN6StaticRoutes(context.Context) ([]bgp.StaticRoute, error) {
+	return s.routes, s.err
 }
 
 func (f *fakeImportStore) ListImportPrefixes(_ context.Context, peerID int) ([]bgp.ImportPrefixEntry, error) {
@@ -164,6 +196,83 @@ func TestCleanStaleRoutes(t *testing.T) {
 	}
 }
 
+func TestStartupPreservesStaticMetric200AndLogsLegacyCleanup(t *testing.T) {
+	static := kernel.ManagedRoute{Destination: netip.MustParsePrefix("10.45.0.0/24"), Gateway: netip.MustParseAddr("192.0.2.2"), Priority: bgp.RouteMetric, Table: 1001}
+	legacy := kernel.ManagedRoute{Destination: netip.MustParsePrefix("0.0.0.0/0"), Gateway: netip.MustParseAddr("192.0.2.3"), Priority: bgp.RouteMetric, Table: 1001}
+	staleBGP := kernel.ManagedRoute{Destination: netip.MustParsePrefix("10.46.0.0/24"), Gateway: netip.MustParseAddr("192.0.2.4"), Priority: bgp.RouteMetric, Table: 1001}
+	fk := &fakeKernel{managed: []kernel.ManagedRoute{static, legacy}, bgpManaged: []kernel.ManagedRoute{staleBGP}}
+	store := &fakeStaticRouteStore{routes: []bgp.StaticRoute{{Prefix: static.Destination, Gateway: static.Gateway, Metric: static.Priority}}}
+	core, logs := observer.New(zap.InfoLevel)
+	svc := bgp.New(netip.MustParseAddr("192.0.2.1"), netip.Addr{}, zap.New(core),
+		bgp.WithKernel(fk), bgp.WithImportPrefixStore(&fakeImportStore{}),
+		bgp.WithRouteFilter(&bgp.RouteFilter{}), bgp.WithStaticRouteStore(store))
+	svc.SetListenPort(-1)
+
+	if err := svc.Start(t.Context(), bgp.BGPSettings{Enabled: true, LocalAS: 65000, RouterID: "192.0.2.1"}, nil, true); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = svc.Stop() })
+
+	fk.mu.Lock()
+	deleted := append([]fakeRoute(nil), fk.deleted...)
+	fk.mu.Unlock()
+
+	if len(deleted) != 2 {
+		t.Fatalf("deleted %d routes, want only unmatched legacy and stale BGP: %v", len(deleted), deleted)
+	}
+
+	for _, route := range deleted {
+		if route.destination == static.Destination.String() {
+			t.Fatalf("deleted the DB-backed static metric-200 route: %v", route)
+		}
+	}
+
+	if logs.FilterMessage("removed unmatched legacy Ella route").Len() != 1 || logs.FilterMessage("removed stale BGP route").Len() != 1 {
+		t.Fatalf("cleanup did not log each deleted route: %v", logs.All())
+	}
+
+	fields := logs.FilterMessage("removed unmatched legacy Ella route").All()[0].ContextMap()
+	if fields["prefix"] != legacy.Destination.String() || fields["gateway"] != legacy.Gateway.String() || fields["metric"] != int64(200) || fields["interface"] != "n6" {
+		t.Fatalf("legacy cleanup log is missing route identity: %v", fields)
+	}
+}
+
+func TestStartupWaitsForStaticRouteListBeforeLegacyCleanup(t *testing.T) {
+	fk := &fakeKernel{managed: []kernel.ManagedRoute{{Destination: netip.MustParsePrefix("0.0.0.0/0"), Gateway: netip.MustParseAddr("192.0.2.3"), Priority: bgp.RouteMetric}}}
+	store := &fakeStaticRouteStore{err: errors.New("static routes unavailable")}
+	svc := bgp.New(netip.MustParseAddr("192.0.2.1"), netip.Addr{}, zap.NewNop(),
+		bgp.WithKernel(fk), bgp.WithImportPrefixStore(&fakeImportStore{}),
+		bgp.WithRouteFilter(&bgp.RouteFilter{}), bgp.WithStaticRouteStore(store))
+	svc.SetListenPort(-1)
+
+	if err := svc.Start(t.Context(), bgp.BGPSettings{Enabled: true, LocalAS: 65000, RouterID: "192.0.2.1"}, nil, true); err == nil || svc.IsRunning() || len(fk.deleted) != 0 {
+		t.Fatalf("started or deleted legacy routes without the static route list: error=%v deleted=%v", err, fk.deleted)
+	}
+}
+
+func TestStartupRetriesFailedLegacyDeletionBeforeBGPActivation(t *testing.T) {
+	legacy := kernel.ManagedRoute{Destination: netip.MustParsePrefix("0.0.0.0/0"), Gateway: netip.MustParseAddr("192.0.2.3"), Priority: bgp.RouteMetric}
+	fk := &failingLegacyKernel{fakeKernel: &fakeKernel{managed: []kernel.ManagedRoute{legacy}}, err: errors.New("kernel deletion failed")}
+	svc := bgp.New(netip.MustParseAddr("192.0.2.1"), netip.Addr{}, zap.NewNop(),
+		bgp.WithKernel(fk), bgp.WithImportPrefixStore(&fakeImportStore{}),
+		bgp.WithRouteFilter(&bgp.RouteFilter{}), bgp.WithStaticRouteStore(&fakeStaticRouteStore{}))
+	svc.SetListenPort(-1)
+
+	settings := bgp.BGPSettings{Enabled: true, LocalAS: 65000, RouterID: "192.0.2.1"}
+
+	if err := svc.Start(t.Context(), settings, nil, true); err == nil || svc.IsRunning() {
+		t.Fatalf("BGP started despite failed legacy deletion: %v", err)
+	}
+
+	fk.err = nil
+	if err := svc.Start(t.Context(), settings, nil, true); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = svc.Stop() })
+}
+
 func TestStopRemovesLearnedRoutes(t *testing.T) {
 	fk := &fakeKernel{}
 
@@ -223,7 +332,7 @@ func TestRouteLearningDisabledWithoutDeps(t *testing.T) {
 	}
 }
 
-func newTestServiceWithLearning(t *testing.T, k kernel.Kernel, store bgp.ImportPrefixStore) *bgp.BGPService {
+func newTestServiceWithLearning(t *testing.T, k kernel.BGPKernel, store bgp.ImportPrefixStore) *bgp.BGPService {
 	t.Helper()
 
 	n6AddrV4 := netip.MustParseAddr("10.0.0.1")
@@ -237,6 +346,7 @@ func newTestServiceWithLearning(t *testing.T, k kernel.Kernel, store bgp.ImportP
 	svc := bgp.New(n6AddrV4, n6AddrV6, logger,
 		bgp.WithKernel(k),
 		bgp.WithImportPrefixStore(store),
+		bgp.WithStaticRouteStore(&fakeStaticRouteStore{}),
 		bgp.WithRouteFilter(filter),
 	)
 	svc.SetListenPort(-1)
@@ -512,6 +622,7 @@ func TestRIBPollerSnapshotsOwnedPaths(t *testing.T) {
 	svc := bgp.New(netip.MustParseAddr("10.0.0.1"), netip.Addr{}, logger,
 		bgp.WithKernel(&fakeKernel{}),
 		bgp.WithImportPrefixStore(&fakeImportStore{}),
+		bgp.WithStaticRouteStore(&fakeStaticRouteStore{}),
 		bgp.WithRouteFilter(&bgp.RouteFilter{}),
 	)
 	svc.SetListenPort(-1)

@@ -482,6 +482,18 @@ func (k *destinationTestKernel) ListManagedRoutes(context.Context, kernel.Networ
 	return k.managed, nil
 }
 
+func (k *destinationTestKernel) ListBGPRoutes(context.Context, kernel.NetworkInterface) ([]kernel.ManagedRoute, error) {
+	return nil, nil
+}
+
+func (k *destinationTestKernel) ListRoutes(context.Context, kernel.NetworkInterface) ([]kernel.ManagedRoute, error) {
+	return nil, nil
+}
+
+func (k *destinationTestKernel) DeleteBGPRoute(ctx context.Context, dst netip.Prefix, gw netip.Addr, metric int, ifKey kernel.NetworkInterface) error {
+	return k.DeleteRoute(ctx, dst, gw, metric, ifKey)
+}
+
 type destinationTestStore []ImportPrefixEntry
 
 func (s destinationTestStore) ListImportPrefixes(context.Context, int) ([]ImportPrefixEntry, error) {
@@ -560,6 +572,7 @@ func newDestinationTestService(t *testing.T) (*BGPService, *destinationTestKerne
 	k := &destinationTestKernel{}
 	b := New(netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1"), zap.NewNop(),
 		WithKernel(k),
+		WithStaticRouteStore(&routeLimitStaticStore{}),
 		WithImportPrefixStore(destinationTestStore{{Prefix: "::/0", MaxLength: 128}}),
 		WithRouteFilter(&RouteFilter{
 			RejectPrefixes: BuildRejectPrefixes([]netip.Prefix{
@@ -722,11 +735,13 @@ func TestCleanStaleRoutes_PreviouslyMappedDestinations(t *testing.T) {
 	b, k := newDestinationTestService(t)
 	prefix := netip.MustParsePrefix("192.0.2.99/32")
 	k.managed = []kernel.ManagedRoute{
-		{Destination: prefix, Gateway: netip.MustParseAddr("2001:db8::2"), Priority: bgpRouteMetric},
+		{Destination: prefix, Gateway: netip.MustParseAddr("2001:db8::2"), Priority: RouteMetric},
 		{Destination: netip.MustParsePrefix("192.0.2.0/24"), Priority: 100},
 	}
 
-	b.cleanStaleRoutes(t.Context())
+	if err := b.cleanStaleRoutes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 
 	if len(k.deleted) != 1 || k.deleted[0] != prefix {
 		t.Fatalf("unexpected stale route deletions: %v", k.deleted)

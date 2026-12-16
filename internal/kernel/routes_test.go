@@ -6,12 +6,14 @@ package kernel
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"testing"
 
 	"github.com/ellanetworks/core/internal/netutil"
 	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 )
 
 func TestGwOrVia_SameFamily(t *testing.T) {
@@ -377,11 +379,11 @@ type routeOperationRecorder struct {
 func recordRouteOperations(t *testing.T) *routeOperationRecorder {
 	t.Helper()
 
-	oldLink, oldAdd, oldReplace, oldDelete := kernelLinkByName, kernelRouteAdd, kernelRouteReplace, kernelRouteDel
+	oldLink, oldAdd, oldReplace, oldDelete, oldList := kernelLinkByName, kernelRouteAdd, kernelRouteReplace, kernelRouteDel, kernelRouteListFiltered
 	oldNeighGet, oldNeighSet := neighGet, neighSet
 
 	t.Cleanup(func() {
-		kernelLinkByName, kernelRouteAdd, kernelRouteReplace, kernelRouteDel = oldLink, oldAdd, oldReplace, oldDelete
+		kernelLinkByName, kernelRouteAdd, kernelRouteReplace, kernelRouteDel, kernelRouteListFiltered = oldLink, oldAdd, oldReplace, oldDelete, oldList
 		neighGet, neighSet = oldNeighGet, oldNeighSet
 	})
 
@@ -399,6 +401,7 @@ func recordRouteOperations(t *testing.T) *routeOperationRecorder {
 	kernelRouteAdd = record
 	kernelRouteReplace = record
 	kernelRouteDel = record
+	kernelRouteListFiltered = func(int, *netlink.Route, uint64) ([]netlink.Route, error) { return nil, nil }
 	neighGet = func(int, net.IP) (*netlink.Neigh, error) { return nil, nil }
 	neighSet = func(*netlink.Neigh) error { return nil }
 
@@ -445,6 +448,109 @@ func TestReplaceRouteNeighbourFailureLeavesRouteUntouched(t *testing.T) {
 	}
 }
 
+func TestReplaceBGPRouteDoesNotReplaceOtherOwners(t *testing.T) {
+	recorder := recordRouteOperations(t)
+	rk := NewRealKernel("n3", "n6")
+	reserved := netip.MustParsePrefix("10.45.0.0/24")
+
+	for _, protocol := range []netlink.RouteProtocol{rtProtoElla, netlink.RouteProtocol(4)} {
+		t.Run(fmt.Sprint(protocol), func(t *testing.T) {
+			recorder.routes = nil
+			kernelRouteListFiltered = func(family int, _ *netlink.Route, _ uint64) ([]netlink.Route, error) {
+				if family != unix.AF_INET {
+					return nil, nil
+				}
+
+				return []netlink.Route{{Dst: prefixToIPNet(reserved), Priority: 200, Protocol: protocol}}, nil
+			}
+
+			err := rk.ReplaceRoute(t.Context(), reserved, netip.MustParseAddr("192.0.2.2"), 200, N6)
+			if !errors.Is(err, ErrRouteConflict) || len(recorder.routes) != 0 {
+				t.Fatalf("replaced a route owned by protocol %d: error=%v writes=%v", protocol, err, recorder.routes)
+			}
+
+			if err := rk.ReplaceRoute(t.Context(), reserved, netip.MustParseAddr("192.0.2.2"), 201, N6); err != nil {
+				t.Fatal(err)
+			}
+
+			if len(recorder.routes) != 1 || recorder.routes[0].Protocol != rtProtoEllaBGP {
+				t.Fatalf("BGP route was not installed with its own protocol: %v", recorder.routes)
+			}
+		})
+	}
+}
+
+func TestListRoutesIncludesDefaultRoutesAndFiltersOwnership(t *testing.T) {
+	recordRouteOperations(t)
+
+	rk := NewRealKernel("n3", "n6")
+	kernelRouteListFiltered = func(family int, filter *netlink.Route, mask uint64) ([]netlink.Route, error) {
+		if family != unix.AF_INET || filter.Table != 254 {
+			return nil, nil
+		}
+
+		all := []netlink.Route{
+			{Family: unix.AF_INET, Dst: nil, Protocol: rtProtoElla, Priority: 200, Table: 254, LinkIndex: 6},
+			{Family: unix.AF_INET, Dst: prefixToIPNet(netip.MustParsePrefix("10.46.0.0/24")), Protocol: rtProtoEllaBGP, Priority: 200, Table: 254, LinkIndex: 6},
+			{Family: unix.AF_INET, Dst: prefixToIPNet(netip.MustParsePrefix("10.47.0.0/24")), Protocol: netlink.RouteProtocol(4), Priority: 200, Table: 254, LinkIndex: 7},
+		}
+
+		var out []netlink.Route
+
+		for _, route := range all {
+			if mask&netlink.RT_FILTER_PROTOCOL != 0 && route.Protocol != filter.Protocol {
+				continue
+			}
+
+			if mask&netlink.RT_FILTER_OIF != 0 && route.LinkIndex != filter.LinkIndex {
+				continue
+			}
+
+			out = append(out, route)
+		}
+
+		return out, nil
+	}
+
+	legacy, err := rk.ListManagedRoutes(t.Context(), N6)
+	if err != nil || len(legacy) != 1 || legacy[0].Destination.String() != "0.0.0.0/0" {
+		t.Fatalf("legacy routes = %v, error = %v", legacy, err)
+	}
+
+	bgpRoutes, err := rk.ListBGPRoutes(t.Context(), N6)
+	if err != nil || len(bgpRoutes) != 1 || bgpRoutes[0].Destination.String() != "10.46.0.0/24" {
+		t.Fatalf("BGP routes = %v, error = %v", bgpRoutes, err)
+	}
+
+	all, err := rk.ListRoutes(t.Context(), N6)
+	if err != nil || len(all) != 3 {
+		t.Fatalf("all routes in table = %v, error = %v", all, err)
+	}
+}
+
+func TestRouteExistsRequiresMatchingMetric(t *testing.T) {
+	recordRouteOperations(t)
+
+	rk := NewRealKernel("n3", "n6")
+	prefix := netip.MustParsePrefix("10.45.0.0/24")
+	gw := netip.MustParseAddr("192.0.2.2")
+	kernelRouteListFiltered = func(family int, _ *netlink.Route, _ uint64) ([]netlink.Route, error) {
+		if family != unix.AF_INET {
+			return nil, nil
+		}
+
+		return []netlink.Route{{Dst: prefixToIPNet(prefix), Gw: net.IP(gw.AsSlice()), Priority: 100, Protocol: rtProtoElla}}, nil
+	}
+
+	if exists, err := rk.RouteExists(t.Context(), prefix, gw, 200, N6); err != nil || exists {
+		t.Fatalf("metric-200 route exists = %t, error = %v; only metric 100 was installed", exists, err)
+	}
+
+	if exists, err := rk.RouteExists(t.Context(), prefix, gw, 100, N6); err != nil || !exists {
+		t.Fatalf("metric-100 route exists = %t, error = %v", exists, err)
+	}
+}
+
 func TestRouteWrites_RejectMappedDestinations(t *testing.T) {
 	recorder := recordRouteOperations(t)
 	rk := NewRealKernel("n3", "n6")
@@ -487,11 +593,12 @@ func TestRouteWrites_PreserveDestinationFamily(t *testing.T) {
 	rk := NewRealKernel("n3", "n6")
 
 	for _, operation := range []struct {
-		name string
-		call func(context.Context, netip.Prefix, netip.Addr, int, NetworkInterface) error
+		name     string
+		protocol netlink.RouteProtocol
+		call     func(context.Context, netip.Prefix, netip.Addr, int, NetworkInterface) error
 	}{
-		{"create", rk.CreateRoute},
-		{"replace", rk.ReplaceRoute},
+		{"create", rtProtoElla, rk.CreateRoute},
+		{"replace", rtProtoEllaBGP, rk.ReplaceRoute},
 	} {
 		for _, cidr := range []string{"192.0.2.99/24", "0.0.0.0/0", "2001:db8::99/64", "::/0", "64:ff9b::192.0.2.99/128"} {
 			for _, gateway := range []string{"192.0.2.2", "::ffff:192.0.2.2", "2001:db8::2"} {
@@ -515,7 +622,7 @@ func TestRouteWrites_PreserveDestinationFamily(t *testing.T) {
 						t.Fatalf("destination family or prefix changed: input=%s output=%v", prefix, route.Dst)
 					}
 
-					if route.Priority != 200 || route.Protocol != rtProtoElla || route.LinkIndex != 6 {
+					if route.Priority != 200 || route.Protocol != operation.protocol || route.LinkIndex != 6 {
 						t.Fatalf("unexpected route ownership: %+v", route)
 					}
 
