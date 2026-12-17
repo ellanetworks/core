@@ -19,6 +19,27 @@ func testLease(imsi, dataNetworkID, addr string) db.IPLease {
 	return db.IPLease{IMSI: imsi, PoolID: dataNetworkID, AddressBin: bin[:]}
 }
 
+func TestBGPStaticRouteAdapterKeepsOnlyN6Routes(t *testing.T) {
+	database := newTestDB(t)
+	for _, route := range []db.Route{
+		{Destination: "10.45.0.0/24", Gateway: "192.0.2.2", Interface: db.N6, Metric: 200},
+		{Destination: "10.46.0.0/24", Gateway: "192.0.2.3", Interface: db.N3, Metric: 200},
+	} {
+		if _, err := database.CreateRoute(t.Context(), &route); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	routes, err := (&bgpStaticRouteAdapter{db: database}).ListN6StaticRoutes(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(routes) != 1 || routes[0].Prefix.String() != "10.45.0.0/24" || routes[0].Gateway.String() != "192.0.2.2" || routes[0].Metric != 200 {
+		t.Fatalf("N6 static routes = %+v", routes)
+	}
+}
+
 func TestBGPLeasesAttachesFramedRoutesByOwnerAndFamily(t *testing.T) {
 	leases := []db.IPLease{
 		testLease("001010000000001", "dn-a", "10.45.0.1"),
