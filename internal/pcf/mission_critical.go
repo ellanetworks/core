@@ -4,6 +4,7 @@
 package pcf
 
 import (
+	"net/url"
 	"strings"
 
 	"github.com/ellanetworks/core/diameter/rx"
@@ -66,6 +67,20 @@ func (c serviceContext) service(component rx.MediaComponent) string {
 	}
 
 	return c.applicationID
+}
+
+func isMCPTT(applicationID string) bool {
+	id := strings.Trim(strings.TrimSpace(applicationID), `"`)
+
+	if decoded, err := url.PathUnescape(id); err == nil {
+		id = decoded
+	}
+
+	if len(id) > len(mcpttICSI) && id[len(mcpttICSI)] == '.' {
+		id = id[:len(mcpttICSI)]
+	}
+
+	return strings.EqualFold(id, mcpttICSI)
 }
 
 func mcpttQoS(c rx.MediaComponent, p mcpttPriority) (uint8, models.Arp, bool) {

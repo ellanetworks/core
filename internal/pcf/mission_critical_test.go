@@ -142,6 +142,37 @@ func TestMCPTTPriorityAdjustment_TS29214A13_1(t *testing.T) {
 	}
 }
 
+// TS 29.214 §A.1
+func TestMCPTTICSIFormats(t *testing.T) {
+	for _, tc := range []struct {
+		id      string
+		wantQCI uint8
+	}{
+		{mcpttICSI, 65},
+		{`"urn%3Aurn-7%3A3gpp-service.ims.icsi.mcptt"`, 65},
+		{"urn%3aurn-7%3a3gpp-service.ims.icsi.mcptt", 65},
+		{"URN:URN-7:3gpp-service.ims.icsi.mcptt", 65},
+		{" urn:urn-7:3gpp-service.ims.icsi.mcptt ", 65},
+		{"urn:urn-7:3gpp-service.ims.icsi.mcptt.organisation-y", 65},
+		{"urn:urn-7:3gpp-service.ims.icsi.mcpttx", 1},
+		{"urn:urn-7:3gpp-service.ims.icsi.mmtel", 1},
+		{"urn%ZZurn-7%3A3gpp-service.ims.icsi.mcptt", 1},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			p, n := newEnforcedPCF(t)
+
+			r := mcpttAAR("", nil)
+			r.AFApplicationIdentifier = tc.id
+
+			requireResult(t, aa(t, p, "af;mcptt", r), success)
+
+			if voice := ruleByID(t, n.next(t), "af;mcptt#1.1"); voice.QCI != tc.wantQCI {
+				t.Fatalf("voice QCI %d for AF-Application-Identifier %q, want %d", voice.QCI, tc.id, tc.wantQCI)
+			}
+		})
+	}
+}
+
 func TestVoLTEQoSIsUnchangedByMissionCriticalSupport(t *testing.T) {
 	p, n := newEnforcedPCF(t)
 
