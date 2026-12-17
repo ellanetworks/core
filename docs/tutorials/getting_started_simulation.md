@@ -45,7 +45,7 @@ services:
               com.docker.network.endpoint.ifname: n3
         ipv4_address: 10.3.0.2
   ueransim:
-    image: ghcr.io/ellanetworks/ueransim:3.2.7
+    image: ghcr.io/ellanetworks/ueransim:3.4.0
     restart: unless-stopped
     privileged: true
     networks:
@@ -123,7 +123,7 @@ docker compose exec -ti ueransim bin/nr-gnb --config /gnb.yaml
 You should see the following output:
 
 ```shell
-UERANSIM v3.2.7
+UERANSIM v3.4.0
 [2025-10-24 17:46:43.402] [sctp] [info] Trying to establish SCTP connection... (10.3.0.2:38412)
 [2025-10-24 17:46:43.404] [sctp] [info] SCTP connection established (10.3.0.2:38412)
 [2025-10-24 17:46:43.404] [sctp] [debug] SCTP association setup ascId[281]
@@ -151,7 +151,7 @@ docker compose exec -ti ueransim bin/nr-ue --config /ue.yaml
 You should see the following output:
 
 ```shell
-UERANSIM v3.2.7
+UERANSIM v3.4.0
 [2025-10-24 17:51:25.972] [nas] [info] UE switches to state [MM-DEREGISTERED/PLMN-SEARCH]
 [2025-10-24 17:51:25.973] [rrc] [debug] New signal detected for cell[1], total [1] cells in coverage
 [2025-10-24 17:51:25.973] [nas] [info] Selected plmn[001/01]

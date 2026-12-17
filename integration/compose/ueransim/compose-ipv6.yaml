@@ -128,7 +128,7 @@ services:
               com.docker.network.endpoint.ifname: n6
         ipv6_address: fd00:6::2
   ueransim:
-    image: ghcr.io/ellanetworks/ueransim:3.2.7
+    image: ghcr.io/ellanetworks/ueransim:3.4.0
     configs:
       - source: gnb_config
         target: /gnb.yaml
