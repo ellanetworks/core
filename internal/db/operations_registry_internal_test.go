@@ -27,6 +27,8 @@ var pinnedChangesetOps = map[string]int{
 	"CreateUser":                        1,
 	"DeleteAPIToken":                    1,
 	"DeleteAllSessions":                 1,
+	"CancelWarningMessage":              35,
+	"CreateWarningMessage":              35,
 	"DeleteAllSessionsForUser":          1,
 	"DeleteClusterMember":               1,
 	"DeleteClusterNodeCert":             1,

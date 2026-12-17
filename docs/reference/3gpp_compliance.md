@@ -101,6 +101,14 @@ NR RedCap devices on 5G. LTE-M (Cat-M) and NB-IoT devices on 4G, and on 5G throu
 
 Cell identity and E-CID positioning: LPPa on 4G, NRPPa on 5G. GNSS positioning in standalone mode: LPP on 4G and 5G. See the [Location API](api/location.md).
 
+### Public warnings
+
+Ella Core is the cell broadcast centre for its radios. See the [Public Warnings API](api/public_warnings.md).
+
+- **Warning systems.** ETWS, CMAS, EU-Alert and KPAS in the local language (TS 23.041 table 9.4.1.2.2-1).
+- **Delivery and cancel.** 4G: Write-Replace Warning and Kill (TS 36.413 §8.12). 5G: Write-Replace Warning and PWS Cancel (TS 38.413 §8.9).
+- **PWS restart.** Active warnings are reloaded into a restarted radio (TS 23.007 §15A.1.2, TS 23.527 §7.3).
+
 ## Limitations
 
 - **No home-routed roaming.** Ella Core supports inbound roaming with local breakout only.

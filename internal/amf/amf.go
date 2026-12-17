@@ -25,6 +25,7 @@ import (
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/metrics"
 	"github.com/ellanetworks/core/internal/models"
+	"github.com/ellanetworks/core/internal/pws"
 	"github.com/ellanetworks/core/internal/radioreg"
 	"github.com/ellanetworks/core/internal/roaming"
 	"github.com/ellanetworks/core/internal/serial"
@@ -193,6 +194,7 @@ type AMF struct {
 	SMS                      smsf.Handler
 	IMSVoice                 IMSVoice
 	Emergency                Emergency
+	CBC                      *pws.Distributor
 	EPS                      interworking.EPSPeer
 	HPLMN                    *roaming.AMFHPLMN
 	Roaming                  RoamingStore
