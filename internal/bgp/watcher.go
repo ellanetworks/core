@@ -5,6 +5,7 @@ package bgp
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"net/netip"
 	"time"
@@ -72,28 +73,48 @@ func (b *BGPService) syncRoutes(ctx context.Context) {
 
 // cleanStaleRoutes removes leftover metric-200 routes from a prior crash.
 // Called before the BGP speaker starts so we begin with a clean slate.
-func (b *BGPService) cleanStaleRoutes(ctx context.Context) {
-	managed, err := b.kernel.ListManagedRoutes(ctx, kernel.N6)
+func (b *BGPService) cleanStaleRoutes(ctx context.Context) error {
+	staticRoutes, err := b.loadN6StaticRoutes(ctx)
 	if err != nil {
-		b.logger.Warn("failed to list stale BGP routes", zap.Error(err))
-
-		return
+		return fmt.Errorf("list N6 static routes: %w", err)
 	}
 
-	var count int
+	staticSet := make(map[StaticRoute]struct{}, len(staticRoutes))
+	for _, route := range staticRoutes {
+		staticSet[route] = struct{}{}
+	}
 
-	for _, r := range managed {
-		if r.Priority != bgpRouteMetric {
+	legacy, err := b.kernel.ListManagedRoutes(ctx, kernel.N6)
+	if err != nil {
+		return fmt.Errorf("list legacy Ella routes: %w", err)
+	}
+
+	for _, r := range legacy {
+		if r.Priority != RouteMetric {
 			continue
 		}
 
-		err := b.kernel.DeleteRoute(ctx, r.Destination, r.Gateway, r.Priority, kernel.N6)
-		if err != nil {
-			b.logger.Warn("failed to remove stale BGP route",
-				zap.String("prefix", r.Destination.String()),
-				zap.String("gateway", r.Gateway.String()), zap.Error(err))
-
+		if _, static := staticSet[StaticRoute{Prefix: r.Destination, Gateway: r.Gateway, Metric: r.Priority}]; static {
 			continue
+		}
+
+		if err := b.kernel.DeleteRoute(ctx, r.Destination, r.Gateway, r.Priority, kernel.N6); err != nil {
+			return fmt.Errorf("delete legacy route %s via %s metric %d on N6: %w", r.Destination, r.Gateway, r.Priority, err)
+		}
+
+		b.logger.Info("removed unmatched legacy Ella route",
+			zap.String("prefix", r.Destination.String()), zap.String("gateway", r.Gateway.String()),
+			zap.Int("metric", r.Priority), zap.String("interface", "n6"), zap.Int("table", r.Table))
+	}
+
+	managed, err := b.kernel.ListBGPRoutes(ctx, kernel.N6)
+	if err != nil {
+		return fmt.Errorf("list stale BGP routes: %w", err)
+	}
+
+	for _, r := range managed {
+		if err := b.kernel.DeleteBGPRoute(ctx, r.Destination, r.Gateway, r.Priority, kernel.N6); err != nil {
+			return fmt.Errorf("delete BGP route %s via %s metric %d on N6: %w", r.Destination, r.Gateway, r.Priority, err)
 		}
 
 		b.learnedMu.Lock()
@@ -102,15 +123,22 @@ func (b *BGPService) cleanStaleRoutes(ctx context.Context) {
 		if route, ok := b.learnedRoutes[prefix]; ok && route.gateway == r.Gateway {
 			delete(b.learnedRoutes, prefix)
 		}
-
 		b.learnedMu.Unlock()
 
-		count++
+		b.logger.Info("removed stale BGP route",
+			zap.String("prefix", r.Destination.String()), zap.String("gateway", r.Gateway.String()),
+			zap.Int("metric", r.Priority), zap.String("interface", "n6"), zap.Int("table", r.Table))
 	}
 
-	if count > 0 {
-		b.logger.Info("cleaned stale BGP routes from prior run", zap.Int("count", count))
+	return nil
+}
+
+func (b *BGPService) loadN6StaticRoutes(ctx context.Context) ([]StaticRoute, error) {
+	if b.staticStore == nil {
+		return nil, fmt.Errorf("N6 static route store is not configured")
 	}
+
+	return b.staticStore.ListN6StaticRoutes(ctx)
 }
 
 // removeAllLearnedRoutes removes learned routes from the kernel during Stop().

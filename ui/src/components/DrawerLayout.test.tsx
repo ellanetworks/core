@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Ella Networks Inc.
 // SPDX-License-Identifier: BUSL-1.1
 
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -31,6 +31,26 @@ const renderAt = (path: string) =>
 
 const nav = () => screen.getByRole("navigation", { name: "Main" });
 
+const stubViewportWidth = (width: number) => {
+  const realMatchMedia = window.matchMedia.bind(window);
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string) => {
+    const bounds = [...query.matchAll(/\((min|max)-width:\s*([\d.]+)px\)/g)];
+    if (bounds.length === 0) return realMatchMedia(query);
+    return {
+      matches: bounds.every(([, bound, px]) =>
+        bound === "min" ? width >= Number(px) : width <= Number(px),
+      ),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    } as MediaQueryList;
+  });
+};
+
 const current = () =>
   within(nav())
     .getAllByRole("link")
@@ -38,6 +58,9 @@ const current = () =>
     .map((el) => el.textContent);
 
 describe("DrawerLayout marks the current route for assistive tech", () => {
+  beforeEach(() => stubViewportWidth(1440));
+  afterEach(() => vi.restoreAllMocks());
+
   it("sets aria-current on the exact-match route only", () => {
     renderAt("/dashboard");
 

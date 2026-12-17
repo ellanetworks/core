@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/ellanetworks/core/internal/bgp"
 	"github.com/ellanetworks/core/internal/db"
 	"github.com/ellanetworks/core/internal/kernel"
 )
@@ -211,23 +212,23 @@ func TestReconcileKernelRouting_RemovesStaleRoute(t *testing.T) {
 	}
 }
 
-func TestReconcileKernelRouting_PreservesBGPMetricRoutes(t *testing.T) {
+func TestReconcileKernelRouting_RemovesStaleMetric200StaticRoute(t *testing.T) {
 	dbInstance := newReconcileTestDB(t)
 	k := newRecordingKernel()
 
-	bgpLearned := kernel.ManagedRoute{
+	stale := kernel.ManagedRoute{
 		Destination: netip.MustParsePrefix("172.16.0.0/12"),
 		Gateway:     netip.MustParseAddr("10.0.0.1"),
-		Priority:    bgpRouteMetric,
+		Priority:    bgp.RouteMetric,
 	}
-	k.seedManaged(bgpLearned)
+	k.seedManaged(stale)
 
 	if err := ReconcileKernelRouting(context.Background(), dbInstance, k); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
 
-	if got := len(k.deleted); got != 0 {
-		t.Fatalf("BGP-metric route must not be deleted, but DeleteRoute called %d times: %v", got, k.deleted)
+	if got := len(k.deleted); got != 1 || k.deleted[0].dest != stale.Destination {
+		t.Fatalf("stale static metric-200 route was not deleted: %v", k.deleted)
 	}
 }
 

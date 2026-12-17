@@ -27,8 +27,7 @@ import (
 
 const defaultListenPort int32 = 179
 
-// bgpRouteMetric is the fixed kernel route metric for all BGP-learned routes.
-const bgpRouteMetric = 200
+const RouteMetric = 200
 
 // MaxLearnedRoutesPerPeer is the maximum number of BGP-learned routes installed
 // in the kernel for a single peer, across both address families.
@@ -49,6 +48,16 @@ type learnedRoute struct {
 	prefix  netip.Prefix
 	gateway netip.Addr
 	peer    string // peer address that advertised this route
+}
+
+type StaticRoute struct {
+	Prefix  netip.Prefix
+	Gateway netip.Addr
+	Metric  int
+}
+
+type StaticRouteStore interface {
+	ListN6StaticRoutes(ctx context.Context) ([]StaticRoute, error)
 }
 
 // BGPService manages the embedded BGP speaker.
@@ -77,7 +86,8 @@ type BGPService struct {
 	listenPort  int32
 
 	// Route learning dependencies (optional — nil means route learning is disabled)
-	kernel          kernel.Kernel
+	kernel          kernel.BGPKernel
+	staticStore     StaticRouteStore
 	importStore     ImportPrefixStore
 	filter          *RouteFilter
 	baseFilter      *RouteFilter
@@ -85,18 +95,24 @@ type BGPService struct {
 	blockImports    bool
 
 	// learnedMu protects learnedRoutes. Acquired after mu when both are needed.
-	learnedMu     sync.RWMutex
-	learnedRoutes map[string]learnedRoute // keyed by prefix string e.g. "0.0.0.0/0"
-	cancelPoller  context.CancelFunc
-	pollerDone    chan struct{}
+	learnedMu           sync.RWMutex
+	learnedRoutes       map[string]learnedRoute // keyed by prefix string e.g. "0.0.0.0/0"
+	staticBlocked       map[string]struct{}
+	staticPolicyVersion uint64
+	cancelPoller        context.CancelFunc
+	pollerDone          chan struct{}
 }
 
 // Option configures the BGP service.
 type Option func(*BGPService)
 
 // WithKernel sets the kernel interface for installing learned routes.
-func WithKernel(k kernel.Kernel) Option {
+func WithKernel(k kernel.BGPKernel) Option {
 	return func(b *BGPService) { b.kernel = k }
+}
+
+func WithStaticRouteStore(s StaticRouteStore) Option {
+	return func(b *BGPService) { b.staticStore = s }
 }
 
 // WithImportPrefixStore sets the store for loading per-peer import prefix lists.
@@ -177,7 +193,7 @@ func (b *BGPService) applyFilterLocked(ctx context.Context) {
 		dst := lr.prefix
 
 		if b.filter.overlapsAny(dst) {
-			err := b.kernel.DeleteRoute(ctx, dst, lr.gateway, bgpRouteMetric, kernel.N6)
+			err := b.kernel.DeleteBGPRoute(ctx, dst, lr.gateway, RouteMetric, kernel.N6)
 			if err != nil {
 				b.logger.Warn("failed to remove route rejected by updated filter",
 					zap.String("prefix", prefixStr), zap.Error(err))
@@ -206,6 +222,7 @@ func New(n6AddrV4 netip.Addr, n6AddrV6 netip.Addr, logger *zap.Logger, opts ...O
 		listenPort:    defaultListenPort,
 		paths:         make(map[string]ownedPath),
 		learnedRoutes: make(map[string]learnedRoute),
+		staticBlocked: make(map[string]struct{}),
 	}
 
 	for _, opt := range opts {
@@ -441,7 +458,9 @@ func (b *BGPService) startLocked(ctx context.Context, settings BGPSettings, peer
 
 	// Clean stale BGP routes from a prior crash before starting the speaker.
 	if b.routeLearningEnabled() {
-		b.cleanStaleRoutes(ctx)
+		if err := b.cleanStaleRoutes(ctx); err != nil {
+			return fmt.Errorf("clean stale BGP routes: %w", err)
+		}
 	}
 
 	s := gobgp.NewBgpServer(gobgp.GrpcListenAddress(""))

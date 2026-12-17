@@ -26,6 +26,15 @@ type routeLimitKernel struct {
 	deletions  int
 }
 
+type routeLimitStaticStore struct {
+	routes []StaticRoute
+	err    error
+}
+
+func (s *routeLimitStaticStore) ListN6StaticRoutes(context.Context) ([]StaticRoute, error) {
+	return s.routes, s.err
+}
+
 func (k *routeLimitKernel) ReplaceRoute(_ context.Context, prefix netip.Prefix, gateway netip.Addr, _ int, _ kernel.NetworkInterface) error {
 	if k.failUpdate[prefix.String()] {
 		return errors.New("replace failed")
@@ -49,14 +58,26 @@ func (k *routeLimitKernel) DeleteRoute(_ context.Context, prefix netip.Prefix, _
 }
 
 func (k *routeLimitKernel) ListManagedRoutes(context.Context, kernel.NetworkInterface) ([]kernel.ManagedRoute, error) {
+	return nil, nil
+}
+
+func (k *routeLimitKernel) ListBGPRoutes(context.Context, kernel.NetworkInterface) ([]kernel.ManagedRoute, error) {
 	routes := make([]kernel.ManagedRoute, 0, len(k.routes))
 	for prefix, gateway := range k.routes {
 		routes = append(routes, kernel.ManagedRoute{
-			Destination: netip.MustParsePrefix(prefix), Gateway: gateway, Priority: bgpRouteMetric,
+			Destination: netip.MustParsePrefix(prefix), Gateway: gateway, Priority: RouteMetric,
 		})
 	}
 
 	return routes, nil
+}
+
+func (k *routeLimitKernel) ListRoutes(ctx context.Context, ifKey kernel.NetworkInterface) ([]kernel.ManagedRoute, error) {
+	return k.ListBGPRoutes(ctx, ifKey)
+}
+
+func (k *routeLimitKernel) DeleteBGPRoute(ctx context.Context, prefix netip.Prefix, gateway netip.Addr, metric int, ifKey kernel.NetworkInterface) error {
+	return k.DeleteRoute(ctx, prefix, gateway, metric, ifKey)
 }
 
 func newRouteLimitService() (*BGPService, *routeLimitKernel) {
@@ -66,7 +87,7 @@ func newRouteLimitService() (*BGPService, *routeLimitKernel) {
 	b := New(netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1"), zap.NewNop(),
 		WithKernel(k), WithImportPrefixStore(destinationTestStore{
 			{Prefix: "0.0.0.0/0", MaxLength: 32}, {Prefix: "::/0", MaxLength: 128},
-		}), WithRouteFilter(&RouteFilter{}))
+		}), WithRouteFilter(&RouteFilter{}), WithStaticRouteStore(&routeLimitStaticStore{}))
 	b.peers = []BGPPeer{{ID: 1, Address: "192.0.2.2", RemoteAS: 65001}, {ID: 2, Address: "192.0.2.3", RemoteAS: 65002}}
 	b.running = true
 
@@ -306,10 +327,51 @@ func TestStoppedRouteCleanupRetriesFailedDeletion(t *testing.T) {
 	}
 }
 
+func TestStaticMetric200RoutePreemptsLearnedRoute(t *testing.T) {
+	b, k := newRouteLimitService()
+	route := limitTestRoute("192.0.2.2", false, 0)
+	seedLimitRoute(b, k, route)
+
+	store := &routeLimitStaticStore{routes: []StaticRoute{{Prefix: route.prefix, Gateway: netip.MustParseAddr("192.0.2.9"), Metric: RouteMetric}}}
+	b.staticStore = store
+
+	if err := b.ReleaseStaticConflicts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(k.routes) != 0 || len(b.learnedRoutes) != 0 {
+		t.Fatalf("learned route survived a static-route conflict: kernel=%v learned=%v", k.routes, b.learnedRoutes)
+	}
+
+	routes := map[string][]learnedRoute{route.prefix.String(): {route}}
+	b.reconcileRIBRoutes(t.Context(), routes, true)
+
+	if len(k.routes) != 0 {
+		t.Fatal("an in-flight poll reinstalled a route reserved by a static route")
+	}
+
+	store.routes = nil
+
+	if err := b.ReleaseStaticConflicts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	b.reconcileRIBRoutes(t.Context(), routes, true)
+	assertLimitKernel(t, b, k)
+
+	if len(b.learnedRoutes) != 1 {
+		t.Fatal("BGP learning did not resume after deleting the static route")
+	}
+}
+
 func TestStaleCleanupReleasesRetainedOwnership(t *testing.T) {
 	b, k := newRouteLimitService()
 	seedLimitRoute(b, k, limitTestRoute("192.0.2.2", false, 0))
-	b.cleanStaleRoutes(t.Context())
+
+	if err := b.cleanStaleRoutes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
 	assertLimitKernel(t, b, k)
 
 	if len(b.learnedRoutes) != 0 {
