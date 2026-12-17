@@ -18,6 +18,17 @@ type recordingConn struct {
 	prepares int
 	execs    int
 	queries  int
+	invalid  bool
+}
+
+func (c *recordingConn) IsValid() bool { return !c.invalid }
+
+func (c *recordingConn) ResetSession(context.Context) error {
+	if c.invalid {
+		return driver.ErrBadConn
+	}
+
+	return nil
 }
 
 func (c *recordingConn) Prepare(string) (driver.Stmt, error) {
@@ -75,26 +86,67 @@ func TestPinnedConnUsesDirectExecAndQuery(t *testing.T) {
 	}
 }
 
+func TestPinnedConnRejectsInvalidConn(t *testing.T) {
+	inner := &recordingConn{}
+	connector := &pinnedConnector{conn: inner}
+	ctx := context.Background()
+
+	conn, err := connector.Connect(ctx)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	wrapped := conn.(*noCloseConn)
+
+	if !wrapped.IsValid() {
+		t.Fatal("expected valid conn")
+	}
+
+	if err := wrapped.ResetSession(ctx); err != nil {
+		t.Fatalf("reset session: %v", err)
+	}
+
+	inner.invalid = true
+
+	if wrapped.IsValid() {
+		t.Fatal("expected IsValid to forward the inner conn's invalid state")
+	}
+
+	if err := wrapped.ResetSession(ctx); !errors.Is(err, driver.ErrBadConn) {
+		t.Fatalf("expected ResetSession to forward ErrBadConn, got %v", err)
+	}
+
+	if _, err := connector.Connect(ctx); !errors.Is(err, driver.ErrBadConn) {
+		t.Fatalf("expected Connect to refuse an invalid conn with ErrBadConn, got %v", err)
+	}
+}
+
 func TestPinnedConnForwardsEveryOptionalDriverInterface(t *testing.T) {
 	var conn any = &sqlite3.SQLiteConn{}
 
+	var wrapped any = &noCloseConn{}
+
 	for name, ok := range map[string]bool{
 		"NamedValueChecker": implements[driver.NamedValueChecker](conn),
-		"SessionResetter":   implements[driver.SessionResetter](conn),
-		"Validator":         implements[driver.Validator](conn),
 	} {
 		if ok {
 			t.Errorf("go-sqlite3 now implements driver.%s; noCloseConn must forward it", name)
 		}
 	}
 
-	for name, ok := range map[string]bool{
-		"ExecerContext":      implements[driver.ExecerContext](conn),
-		"QueryerContext":     implements[driver.QueryerContext](conn),
-		"ConnPrepareContext": implements[driver.ConnPrepareContext](conn),
+	for name, ok := range map[string][2]bool{
+		"ExecerContext":      {implements[driver.ExecerContext](conn), implements[driver.ExecerContext](wrapped)},
+		"QueryerContext":     {implements[driver.QueryerContext](conn), implements[driver.QueryerContext](wrapped)},
+		"ConnPrepareContext": {implements[driver.ConnPrepareContext](conn), implements[driver.ConnPrepareContext](wrapped)},
+		"SessionResetter":    {implements[driver.SessionResetter](conn), implements[driver.SessionResetter](wrapped)},
+		"Validator":          {implements[driver.Validator](conn), implements[driver.Validator](wrapped)},
 	} {
-		if !ok {
+		if !ok[0] {
 			t.Errorf("go-sqlite3 no longer implements driver.%s", name)
+		}
+
+		if !ok[1] {
+			t.Errorf("noCloseConn does not forward driver.%s", name)
 		}
 	}
 }
