@@ -5,6 +5,8 @@ package bgp
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/netip"
 	"testing"
 
@@ -32,6 +34,81 @@ func TestPrefixLenFor(t *testing.T) {
 
 	if got := prefixLenFor(netip.MustParseAddr("2001:db8::1")); got != 128 {
 		t.Errorf("prefixLenFor(2001:db8::1) = %d, want 128", got)
+	}
+}
+
+func TestBuildRouteFilterRequiresN6Subnets(t *testing.T) {
+	previous := listInterfaceAddrs
+
+	t.Cleanup(func() { listInterfaceAddrs = previous })
+
+	wantErr := errors.New("interface lookup failed")
+	listInterfaceAddrs = func(string) ([]net.Addr, error) { return nil, wantErr }
+
+	filter, err := BuildRouteFilter(nil, netip.Addr{}, "n6")
+	if !errors.Is(err, wantErr) || filter != nil {
+		t.Fatalf("filter = %v, error = %v, want no filter and lookup error", filter, err)
+	}
+
+	listInterfaceAddrs = func(string) ([]net.Addr, error) {
+		return []net.Addr{
+			&net.IPNet{IP: net.ParseIP("10.60.0.1"), Mask: net.CIDRMask(24, 32)},
+			&net.IPNet{IP: net.ParseIP("2001:db8:60::1"), Mask: net.CIDRMask(64, 128)},
+		}, nil
+	}
+
+	filter, err = BuildRouteFilter(nil, netip.Addr{}, "n6")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, prefix := range []string{"10.60.0.2/32", "2001:db8:60::2/128"} {
+		if !filter.overlapsAny(netip.MustParsePrefix(prefix)) {
+			t.Fatalf("%s is not protected by the N6 subnets", prefix)
+		}
+	}
+}
+
+func TestN6ProtectionSurvivesAnOlderFilterUpdate(t *testing.T) {
+	base := &RouteFilter{RejectPrefixes: []netip.Prefix{netip.MustParsePrefix("10.45.0.0/16")}}
+	b := New(netip.Addr{}, netip.Addr{}, zap.NewNop(), WithRouteFilter(base))
+	b.ProtectN6Subnets(t.Context(), []netip.Prefix{netip.MustParsePrefix("10.60.0.0/24")})
+	b.UpdateFilter(t.Context(), base)
+
+	for _, prefix := range []string{"10.45.0.2/32", "10.60.0.2/32"} {
+		if !b.filter.overlapsAny(netip.MustParsePrefix(prefix)) {
+			t.Fatalf("%s lost safety protection", prefix)
+		}
+	}
+
+	b.BlockRouteImports(t.Context())
+
+	if !b.filter.overlapsAny(netip.MustParsePrefix("192.0.2.2/32")) {
+		t.Fatal("imports were not blocked after N6 lookup failure")
+	}
+
+	b.UpdateFilter(t.Context(), base)
+
+	if !b.filter.overlapsAny(netip.MustParsePrefix("192.0.2.2/32")) {
+		t.Fatal("a settings refresh bypassed the N6 lookup failure")
+	}
+
+	b.ProtectN6Subnets(t.Context(), []netip.Prefix{netip.MustParsePrefix("10.61.0.0/24")})
+
+	if b.filter.overlapsAny(netip.MustParsePrefix("192.0.2.2/32")) || !b.filter.overlapsAny(netip.MustParsePrefix("10.61.0.2/32")) {
+		t.Fatal("imports did not recover with the new N6 subnet")
+	}
+}
+
+func TestN6LookupFailureRemovesLearnedKernelRoutes(t *testing.T) {
+	b, k := newRouteLimitService()
+	route := limitTestRoute("192.0.2.2", false, 0)
+	seedLimitRoute(b, k, route)
+
+	b.BlockRouteImports(t.Context())
+
+	if len(b.learnedRoutes) != 0 || len(k.routes) != 0 {
+		t.Fatalf("learned route remained after N6 lookup failed: learned=%v kernel=%v", b.learnedRoutes, k.routes)
 	}
 }
 
@@ -405,6 +482,18 @@ func (k *destinationTestKernel) ListManagedRoutes(context.Context, kernel.Networ
 	return k.managed, nil
 }
 
+func (k *destinationTestKernel) ListBGPRoutes(context.Context, kernel.NetworkInterface) ([]kernel.ManagedRoute, error) {
+	return nil, nil
+}
+
+func (k *destinationTestKernel) ListRoutes(context.Context, kernel.NetworkInterface) ([]kernel.ManagedRoute, error) {
+	return nil, nil
+}
+
+func (k *destinationTestKernel) DeleteBGPRoute(ctx context.Context, dst netip.Prefix, gw netip.Addr, metric int, ifKey kernel.NetworkInterface) error {
+	return k.DeleteRoute(ctx, dst, gw, metric, ifKey)
+}
+
 type destinationTestStore []ImportPrefixEntry
 
 func (s destinationTestStore) ListImportPrefixes(context.Context, int) ([]ImportPrefixEntry, error) {
@@ -483,6 +572,7 @@ func newDestinationTestService(t *testing.T) (*BGPService, *destinationTestKerne
 	k := &destinationTestKernel{}
 	b := New(netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1"), zap.NewNop(),
 		WithKernel(k),
+		WithStaticRouteStore(&routeLimitStaticStore{}),
 		WithImportPrefixStore(destinationTestStore{{Prefix: "::/0", MaxLength: 128}}),
 		WithRouteFilter(&RouteFilter{
 			RejectPrefixes: BuildRejectPrefixes([]netip.Prefix{
@@ -645,11 +735,13 @@ func TestCleanStaleRoutes_PreviouslyMappedDestinations(t *testing.T) {
 	b, k := newDestinationTestService(t)
 	prefix := netip.MustParsePrefix("192.0.2.99/32")
 	k.managed = []kernel.ManagedRoute{
-		{Destination: prefix, Gateway: netip.MustParseAddr("2001:db8::2"), Priority: bgpRouteMetric},
+		{Destination: prefix, Gateway: netip.MustParseAddr("2001:db8::2"), Priority: RouteMetric},
 		{Destination: netip.MustParsePrefix("192.0.2.0/24"), Priority: 100},
 	}
 
-	b.cleanStaleRoutes(t.Context())
+	if err := b.cleanStaleRoutes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 
 	if len(k.deleted) != 1 || k.deleted[0] != prefix {
 		t.Fatalf("unexpected stale route deletions: %v", k.deleted)

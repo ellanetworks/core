@@ -107,9 +107,9 @@ func TestReconcileN6AddressesAppliesAcquiredAddresses(t *testing.T) {
 	var announced []netip.Addr
 
 	stubInterfaceIPs(t, "192.0.2.10", "2001:db8::10")
-	reconcileN6Addresses("n6eth0", svc, func(v4 netip.Addr) {
+	reconcileN6Addresses(t.Context(), "n6eth0", svc, func(v4 netip.Addr) {
 		announced = append(announced, v4)
-	})
+	}, nil, nil)
 
 	v4, v6 := svc.N6Addresses()
 	if v4.String() != "192.0.2.10" || v6.String() != "2001:db8::10" {
@@ -130,7 +130,7 @@ func TestReconcileN6AddressesAppliesLostAddresses(t *testing.T) {
 	// Only IPv6 goes away: the watcher must not clear the address that is
 	// still assigned.
 	stubInterfaceIPs(t, "192.0.2.10", "")
-	reconcileN6Addresses("n6eth0", svc, nil)
+	reconcileN6Addresses(t.Context(), "n6eth0", svc, nil, nil, nil)
 
 	v4, v6 := svc.N6Addresses()
 	if v4.String() != "192.0.2.10" {
@@ -139,6 +139,58 @@ func TestReconcileN6AddressesAppliesLostAddresses(t *testing.T) {
 
 	if v6.IsValid() {
 		t.Fatalf("IPv6 = %v, want empty", v6)
+	}
+}
+
+func TestReconcileN6AddressesRefreshesFilterBeforeNextHop(t *testing.T) {
+	old := netip.MustParseAddr("192.0.2.10")
+	svc := bgp.New(old, netip.Addr{}, zap.NewNop())
+
+	stubInterfaceIPs(t, "192.0.2.11", "")
+
+	refreshes := 0
+	refresh := func(context.Context) error {
+		refreshes++
+
+		v4, _ := svc.N6Addresses()
+		if v4 != old && refreshes == 1 {
+			t.Fatal("N6 next hop changed before the filter refresh")
+		}
+
+		return nil
+	}
+
+	reconcileN6Addresses(t.Context(), "", svc, nil, refresh, nil)
+
+	if refreshes != 1 {
+		t.Fatalf("filter refreshed %d times, want 1", refreshes)
+	}
+
+	reconcileN6Addresses(t.Context(), "", svc, nil, refresh, nil)
+
+	if refreshes != 2 {
+		t.Fatalf("filter refreshed %d times with unchanged addresses, want 2", refreshes)
+	}
+}
+
+func TestReconcileN6AddressesWakesSettingsAfterNextHopChange(t *testing.T) {
+	svc := bgp.New(netip.MustParseAddr("192.0.2.10"), netip.Addr{}, zap.NewNop())
+
+	stubInterfaceIPs(t, "192.0.2.11", "")
+
+	wakeups := 0
+
+	reconcileN6Addresses(t.Context(), "", svc, nil, nil, func() {
+		v4, _ := svc.N6Addresses()
+		if v4 != netip.MustParseAddr("192.0.2.11") {
+			t.Fatalf("settings woken before N6 next-hop update: %s", v4)
+		}
+
+		wakeups++
+	})
+
+	if wakeups != 1 {
+		t.Fatalf("settings wakeups = %d, want 1", wakeups)
 	}
 }
 
@@ -153,7 +205,7 @@ func TestWatchN6StreamReadsTheInterfaceOnEntry(t *testing.T) {
 
 	// No update is ever sent and the backstop is a minute away, so only an
 	// entry reconcile can populate the addresses.
-	stopped := watchN6Stream(ctx, make(chan struct{}), make(chan netlink.AddrUpdate), "n6eth0", svc, nil)
+	stopped := watchN6Stream(ctx, make(chan struct{}), make(chan netlink.AddrUpdate), "n6eth0", svc, nil, nil, nil)
 	if !stopped {
 		t.Fatal("watchN6Stream should report a clean stop when the context is cancelled")
 	}
@@ -270,9 +322,9 @@ func TestReconcileN6AddressesDoesNotAnnounceAMissingIPv4(t *testing.T) {
 	svc.SetListenPort(-1)
 
 	stubInterfaceIPs(t, "", "")
-	reconcileN6Addresses("n6eth0", svc, func(v4 netip.Addr) {
+	reconcileN6Addresses(t.Context(), "n6eth0", svc, func(v4 netip.Addr) {
 		t.Fatalf("callback ran with %v while the interface has no IPv4 address", v4)
-	})
+	}, nil, nil)
 }
 
 // A node that had no N6 address at startup has BGP enabled with no router ID.

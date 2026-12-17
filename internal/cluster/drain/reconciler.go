@@ -37,18 +37,11 @@ type Offloader interface {
 	RemainingOffloadable() int
 }
 
-type BGPSpeaker interface {
-	IsRunning() bool
-	Stop() error
-	Restart(ctx context.Context) error
-}
-
 type Store interface {
 	RaftID() string
 	ClusterEnabled() bool
 	IsLeader() bool
 	LeadershipTransfer() error
-	IsBGPEnabled(ctx context.Context) (bool, error)
 	GetClusterMember(ctx context.Context, nodeID string) (*db.ClusterMember, error)
 	ListClusterMembers(ctx context.Context) ([]db.ClusterMember, error)
 	SetDrainState(ctx context.Context, nodeID string, state string) (string, error)
@@ -57,7 +50,6 @@ type Store interface {
 type Reconciler struct {
 	store    Store
 	nfs      []Eligibility
-	bgp      BGPSpeaker
 	wakeup   <-chan struct{}
 	backstop time.Duration
 	deadline time.Duration
@@ -68,11 +60,10 @@ type Reconciler struct {
 	drainingSince time.Time
 }
 
-func New(store Store, bgp BGPSpeaker, wakeup <-chan struct{}, nfs ...Eligibility) *Reconciler {
+func New(store Store, wakeup <-chan struct{}, nfs ...Eligibility) *Reconciler {
 	return &Reconciler{
 		store:    store,
 		nfs:      nfs,
-		bgp:      bgp,
 		wakeup:   wakeup,
 		backstop: reconcileBackstop,
 		deadline: DefaultDeadline,
@@ -150,8 +141,6 @@ func (r *Reconciler) Reconcile(ctx context.Context) {
 		nf.SetEligible(ctx, eligible)
 	}
 
-	r.reconcileBGP(ctx, eligible)
-
 	if !eligible {
 		r.yieldLeadership()
 	}
@@ -192,35 +181,6 @@ func (r *Reconciler) localState(ctx context.Context) (string, bool) {
 	}
 
 	return member.DrainState, true
-}
-
-func (r *Reconciler) reconcileBGP(ctx context.Context, eligible bool) {
-	if r.bgp == nil {
-		return
-	}
-
-	if !eligible {
-		if r.bgp.IsRunning() {
-			if err := r.bgp.Stop(); err != nil {
-				logger.EllaLog.Warn("drain reconcile: BGP stop failed", zap.Error(err))
-			}
-		}
-
-		return
-	}
-
-	if r.bgp.IsRunning() {
-		return
-	}
-
-	enabled, err := r.store.IsBGPEnabled(ctx)
-	if err != nil || !enabled {
-		return
-	}
-
-	if err := r.bgp.Restart(ctx); err != nil {
-		logger.EllaLog.Warn("drain reconcile: BGP restart failed", zap.Error(err))
-	}
 }
 
 func (r *Reconciler) sweep(ctx context.Context) {

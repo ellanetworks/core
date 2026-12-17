@@ -36,6 +36,7 @@ type SettingsStore interface {
 	// network on every slice and none has an IPv6 pool; the reconciler
 	// maps that to advertising-off since no UE route would be reachable.
 	NATOnEveryDataNetwork(ctx context.Context) (bool, error)
+	DrainEligible(ctx context.Context) (bool, error)
 }
 
 // SettingsService is the narrow view the reconciler needs over a
@@ -44,6 +45,7 @@ type SettingsService interface {
 	IsRunning() bool
 	Start(ctx context.Context, settings BGPSettings, peers []BGPPeer, advertising bool) error
 	Stop() error
+	CleanupStoppedRoutes(ctx context.Context)
 	Reconfigure(ctx context.Context, settings BGPSettings, peers []BGPPeer) error
 	SetAdvertising(advertising bool)
 	UpdateFilter(ctx context.Context, filter *RouteFilter)
@@ -64,12 +66,15 @@ type FilterBuilder func(ctx context.Context) (*RouteFilter, error)
 // Reconfigure all touch live BGP sessions, so unconditional
 // re-application would interrupt established peerings.
 type SettingsReconciler struct {
-	service       SettingsService
-	store         SettingsStore
-	filterBuilder FilterBuilder
-	wakeup        <-chan struct{}
-	backstop      time.Duration
-	log           *zap.Logger
+	service            SettingsService
+	store              SettingsStore
+	filterBuilder      FilterBuilder
+	wakeup             <-chan struct{}
+	topologyWakeup     <-chan struct{}
+	onAdvertisingReady func()
+	backstop           time.Duration
+	cleanupInterval    time.Duration
+	log                *zap.Logger
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -89,13 +94,22 @@ type SettingsReconciler struct {
 // only the backstop sweep fires).
 func NewSettingsReconciler(service SettingsService, store SettingsStore, filterBuilder FilterBuilder, wakeup <-chan struct{}) *SettingsReconciler {
 	return &SettingsReconciler{
-		service:       service,
-		store:         store,
-		filterBuilder: filterBuilder,
-		wakeup:        wakeup,
-		backstop:      defaultSettingsReconcileBackstop,
-		log:           logger.Scope("BGP/settings-reconciler"),
+		service:         service,
+		store:           store,
+		filterBuilder:   filterBuilder,
+		wakeup:          wakeup,
+		backstop:        defaultSettingsReconcileBackstop,
+		cleanupInterval: ribPollInterval,
+		log:             logger.Scope("BGP/settings-reconciler"),
 	}
+}
+
+func (r *SettingsReconciler) SetAdvertisingReadyTrigger(trigger func()) {
+	r.onAdvertisingReady = trigger
+}
+
+func (r *SettingsReconciler) SetTopologyWakeup(wakeup <-chan struct{}) {
+	r.topologyWakeup = wakeup
 }
 
 // Start launches the background goroutine. Subsequent calls without a
@@ -159,12 +173,19 @@ func (r *SettingsReconciler) loop(ctx context.Context, done chan struct{}) {
 	backstop := time.NewTicker(r.backstop)
 	defer backstop.Stop()
 
+	cleanup := time.NewTicker(r.cleanupInterval)
+	defer cleanup.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-r.wakeup:
+		case <-r.topologyWakeup:
 		case <-backstop.C:
+		case <-cleanup.C:
+			r.service.CleanupStoppedRoutes(ctx)
+			continue
 		}
 
 		if err := r.Reconcile(ctx); err != nil {
@@ -187,6 +208,19 @@ func (r *SettingsReconciler) Reconcile(ctx context.Context) (err error) {
 
 		span.End()
 	}()
+
+	eligible, err := r.store.DrainEligible(ctx)
+	if err != nil || !eligible {
+		if r.service.IsRunning() {
+			if stopErr := r.service.Stop(); stopErr != nil {
+				return fmt.Errorf("stop: %w", stopErr)
+			}
+		}
+
+		if err != nil {
+			return fmt.Errorf("read local drain eligibility: %w", err)
+		}
+	}
 
 	desiredSettings, err := r.store.GetSettings(ctx)
 	if err != nil {
@@ -211,7 +245,32 @@ func (r *SettingsReconciler) Reconcile(ctx context.Context) (err error) {
 	prevSettings := r.appliedSettings
 	prevPeers := clonePeers(r.appliedPeers)
 	prevAdvertising := r.appliedAdvertising
+	prevFilter := r.appliedFilter
 	r.stateMu.Unlock()
+
+	var nextFilter *RouteFilter
+
+	if r.filterBuilder != nil {
+		f, buildErr := r.filterBuilder(ctx)
+		if buildErr != nil {
+			if !desiredSettings.Enabled && r.service.IsRunning() {
+				if stopErr := r.service.Stop(); stopErr != nil {
+					return fmt.Errorf("stop: %w", stopErr)
+				}
+			}
+
+			return fmt.Errorf("build filter: %w", buildErr)
+		}
+
+		nextFilter = f
+
+		if !filtersEqual(prevFilter, nextFilter) {
+			r.service.UpdateFilter(ctx, nextFilter)
+			r.log.Info("updated BGP route filter from reconcile")
+		}
+	}
+
+	started := false
 
 	switch {
 	case !desiredSettings.Enabled && r.service.IsRunning():
@@ -221,16 +280,18 @@ func (r *SettingsReconciler) Reconcile(ctx context.Context) (err error) {
 
 		r.log.Info("stopped BGP service from reconcile")
 
-	case desiredSettings.Enabled && !r.service.IsRunning():
+	case desiredSettings.Enabled && eligible && !r.service.IsRunning():
 		if err := r.service.Start(ctx, desiredSettings, desiredPeers, advertising); err != nil {
 			return fmt.Errorf("start: %w", err)
 		}
+
+		started = true
 
 		r.log.Info("started BGP service from reconcile",
 			zap.Int("peer_count", len(desiredPeers)),
 			zap.Bool("advertising", advertising))
 
-	case desiredSettings.Enabled && r.service.IsRunning():
+	case desiredSettings.Enabled && eligible && r.service.IsRunning():
 		settingsChanged := !hadApplied || prevSettings != desiredSettings
 		peersChanged := !hadApplied || !peersEqual(prevPeers, desiredPeers)
 
@@ -254,25 +315,9 @@ func (r *SettingsReconciler) Reconcile(ctx context.Context) (err error) {
 			r.service.SetAdvertising(advertising)
 			r.log.Info("set BGP advertising flag from reconcile", zap.Bool("advertising", advertising))
 		}
-	}
 
-	var nextFilter *RouteFilter
-
-	if r.filterBuilder != nil {
-		f, err := r.filterBuilder(ctx)
-		if err != nil {
-			return fmt.Errorf("build filter: %w", err)
-		}
-
-		nextFilter = f
-
-		r.stateMu.Lock()
-		prevFilter := r.appliedFilter
-		r.stateMu.Unlock()
-
-		if !filtersEqual(prevFilter, nextFilter) {
-			r.service.UpdateFilter(ctx, nextFilter)
-			r.log.Info("updated BGP route filter from reconcile")
+		if advertising && (started || prevAdvertising == nil || !*prevAdvertising) && r.onAdvertisingReady != nil {
+			r.onAdvertisingReady()
 		}
 	}
 

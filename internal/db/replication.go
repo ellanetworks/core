@@ -249,7 +249,12 @@ type pinnedConnector struct {
 }
 
 func (c *pinnedConnector) Connect(context.Context) (driver.Conn, error) {
-	return &noCloseConn{Conn: c.conn}, nil
+	conn := &noCloseConn{Conn: c.conn}
+	if !conn.IsValid() {
+		return nil, driver.ErrBadConn
+	}
+
+	return conn, nil
 }
 
 func (c *pinnedConnector) Driver() driver.Driver {
@@ -270,10 +275,30 @@ var (
 	_ driver.ExecerContext      = (*noCloseConn)(nil)
 	_ driver.QueryerContext     = (*noCloseConn)(nil)
 	_ driver.ConnPrepareContext = (*noCloseConn)(nil)
+	_ driver.SessionResetter    = (*noCloseConn)(nil)
+	_ driver.Validator          = (*noCloseConn)(nil)
 )
 
 func (c *noCloseConn) Close() error {
 	return nil
+}
+
+func (c *noCloseConn) ResetSession(ctx context.Context) error {
+	r, ok := c.Conn.(driver.SessionResetter)
+	if !ok {
+		return nil
+	}
+
+	return r.ResetSession(ctx)
+}
+
+func (c *noCloseConn) IsValid() bool {
+	v, ok := c.Conn.(driver.Validator)
+	if !ok {
+		return true
+	}
+
+	return v.IsValid()
 }
 
 func (c *noCloseConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {

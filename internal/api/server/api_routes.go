@@ -100,7 +100,7 @@ func ListRoutes(dbInstance *db.Database, bgpService *bgp.BGPService) http.Handle
 				Destination: lr.Prefix,
 				Gateway:     lr.NextHop,
 				Interface:   "n6",
-				Metric:      200,
+				Metric:      bgp.RouteMetric,
 				Source:      "bgp",
 			})
 		}

@@ -4,9 +4,19 @@
 package bgp
 
 import (
+	"fmt"
 	"net"
 	"net/netip"
 )
+
+var listInterfaceAddrs = func(name string) ([]net.Addr, error) {
+	iface, err := net.InterfaceByName(name)
+	if err != nil {
+		return nil, err
+	}
+
+	return iface.Addrs()
+}
 
 // RouteFilter holds hard-coded safety rejection prefixes.
 // Any received route that overlaps with a reject prefix is dropped
@@ -118,7 +128,12 @@ func BuildRejectPrefixes(subnets []netip.Prefix) []netip.Prefix {
 //   - uePools: UE IP pool CIDRs from all data networks
 //   - n3Addr: N3 interface IP address (added as /32 for IPv4, /128 for IPv6), may be invalid
 //   - n6IfName: N6 interface name (its IPv4 and IPv6 subnets are added)
-func BuildRouteFilter(uePools []netip.Prefix, n3Addr netip.Addr, n6IfName string) *RouteFilter {
+func BuildRouteFilter(uePools []netip.Prefix, n3Addr netip.Addr, n6IfName string) (*RouteFilter, error) {
+	n6Subnets, err := InterfaceSubnets(n6IfName)
+	if err != nil {
+		return nil, err
+	}
+
 	var subnets []netip.Prefix
 
 	subnets = append(subnets, uePools...)
@@ -127,10 +142,32 @@ func BuildRouteFilter(uePools []netip.Prefix, n3Addr netip.Addr, n6IfName string
 		subnets = append(subnets, netip.PrefixFrom(n3Addr, prefixLenFor(n3Addr)))
 	}
 
-	subnets = append(subnets, InterfaceIPv4Subnets(n6IfName)...)
-	subnets = append(subnets, InterfaceIPv6Subnets(n6IfName)...)
+	subnets = append(subnets, n6Subnets...)
 
-	return &RouteFilter{RejectPrefixes: BuildRejectPrefixes(subnets)}
+	return &RouteFilter{RejectPrefixes: BuildRejectPrefixes(subnets)}, nil
+}
+
+func InterfaceSubnets(ifName string) ([]netip.Prefix, error) {
+	if ifName == "" {
+		return nil, nil
+	}
+
+	addrs, err := listInterfaceAddrs(ifName)
+	if err != nil {
+		return nil, fmt.Errorf("list addresses on %s: %w", ifName, err)
+	}
+
+	subnets := make([]netip.Prefix, 0, len(addrs))
+	for _, addr := range addrs {
+		prefix, err := netip.ParsePrefix(addr.String())
+		if err != nil {
+			return nil, fmt.Errorf("parse address %s on %s: %w", addr, ifName, err)
+		}
+
+		subnets = append(subnets, prefix.Masked())
+	}
+
+	return subnets, nil
 }
 
 // prefixLenFor returns the appropriate prefix length for an address:
@@ -146,26 +183,16 @@ func prefixLenFor(addr netip.Addr) int {
 // InterfaceIPv6Subnets returns the IPv6 subnets configured on the named
 // network interface.
 func InterfaceIPv6Subnets(ifName string) []netip.Prefix {
-	iface, err := net.InterfaceByName(ifName)
-	if err != nil {
-		return nil
-	}
-
-	addrs, err := iface.Addrs()
+	all, err := InterfaceSubnets(ifName)
 	if err != nil {
 		return nil
 	}
 
 	var subnets []netip.Prefix
 
-	for _, addr := range addrs {
-		p, err := netip.ParsePrefix(addr.String())
-		if err != nil {
-			continue
-		}
-
+	for _, p := range all {
 		if p.Addr().Is6() {
-			subnets = append(subnets, p.Masked())
+			subnets = append(subnets, p)
 		}
 	}
 
@@ -175,26 +202,16 @@ func InterfaceIPv6Subnets(ifName string) []netip.Prefix {
 // InterfaceIPv4Subnets returns the IPv4 subnets configured on the named
 // network interface.
 func InterfaceIPv4Subnets(ifName string) []netip.Prefix {
-	iface, err := net.InterfaceByName(ifName)
-	if err != nil {
-		return nil
-	}
-
-	addrs, err := iface.Addrs()
+	all, err := InterfaceSubnets(ifName)
 	if err != nil {
 		return nil
 	}
 
 	var subnets []netip.Prefix
 
-	for _, addr := range addrs {
-		p, err := netip.ParsePrefix(addr.String())
-		if err != nil {
-			continue
-		}
-
+	for _, p := range all {
 		if p.Addr().Is4() {
-			subnets = append(subnets, p.Masked())
+			subnets = append(subnets, p)
 		}
 	}
 

@@ -58,7 +58,7 @@ func lookupN6Addresses(n6IfName string) (netip.Addr, netip.Addr) {
 // watchN6Addresses keeps the BGP next-hops aligned with the N6 interface.
 // onIPv4Available, when set, is called after every change that leaves the
 // interface with an IPv4 address. It may be nil.
-func watchN6Addresses(ctx context.Context, n6IfName string, bgpService *bgp.BGPService, onIPv4Available func(netip.Addr)) {
+func watchN6Addresses(ctx context.Context, n6IfName string, bgpService *bgp.BGPService, onIPv4Available func(netip.Addr), refreshFilter func(context.Context) error, wakeSettings func()) {
 	backoff := n6WatchRetryInterval
 
 	for {
@@ -66,14 +66,16 @@ func watchN6Addresses(ctx context.Context, n6IfName string, bgpService *bgp.BGPS
 		done := make(chan struct{})
 
 		if err := netlink.AddrSubscribe(updates, done); err != nil {
+			bgpService.BlockRouteImports(ctx)
 			logger.EllaLog.Error("Netlink address subscription failed; retrying", zap.Error(err), zap.Duration("retry_in", backoff))
 		} else {
 			backoff = n6WatchRetryInterval
 
-			if watchN6Stream(ctx, done, updates, n6IfName, bgpService, onIPv4Available) {
+			if watchN6Stream(ctx, done, updates, n6IfName, bgpService, onIPv4Available, refreshFilter, wakeSettings) {
 				return
 			}
 
+			bgpService.BlockRouteImports(ctx)
 			logger.EllaLog.Warn("Netlink address subscription ended; resubscribing", zap.Duration("retry_in", backoff))
 		}
 
@@ -87,13 +89,13 @@ func watchN6Addresses(ctx context.Context, n6IfName string, bgpService *bgp.BGPS
 	}
 }
 
-func watchN6Stream(ctx context.Context, done chan struct{}, updates chan netlink.AddrUpdate, n6IfName string, bgpService *bgp.BGPService, onIPv4Available func(netip.Addr)) bool {
+func watchN6Stream(ctx context.Context, done chan struct{}, updates chan netlink.AddrUpdate, n6IfName string, bgpService *bgp.BGPService, onIPv4Available func(netip.Addr), refreshFilter func(context.Context) error, wakeSettings func()) bool {
 	defer close(done)
 
 	backstop := time.NewTicker(n6WatchBackstopInterval)
 	defer backstop.Stop()
 
-	reconcileN6Addresses(n6IfName, bgpService, onIPv4Available)
+	reconcileN6Addresses(ctx, n6IfName, bgpService, onIPv4Available, refreshFilter, wakeSettings)
 
 	drain := func() bool {
 		for {
@@ -117,30 +119,51 @@ func watchN6Stream(ctx context.Context, done chan struct{}, updates chan netlink
 				return false
 			}
 
-			reconcileN6Addresses(n6IfName, bgpService, onIPv4Available)
+			reconcileN6Addresses(ctx, n6IfName, bgpService, onIPv4Available, refreshFilter, wakeSettings)
 		case <-backstop.C:
-			reconcileN6Addresses(n6IfName, bgpService, onIPv4Available)
+			reconcileN6Addresses(ctx, n6IfName, bgpService, onIPv4Available, refreshFilter, wakeSettings)
 		}
 	}
 }
 
-func reconcileN6Addresses(n6IfName string, bgpService *bgp.BGPService, onIPv4Available func(netip.Addr)) {
+func reconcileN6Addresses(ctx context.Context, n6IfName string, bgpService *bgp.BGPService, onIPv4Available func(netip.Addr), refreshFilter func(context.Context) error, wakeSettings func()) {
+	if err := bgpService.ReconcileVRF(ctx); err != nil {
+		logger.EllaLog.Warn("BGP routing domain is unavailable or changed", zap.Error(err))
+	}
+
+	if refreshFilter != nil {
+		subnets, err := bgp.InterfaceSubnets(n6IfName)
+		if err != nil {
+			bgpService.BlockRouteImports(ctx)
+			logger.EllaLog.Warn("Failed to read N6 subnets; BGP route learning is blocked", zap.Error(err))
+		} else {
+			bgpService.ProtectN6Subnets(ctx, subnets)
+		}
+
+		if err := refreshFilter(ctx); err != nil {
+			logger.EllaLog.Warn("Failed to refresh BGP route safety filter", zap.Error(err))
+		}
+	}
+
 	curV4, curV6 := bgpService.N6Addresses()
-
 	v4, v6 := lookupN6Addresses(n6IfName)
-	if v4 == curV4 && v6 == curV6 {
-		return
+
+	changed := v4 != curV4 || v6 != curV6
+	if changed {
+		logN6AddressChange(n6IfName, "IPv4", curV4, v4)
+		logN6AddressChange(n6IfName, "IPv6", curV6, v6)
+
+		if err := bgpService.UpdateN6Addresses(v4, v6); err != nil {
+			logger.EllaLog.Warn("Failed to apply new N6 addresses to BGP", zap.Error(err))
+		}
+
+		if v4.IsValid() && onIPv4Available != nil {
+			onIPv4Available(v4)
+		}
 	}
 
-	logN6AddressChange(n6IfName, "IPv4", curV4, v4)
-	logN6AddressChange(n6IfName, "IPv6", curV6, v6)
-
-	if err := bgpService.UpdateN6Addresses(v4, v6); err != nil {
-		logger.EllaLog.Warn("Failed to apply new N6 addresses to BGP", zap.Error(err))
-	}
-
-	if v4.IsValid() && onIPv4Available != nil {
-		onIPv4Available(v4)
+	if wakeSettings != nil && (changed || !bgpService.IsRunning()) {
+		wakeSettings()
 	}
 }
 
