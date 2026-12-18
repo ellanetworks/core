@@ -5,9 +5,11 @@ package gnb
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"time"
 
 	"github.com/ellanetworks/core/internal/tester/gnb"
@@ -33,6 +35,7 @@ type scaleParams struct {
 	PingInterval     time.Duration
 	PingAddress      string
 	Timeout          time.Duration
+	SessionsOut      string
 }
 
 func init() {
@@ -50,6 +53,7 @@ func init() {
 			fs.DurationVar(&p.PingInterval, "ping-interval", 0, "during --hold, every UE pings --ping-address at this mean interval, jittered by ±50%; 0 disables")
 			fs.StringVar(&p.PingAddress, "ping-address", "10.6.0.3", "data network host that answers ICMP echo")
 			fs.DurationVar(&p.Timeout, "timeout", 2*time.Minute, "per-procedure timeout")
+			fs.StringVar(&p.SessionsOut, "sessions-out", "", "write every established session as JSON to this file")
 
 			return p
 		},
@@ -131,6 +135,12 @@ func runScale(ctx context.Context, env scenarios.Env, p *scaleParams) error {
 		zap.Int("ues", p.UEs), zap.Int("gnbs", len(radios)), zap.Duration("elapsed", elapsed),
 		zap.Float64("per_second", float64(p.UEs)/elapsed.Seconds()),
 	}, scenarios.LatencyFields(latencies)...)...)
+
+	if p.SessionsOut != "" {
+		if err := writeScaleSessions(p.SessionsOut, ues); err != nil {
+			return err
+		}
+	}
 
 	if p.ProbeEvery > 0 {
 		if err := probeScaleUEs(ctx, ues, p); err != nil {
@@ -329,4 +339,43 @@ func expectCapacityReject(g *gnb.GnodeB, p *scaleParams, index int) (*scaleUE, e
 	logger.Logger.Info("PDU session over capacity rejected", zap.Int("sessions", p.ExpectCapacityAt), zap.Uint8("cause", uint8(reject.Cause)), zap.Duration("backoff", backoff))
 
 	return s, nil
+}
+
+type scaleSession struct {
+	SUPI   string `json:"supi"`
+	GnbN3  string `json:"gnb_n3"`
+	UPF    string `json:"upf"`
+	UEIP   string `json:"ue_ip"`
+	ULTEID uint32 `json:"ul_teid"`
+	DLTEID uint32 `json:"dl_teid"`
+	QFI    uint8  `json:"qfi"`
+}
+
+func writeScaleSessions(path string, ues []*scaleUE) error {
+	out := make([]scaleSession, len(ues))
+
+	for i, s := range ues {
+		out[i] = scaleSession{
+			SUPI:   s.ue.UeSecurity.Supi,
+			GnbN3:  s.gnb.N3Address.String(),
+			UPF:    s.session.UpfAddress,
+			UEIP:   s.session.UEIPv4,
+			ULTEID: s.session.ULTEID,
+			DLTEID: s.session.DLTEID,
+			QFI:    s.session.QFI,
+		}
+	}
+
+	b, err := json.Marshal(out)
+	if err != nil {
+		return err
+	}
+
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		return fmt.Errorf("write sessions: %w", err)
+	}
+
+	logger.Logger.Info("sessions written", zap.String("path", path), zap.Int("sessions", len(out)))
+
+	return nil
 }
