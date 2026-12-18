@@ -7801,13 +7801,13 @@ components:
           type: array
           items:
             type: string
-        port:
+        ngap_port:
           type: integer
         s1ap_port:
           type: integer
         interface:
           type: string
-      required: [addresses, port, s1ap_port]
+      required: [addresses, ngap_port, s1ap_port]
 
     N3Interface:
       type: object

@@ -149,7 +149,7 @@ func TestValidConfigSuccess(t *testing.T) {
 				t.Fatalf("N2 interface address was not configured correctly, expected %s, got %s", tc.n2IP, conf.Interfaces.N2.Address)
 			}
 
-			if conf.Interfaces.N2.Port != 38412 {
+			if conf.Interfaces.N2.NGAPPort != 38412 {
 				t.Fatalf("N2 port was not configured correctly")
 			}
 
@@ -223,7 +223,7 @@ func TestValidConfigNoTLSSuccess(t *testing.T) {
 		t.Fatalf("Error occurred: %s", err)
 	}
 
-	if conf.Interfaces.N2.Port != 38412 {
+	if conf.Interfaces.N2.NGAPPort != 38412 {
 		t.Fatalf("N2 port was not configured correctly")
 	}
 
@@ -327,8 +327,8 @@ datapath:
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			if conf.Interfaces.N2.Port != tc.wantNGAP {
-				t.Errorf("NGAP port = %d, want %d", conf.Interfaces.N2.Port, tc.wantNGAP)
+			if conf.Interfaces.N2.NGAPPort != tc.wantNGAP {
+				t.Errorf("NGAP port = %d, want %d", conf.Interfaces.N2.NGAPPort, tc.wantNGAP)
 			}
 
 			if conf.Interfaces.N2.S1APPort != tc.wantS1AP {

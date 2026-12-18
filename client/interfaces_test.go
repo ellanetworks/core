@@ -17,7 +17,7 @@ func TestListNetworkInterfaces_Success(t *testing.T) {
 			StatusCode: 200,
 			Headers:    http.Header{},
 			Result: []byte(`{
-				"n2": {"addresses": ["10.0.0.2"], "port": 38412, "s1ap_port": 36412, "interface": "eth0"},
+				"n2": {"addresses": ["10.0.0.2"], "ngap_port": 38412, "s1ap_port": 36412, "interface": "eth0"},
 				"n3": {"name": "eth1", "addresses": ["10.0.0.3"], "external_address": "1.2.3.4"},
 				"n6": {"name": "eth2", "addresses": ["10.0.0.6"]},
 				"api": {"addresses": ["10.0.0.1"], "port": 5002},
@@ -41,8 +41,8 @@ func TestListNetworkInterfaces_Success(t *testing.T) {
 		t.Errorf("expected N3 external address 1.2.3.4, got: %s", ifs.N3.ExternalAddress)
 	}
 
-	if ifs.N2.Port != 38412 || ifs.N2.S1APPort != 36412 {
-		t.Errorf("expected N2 ports 38412 and 36412, got: %d and %d", ifs.N2.Port, ifs.N2.S1APPort)
+	if ifs.N2.NGAPPort != 38412 || ifs.N2.S1APPort != 36412 {
+		t.Errorf("expected N2 ports 38412 and 36412, got: %d and %d", ifs.N2.NGAPPort, ifs.N2.S1APPort)
 	}
 
 	if ifs.API.Port != 5002 {

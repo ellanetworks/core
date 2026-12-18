@@ -109,7 +109,8 @@ export default function InterfacesTab() {
                 </Typography>
               )}
               <Typography variant="body2" color="textSecondary">
-                NGAP Port: <strong>{interfacesInfo.n2?.port ?? "—"}</strong>
+                NGAP Port:{" "}
+                <strong>{interfacesInfo.n2?.ngap_port ?? "—"}</strong>
               </Typography>
               <Typography variant="body2" color="textSecondary">
                 S1AP Port:{" "}

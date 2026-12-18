@@ -29,7 +29,7 @@ beforeEach(() => {
 });
 
 const baseInterfaces = {
-  n2: { addresses: ["10.0.0.2"], port: 38412, s1ap_port: 36412 },
+  n2: { addresses: ["10.0.0.2"], ngap_port: 38412, s1ap_port: 36412 },
   n3: { name: "eth1", addresses: ["10.0.0.3"], external_address: "" },
   n6: { name: "eth2", addresses: ["10.0.0.6"] },
   api: { addresses: ["10.0.0.1"], port: 5002 },
