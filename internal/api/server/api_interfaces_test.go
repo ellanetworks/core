@@ -16,7 +16,8 @@ import (
 
 type N2Interface struct {
 	Addresses []string `json:"addresses"`
-	Port      int      `json:"port"`
+	NGAPPort  int      `json:"ngap_port"`
+	S1APPort  int      `json:"s1ap_port"`
 	Interface string   `json:"interface"`
 }
 
@@ -122,8 +123,12 @@ func TestNetworkInteraces_EndToEnd(t *testing.T) {
 			t.Fatalf("unexpected N2 interface address: %v", resp.Result.N2.Addresses)
 		}
 
-		if resp.Result.N2.Port != 2152 {
-			t.Fatalf("unexpected N2 interface port: %d", resp.Result.N2.Port)
+		if resp.Result.N2.NGAPPort != 2152 {
+			t.Fatalf("unexpected N2 interface NGAP port: %d", resp.Result.N2.NGAPPort)
+		}
+
+		if resp.Result.N2.S1APPort != 36412 {
+			t.Fatalf("unexpected N2 interface S1AP port: %d", resp.Result.N2.S1APPort)
 		}
 
 		if resp.Result.N3.Name != "" {
