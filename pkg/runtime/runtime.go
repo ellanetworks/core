@@ -733,7 +733,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		interfaceName = cfg.Interfaces.N2.Name
 	}
 
-	ngapListener, err := sctplisten.Listen(ctx, logger.AmfLog, cfg.Interfaces.N2.Address, cfg.Interfaces.N2.Port, interfaceName)
+	ngapListener, err := sctplisten.Listen(ctx, logger.AmfLog, cfg.Interfaces.N2.Address, cfg.Interfaces.N2.NGAPPort, interfaceName)
 	if err != nil {
 		return fmt.Errorf("couldn't start AMF: %w", err)
 	}

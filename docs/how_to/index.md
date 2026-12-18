@@ -15,6 +15,7 @@ Initial setup and configuration of Ella Core.
 - [Use VRFs](vrf.md)
 - [Use native XDP with veth interfaces](native_xdp_veth.md)
 - [Integrate with a Radio](integrate_with_radio.md)
+- [Give Radios Internet Access](give_radios_internet_access.md)
 - [Integrate with an IMS](integrate_with_ims.md)
 - [Enable SMS](enable_sms.md)
 - [Enable Voice](enable_voice.md)
