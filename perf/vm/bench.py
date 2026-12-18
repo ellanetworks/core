@@ -43,14 +43,17 @@ def trial(c, sessions, sizes, pps, dur):
     c.resolve(ports=[0, 1])
     c.set_service_mode(ports=[0, 1], enabled=False)
     ul, dl = streams(sessions, sizes, pps)
-    c.add_streams(ul, ports=[0])
-    c.add_streams(dl, ports=[1])
+    if args.direction in ("both", "uplink"):
+        c.add_streams(ul, ports=[0])
+    if args.direction in ("both", "downlink"):
+        c.add_streams(dl, ports=[1])
     c.clear_stats()
     e0 = ella()
     t0 = time.time()
-    c.start(ports=[0, 1], force=True)
+    ports = {"both": [0, 1], "uplink": [0], "downlink": [1]}[args.direction]
+    c.start(ports=ports, force=True)
     time.sleep(dur)
-    c.stop(ports=[0, 1])
+    c.stop(ports=ports)
     elapsed = time.time() - t0
     e_stop = ella()
     time.sleep(3)
@@ -77,13 +80,15 @@ def trial(c, sessions, sizes, pps, dur):
     r["nic_ul_miss"] = (ul_tx - d["n3_rx"]) / max(ul_tx, 1)
     r["nic_dl_miss"] = (dl_tx - d["n6_rx"]) / max(dl_tx, 1)
     r["ella_cpu_cores"] = (e_stop["cpu_busy_jiffies"] - e0["cpu_busy_jiffies"]) / os.sysconf("SC_CLK_TCK") / elapsed
-    r["ok"] = max(r["ella_ul_loss"], r["ella_dl_loss"]) < args.loss and max(r["nic_ul_miss"], r["nic_dl_miss"]) < 1e-3
+    dirs = {"both": ["ul", "dl"], "uplink": ["ul"], "downlink": ["dl"]}[args.direction]
+    r["ok"] = all(r["ella_%s_loss" % x] < args.loss and r["nic_%s_miss" % x] < 1e-3 for x in dirs)
     print(json.dumps(r), flush=True)
     return r
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--sessions", default="/tmp/perf/sessions.json")
 ap.add_argument("--upf", required=True)
+ap.add_argument("--direction", choices=["both", "uplink", "downlink"], default="both")
 ap.add_argument("--sink", required=True)
 ap.add_argument("--ues", type=int, default=1024)
 ap.add_argument("--profile", default="1456")

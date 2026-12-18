@@ -14,4 +14,4 @@ sudo nohup core-tester run gnb/scale --ella-core-n2-address "$ELLA_N2:38412" "${
   --concurrency "${CONCURRENCY:-64}" --probe-every 0 --hold 72h --sessions-out /tmp/perf/sessions.json > /tmp/perf/core-tester.log 2>&1 &
 for _ in $(seq 1 120); do [ -s /tmp/perf/sessions.json ] && break; sleep 5; done
 [ -s /tmp/perf/sessions.json ] || { tail -20 /tmp/perf/core-tester.log; exit 1; }
-echo "sessions: $(python3 -c 'import json; print(len(json.load(open("/tmp/perf/sessions.json"))))')"
+echo "sessions: $(sudo python3 -c 'import json; print(len(json.load(open("/tmp/perf/sessions.json"))))')"

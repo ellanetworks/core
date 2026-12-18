@@ -53,7 +53,7 @@ mode() {
 
 sweep() {
   [ $# -ge 2 ] || { echo "usage: run.sh sweep <frame-size|imix> <pps-per-direction>..." >&2; exit 1; }
-  on trex "ELLA=http://$ELLA_MGMT_IP:9100 UPF=$ELLA_N3_IP SINK=$TREX_N6_IP TREX_CORES=$TREX_CORES TRIAL=${TRIAL:-10} bash /tmp/perf/sweep.sh $*"
+  on trex "ELLA=http://$ELLA_MGMT_IP:9100 UPF=$ELLA_N3_IP SINK=$TREX_N6_IP TREX_CORES=$TREX_CORES TRIAL=${TRIAL:-10} DIRECTION=${DIRECTION:-both} bash /tmp/perf/sweep.sh $*"
 }
 
 cmd=${1:-}; shift || true

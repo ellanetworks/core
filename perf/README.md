@@ -47,6 +47,7 @@ For AWS, use `perf/aws` with `-var ssh_cidr=<your-ip>/32` and `CLOUD=aws`.
 | `TREX_CORES` | `16` |
 | `QUEUES` | half the NIC maximum for XDP, all for TCX |
 | `TRIAL` | `10` (seconds) |
+| `DIRECTION` | `both`, `uplink` or `downlink` |
 | `SSH_KEY` | `~/.ssh/id_ed25519` |
 
 ## Pass criteria
@@ -68,6 +69,8 @@ Ella Core on `c3-highcpu-88`, Tier_1 networking, GCP us-central1, December 2026.
 | 1456 B | XDP | 4.1 Mpps, 48.5 Gbps, 0.004–0.4% loss | 1.6 | VM egress cap (100 Gbps) |
 | 64 B | TCX | 5.5 Mpps | | GCP virtual NIC |
 | 64 B | XDP | 4.2 Mpps, 0.01–0.02% loss | | GCP virtual NIC |
+| 1456 B, downlink only | TCX | 4.9 Mpps, 58 Gbps | 3.2 | GCP virtual NIC receive |
+| 1456 B, downlink only | XDP | 5.5 Mpps out, 30% loss | 3 | gVNIC XDP transmit queues (`tx_xdp_xmit_errors`) |
 
 One saturated core forwards about 0.6–0.7 Mpps, in both modes and on both clouds.
 

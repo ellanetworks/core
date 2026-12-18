@@ -7,7 +7,7 @@ mkdir -p /tmp/perf/results
 bash /tmp/perf/trex-start.sh "${TREX_CORES:-16}" >/dev/null || exit 1
 for r in "$@"; do
   sudo timeout 180 python3 /tmp/perf/bench.py --ella "$ELLA" --upf "$UPF" --sink "$SINK" --ues "${STREAM_UES:-1024}" \
-    --profile "$SIZE" --fixed "$r" --trial "${TRIAL:-10}" --out /tmp/perf/last.json 2>&1 | grep "^{" >> "$OUT"
+    --direction "${DIRECTION:-both}" --profile "$SIZE" --fixed "$r" --trial "${TRIAL:-10}" --out /tmp/perf/last.json 2>&1 | grep "^{" >> "$OUT"
 done
 python3 - "$OUT" <<'PY'
 import json, sys
