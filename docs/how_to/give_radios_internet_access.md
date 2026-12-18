@@ -1,16 +1,15 @@
 ---
-description: Step-by-step instructions to give radios an address and internet access through the Ella Core host.
+description: Step-by-step instructions to give radios internet access through the Ella Core host.
 ---
 
 # Give Radios Internet Access
 
-Follow this guide when your radios connect directly to the Ella Core host and need an address and internet access, for example to reach a cloud management portal or a Spectrum Access System (SAS).
+Follow this guide to give radios connected to the Ella Core host internet access, for example when the radio is managed from the cloud.
 
 ## Pre-requisites
 
 To follow this guide, you will need:
 
-- Ella Core installed as a snap
 - A host with two network interfaces:
     - A RAN interface connected to the radios, used for N2 / N3
     - An uplink interface with internet access
@@ -25,6 +24,8 @@ The instructions below use the following values. Adapt them to your setup.
 | Uplink interface      | `ens3`        |
 
 ## 1. Assign addresses to the radios
+
+Skip this step if your radios use static addresses with `10.3.0.2` as gateway and a DNS server.
 
 Install dnsmasq:
 
@@ -94,7 +95,7 @@ sudo systemctl enable --now ella-radios.service
 
 ## 3. Configure the radio
 
-1. Set the radio's WAN interface to DHCP.
+1. Set the radio's WAN interface to DHCP, or to a static address in `10.3.0.0/24` with `10.3.0.2` as gateway and a DNS server.
 2. Connect the radio to the RAN interface.
 3. Set the MME / AMF address to `10.3.0.2`. Use port `36412` for 4G radios and port `38412` for 5G radios.
 
