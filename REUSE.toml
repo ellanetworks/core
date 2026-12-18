@@ -87,6 +87,7 @@ path = [
   "integration/compose/pki/README", "integration/compose/pki/*.pem",
   "integration/compose/*/provision.js",
   "integration/network_test.py",
+  "perf/vm/bench.py",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Ella Networks Inc."
