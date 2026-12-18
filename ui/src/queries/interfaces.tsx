@@ -16,7 +16,12 @@ export type N6Info = {
 };
 
 export type InterfacesInfo = {
-  n2?: { addresses?: string[]; port?: number; interface?: string };
+  n2?: {
+    addresses?: string[];
+    port?: number;
+    s1ap_port?: number;
+    interface?: string;
+  };
   n3?: {
     name?: string;
     addresses?: string[];

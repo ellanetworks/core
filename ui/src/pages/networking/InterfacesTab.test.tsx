@@ -29,7 +29,7 @@ beforeEach(() => {
 });
 
 const baseInterfaces = {
-  n2: { addresses: ["10.0.0.2"], port: 38412 },
+  n2: { addresses: ["10.0.0.2"], port: 38412, s1ap_port: 36412 },
   n3: { name: "eth1", addresses: ["10.0.0.3"], external_address: "" },
   n6: { name: "eth2", addresses: ["10.0.0.6"] },
   api: { addresses: ["10.0.0.1"], port: 5002 },
@@ -55,6 +55,18 @@ const card = async (title: string) => {
   const heading = await screen.findByText(title);
   return heading.parentElement!.parentElement!;
 };
+
+describe("InterfacesTab N2", () => {
+  it("shows the NGAP and S1AP ports", async () => {
+    api.get(INTERFACES, () => baseInterfaces);
+
+    renderTab();
+
+    const n2 = within(await card("N2 (NGAP / S1AP)"));
+    expect(n2.getByText(/NGAP Port/)).toHaveTextContent("NGAP Port: 38412");
+    expect(n2.getByText(/S1AP Port/)).toHaveTextContent("S1AP Port: 36412");
+  });
+});
 
 describe("InterfacesTab N32", () => {
   it("shows the N32 interface when configured", async () => {

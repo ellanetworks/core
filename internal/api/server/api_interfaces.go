@@ -18,6 +18,7 @@ import (
 type N2Interface struct {
 	Addresses []string `json:"addresses"`
 	Port      int      `json:"port"`
+	S1APPort  int      `json:"s1ap_port"`
 	Interface string   `json:"interface,omitempty"`
 }
 
@@ -145,6 +146,7 @@ func ListNetworkInterfaces(dbInstance *db.Database, cfg config.Config) http.Hand
 			N2: N2Interface{
 				Addresses: n2Addresses,
 				Port:      cfg.Interfaces.N2.Port,
+				S1APPort:  cfg.Interfaces.N2.S1APPort,
 				Interface: cfg.Interfaces.N2.Name,
 			},
 			N3: N3Interface{

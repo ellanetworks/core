@@ -456,6 +456,7 @@ None
         "n2": {
             "addresses": ["192.168.40.6"],
             "port": 38412,
+            "s1ap_port": 36412,
             "interface": "eth0"
         },
         "n3": {

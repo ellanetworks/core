@@ -7803,9 +7803,11 @@ components:
             type: string
         port:
           type: integer
+        s1ap_port:
+          type: integer
         interface:
           type: string
-      required: [addresses, port]
+      required: [addresses, port, s1ap_port]
 
     N3Interface:
       type: object

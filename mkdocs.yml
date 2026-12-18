@@ -78,6 +78,7 @@ nav:
     - Use VRFs: how_to/vrf.md
     - Use native XDP with veth: how_to/native_xdp_veth.md
     - Integrate with a Radio: how_to/integrate_with_radio.md
+    - Give Radios Internet Access: how_to/give_radios_internet_access.md
     - Integrate with an IMS: how_to/integrate_with_ims.md
     - Backup and Restore: how_to/backup_and_restore.md
     - Use an HSM: how_to/use_an_hsm.md
