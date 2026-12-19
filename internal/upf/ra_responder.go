@@ -127,7 +127,7 @@ func (r *RAResponder) Start() error {
 	copy(r.vethXdpMAC[:], xdpIface.HardwareAddr)
 
 	// Open AF_PACKET socket on veth-smf for RA injection.
-	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW, int(htons(unix.ETH_P_ALL)))
+	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW, 0)
 	if err != nil {
 		return fmt.Errorf("AF_PACKET socket: %w", err)
 	}
