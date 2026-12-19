@@ -416,18 +416,13 @@ func (db *Database) applyEntryRun(ctx context.Context, entries []ellaraft.Entry,
 	)
 
 	err = conn.Raw(func(raw any) error {
-		sqliteConn, err := rawSQLiteConn(raw)
-		if err != nil {
-			return &fatalApplyError{index: entries[0].Index, err: err}
-		}
-
-		dconn, ok := raw.(driver.Conn)
+		writerConn, ok := raw.(*generationConn)
 		if !ok {
-			return &fatalApplyError{index: entries[0].Index, err: errors.New("raw sqlite conn does not implement driver.Conn")}
+			return &fatalApplyError{index: entries[0].Index, err: fmt.Errorf("unexpected sqlite driver conn type %T", raw)}
 		}
 
 		exec := func(stmt string, args ...driver.NamedValue) error {
-			_, err := sqliteConn.ExecContext(ctx, stmt, args)
+			_, err := writerConn.ExecContext(ctx, stmt, args)
 			return err
 		}
 
@@ -443,11 +438,11 @@ func (db *Database) applyEntryRun(ctx context.Context, entries []ellaraft.Entry,
 
 		defer func() {
 			if !committed {
-				_, _ = sqliteConn.ExecContext(context.Background(), "ROLLBACK", nil)
+				_, _ = writerConn.ExecContext(context.Background(), "ROLLBACK", nil)
 			}
 		}()
 
-		pinned := sql.OpenDB(&pinnedConnector{conn: dconn})
+		pinned := sql.OpenDB(&pinnedConnector{conn: writerConn})
 		pinned.SetMaxOpenConns(1)
 		pinned.SetMaxIdleConns(1)
 
