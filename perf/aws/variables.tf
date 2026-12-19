@@ -13,6 +13,11 @@ variable "ella_instance_type" {
   default = "c7gn.16xlarge"
 }
 
+variable "ella_ena_queues" {
+  type    = number
+  default = null
+}
+
 variable "ella_arch" {
   type    = string
   default = "arm64"
@@ -59,4 +64,9 @@ variable "ssh_public_key" {
 
 variable "ssh_cidr" {
   type = string
+}
+
+variable "trex_ena_queues" {
+  type    = number
+  default = null
 }
