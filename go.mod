@@ -26,7 +26,7 @@ require (
 	github.com/hashicorp/raft v1.8.0
 	github.com/hashicorp/raft-autopilot v0.3.0
 	github.com/hashicorp/raft-boltdb/v2 v2.4.2
-	github.com/mattn/go-sqlite3 v1.14.54
+	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/miekg/pkcs11 v1.1.2
 	github.com/moby/moby/api v1.57.1
 	github.com/moby/moby/client v0.6.4
