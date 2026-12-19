@@ -2,8 +2,8 @@
 set -euo pipefail
 MODE=${MODE:-xdp-native}
 : "${N3_IP:?}" "${N6_IP:?}"
-ifof() { ip -4 -br a | awk -v a="$1" 'index($3,a"/")==1{print $1}'; }
-cidr() { ip -4 -br a | awk -v a="$1" 'index($3,a"/")==1{print $3}'; }
+ifof() { ip -4 -o addr show | awk -v a="$1" 'index($4,a"/")==1{print $2}'; }
+cidr() { ip -4 -o addr show | awk -v a="$1" 'index($4,a"/")==1{print $4}'; }
 maxq() { ethtool -l "$1" | awk '/maximums/{f=1} /Current/{f=0} f&&/^(RX|Combined):/{if($2+0>m)m=$2+0} END{print m}'; }
 setq() { sudo ethtool -L "$1" combined "$2" 2>/dev/null || sudo ethtool -L "$1" rx "$2" tx "$2"; }
 MGMT=$(ip route show default | awk '{print $5; exit}')
@@ -12,6 +12,7 @@ N3=$(ifof "$N3_IP"); N6=$(ifof "$N6_IP")
 N3_CIDR=$(cidr "$N3_IP"); N6_CIDR=$(cidr "$N6_IP")
 sudo systemctl stop ella 2>/dev/null || true
 sudo install -m 0755 /tmp/perf/core /usr/local/bin/ella-core
+[ "${FRESH:-0}" = 1 ] && sudo rm -rf /var/lib/ella
 sudo mkdir -p /etc/ella /var/lib/ella
 sudo tee /etc/ella/core.yaml >/dev/null <<YAML
 logging:
@@ -45,7 +46,8 @@ if [ "$(basename "$(readlink -f /sys/class/net/$N3/device/driver)")" = ena ]; th
     sudo ip route replace "$net" dev "$1" proto kernel scope link src "$3" metric 50
   done
 fi
-sudo sysctl -qw net.core.netdev_max_backlog=182757 net.ipv4.ip_forward=1
+sudo sysctl -qw net.core.netdev_max_backlog=182757 net.ipv4.ip_forward=1 net.core.default_qdisc=pfifo_fast
+for i in $N3 $N6; do sudo tc qdisc replace dev "$i" root mq; done
 sudo systemctl stop irqbalance 2>/dev/null || true
 cpu=0
 for irq in $(grep -E "$N3|$N6|gve" /proc/interrupts | awk -F: '{print $1}'); do
@@ -61,4 +63,4 @@ UNIT
 sudo systemctl daemon-reload
 sudo systemctl start ella
 for _ in $(seq 1 30); do curl -sf localhost:5002/api/v1/metrics >/dev/null && break; sleep 1; done
-echo "ella=$(systemctl is-active ella) mode=$MODE cpus=$(nproc) n3=$N3 queues=$(ethtool -l "$N3" | awk '/Current/{f=1} f&&/^(RX|Combined):/{print $2; exit}') driver=$(basename "$(readlink -f /sys/class/net/$N3/device/driver)")"
+echo "ella=$(systemctl is-active ella) mode=$MODE cpus=$(nproc) n3=$N3 queues=$(ethtool -l "$N3" | awk '/Current/{f=1} f&&/^(RX|Combined):/&&$2+0>0{print $2; exit}') driver=$(basename "$(readlink -f /sys/class/net/$N3/device/driver)")"

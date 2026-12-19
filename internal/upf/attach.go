@@ -24,11 +24,20 @@ import (
 
 // The returned link owns the attachment: closing it, or exiting, detaches.
 func attachXDP(prog *cebpf.Program, ifindex int, flags link.XDPAttachFlags) (link.Link, error) {
-	return link.AttachXDP(link.XDPOptions{
+	l, err := link.AttachXDP(link.XDPOptions{
 		Program:   prog,
 		Interface: ifindex,
 		Flags:     flags,
 	})
+	if err == nil || flags != link.XDPDriverMode || !driverRefusedXDP(err) {
+		return l, err
+	}
+
+	if hint := nativeXDPRefusalHint(ifindex); hint != "" {
+		return nil, fmt.Errorf("%w: %s", err, hint)
+	}
+
+	return nil, err
 }
 
 // TCX is a multi-program hook: unlike XDP, which refuses a second attach with
@@ -107,6 +116,22 @@ type datapathIface struct {
 // and falls back to TCX, reloading the objects because the two hooks need
 // different program types.
 func attachDatapath(objs *ebpf.BpfObjects, mode string, n3, n6 datapathIface, extra []datapathIface) (string, link.Link, *link.Link, []link.Link, error) {
+	attachedMode, n3Link, n6Link, extraLinks, err := attachDatapathLinks(objs, mode, n3, n6, extra)
+	if err != nil || attachedMode != config.DatapathTCX {
+		return attachedMode, n3Link, n6Link, extraLinks, err
+	}
+
+	names := datapathNames(n3, n6)
+	for _, iface := range extra {
+		names = append(names, iface.name)
+	}
+
+	setFIFOQdiscs(names)
+
+	return attachedMode, n3Link, n6Link, extraLinks, nil
+}
+
+func attachDatapathLinks(objs *ebpf.BpfObjects, mode string, n3, n6 datapathIface, extra []datapathIface) (string, link.Link, *link.Link, []link.Link, error) {
 	attachedMode, n3Link, n6Link, err := attachN3N6(objs, mode, n3, n6, extra)
 	if err != nil {
 		return "", nil, nil, nil, err
@@ -114,7 +139,32 @@ func attachDatapath(objs *ebpf.BpfObjects, mode string, n3, n6 datapathIface, ex
 
 	extraLinks, err := attachExtra(objs, attachedMode, extra)
 	if err == nil {
-		return attachedMode, n3Link, n6Link, extraLinks, nil
+		if attachedMode != config.DatapathXDPNative {
+			return attachedMode, n3Link, n6Link, extraLinks, nil
+		}
+
+		iface, reason, broken := nativeXDPCannotForward(append([]datapathIface{n3, n6}, extra...))
+		if !broken {
+			return attachedMode, n3Link, n6Link, extraLinks, nil
+		}
+
+		if mode != config.DatapathChain {
+			logger.UpfLog.Warn("native XDP attached but cannot forward on this interface, use tcx instead",
+				zap.String("iface", iface), zap.String("reason", reason), zap.String("mode", mode))
+
+			return attachedMode, n3Link, n6Link, extraLinks, nil
+		}
+
+		logger.UpfLog.Info("native XDP attached but cannot forward on this interface, attaching at TCX",
+			zap.String("iface", iface), zap.String("reason", reason))
+
+		for _, l := range extraLinks {
+			_ = l.Close()
+		}
+
+		closeN3N6(n3Link, n6Link)
+
+		return attachChainTCXWithExtra(objs, n3, n6, extra)
 	}
 
 	closeN3N6(n3Link, n6Link)
@@ -126,12 +176,16 @@ func attachDatapath(objs *ebpf.BpfObjects, mode string, n3, n6 datapathIface, ex
 	logger.UpfLog.Info("no driver-level XDP support on a network instance interface, attaching at TCX",
 		zap.Error(err))
 
-	attachedMode, n3Link, n6Link, err = attachChainTCX(objs, n3, n6)
+	return attachChainTCXWithExtra(objs, n3, n6, extra)
+}
+
+func attachChainTCXWithExtra(objs *ebpf.BpfObjects, n3, n6 datapathIface, extra []datapathIface) (string, link.Link, *link.Link, []link.Link, error) {
+	attachedMode, n3Link, n6Link, err := attachChainTCX(objs, n3, n6)
 	if err != nil {
 		return "", nil, nil, nil, err
 	}
 
-	extraLinks, err = attachExtra(objs, attachedMode, extra)
+	extraLinks, err := attachExtra(objs, attachedMode, extra)
 	if err != nil {
 		closeN3N6(n3Link, n6Link)
 

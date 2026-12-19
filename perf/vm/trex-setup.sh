@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-: "${N3_IP:?}" "${N6_IP:?}" "${N3_GW:?}" "${N6_GW:?}" "${GNB_IPS:?}"
+: "${N3_IP:?}" "${N6_IP:?}" "${N3_GW:?}" "${N6_GW:?}"
 TREX=/opt/v3.08
 sudo install -m 0755 /tmp/perf/core-tester /usr/local/bin/core-tester
-for ip in $GNB_IPS; do sudo ip addr replace "$ip/32" dev lo; done
-ifof() { ip -4 -br a | awk -v a="$1" 'index($3,a"/")==1{print $1}'; }
+for ip in ${GNB_IPS:-}; do sudo ip addr replace "$ip/32" dev lo; done
+ifof() { ip -4 -o addr show | awk -v a="$1" 'index($4,a"/")==1{print $2}'; }
 pci_of() { basename "$(readlink -f "/sys/class/net/$1/device")"; }
 if [ -n "$(ifof "$N3_IP")" ]; then
   N3=$(ifof "$N3_IP"); N6=$(ifof "$N6_IP")

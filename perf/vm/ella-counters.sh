@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-ifof() { ip -4 -br a | awk -v a="$1" 'index($3,a"/")==1{print $1}'; }
+ifof() { ip -4 -o addr show | awk -v a="$1" 'index($4,a"/")==1{print $2}'; }
 N3=$(ifof "$N3_IP"); N6=$(ifof "$N6_IP")
 m=$(curl -s localhost:5002/api/v1/metrics)
 drops=$(echo "$m" | awk '$1 ~ /^app_upf_datapath_drop_total/ {s+=$2} END{printf "%d", s}')

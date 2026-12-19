@@ -5,16 +5,18 @@ locals {
   n6_cidr   = "10.200.6.0/24"
   ue_pool   = "10.45.0.0/16"
   ella_mgmt = "10.200.0.10"
-  trex_mgmt = "10.200.0.20"
   ella_n3   = "10.200.3.10"
   ella_n6   = "10.200.6.10"
-  trex_n3   = "10.200.3.20"
-  trex_n6   = "10.200.6.20"
-  gnb_ips   = [for i in range(16) : cidrhost(local.n3_cidr, 96 + i)]
+  trex_mgmt = [for k in range(var.trex_count) : cidrhost(local.mgmt_cidr, 20 + k)]
+  trex_n3   = [for k in range(var.trex_count) : cidrhost(local.n3_cidr, 20 + k)]
+  trex_n6   = [for k in range(var.trex_count) : cidrhost(local.n6_cidr, 20 + k)]
+  gnb_ips   = [for i in range(var.gnbs) : cidrhost(local.n3_cidr, 64 + i)]
+  gnb_split = [for k in range(var.trex_count) : [for i, ip in local.gnb_ips : ip if i % var.trex_count == k]]
 }
 
 data "aws_ssm_parameter" "ubuntu" {
-  name = "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
+  for_each = toset(distinct([var.ella_arch, "amd64"]))
+  name     = "/aws/service/canonical/ubuntu/server/24.04/stable/current/${each.key}/hvm/ebs-gp3/ami-id"
 }
 
 resource "aws_vpc" "perf" {
@@ -134,27 +136,30 @@ resource "aws_network_interface" "ella_n6" {
 }
 
 resource "aws_network_interface" "trex_mgmt" {
+  count           = var.trex_count
   subnet_id       = aws_subnet.mgmt.id
-  private_ips     = [local.trex_mgmt]
+  private_ips     = [local.trex_mgmt[count.index]]
   security_groups = [aws_security_group.perf.id]
 }
 
 resource "aws_network_interface" "trex_n3" {
+  count             = var.trex_count
   subnet_id         = aws_subnet.n3.id
-  private_ips       = concat([local.trex_n3], local.gnb_ips)
+  private_ips       = concat([local.trex_n3[count.index]], local.gnb_split[count.index])
   security_groups   = [aws_security_group.perf.id]
   source_dest_check = false
 }
 
 resource "aws_network_interface" "trex_n6" {
+  count             = var.trex_count
   subnet_id         = aws_subnet.n6.id
-  private_ips       = [local.trex_n6]
+  private_ips       = [local.trex_n6[count.index]]
   security_groups   = [aws_security_group.perf.id]
   source_dest_check = false
 }
 
 resource "aws_instance" "ella" {
-  ami               = data.aws_ssm_parameter.ubuntu.value
+  ami               = data.aws_ssm_parameter.ubuntu[var.ella_arch].value
   instance_type     = var.ella_instance_type
   key_name          = aws_key_pair.perf.key_name
   placement_group   = var.placement_group ? aws_placement_group.perf[0].name : null
@@ -184,13 +189,14 @@ resource "aws_instance" "ella" {
 }
 
 resource "aws_instance" "trex" {
-  ami               = data.aws_ssm_parameter.ubuntu.value
+  count             = var.trex_count
+  ami               = data.aws_ssm_parameter.ubuntu["amd64"].value
   instance_type     = var.trex_instance_type
   key_name          = aws_key_pair.perf.key_name
   placement_group   = var.placement_group ? aws_placement_group.perf[0].name : null
   availability_zone = var.availability_zone
   user_data         = file("${path.module}/../vm/trex-boot.sh")
-  tags              = { Name = "${var.name_prefix}-trex" }
+  tags              = { Name = "${var.name_prefix}-trex-${count.index}" }
 
   dynamic "instance_market_options" {
     for_each = var.trex_spot ? [1] : []
@@ -207,17 +213,17 @@ resource "aws_instance" "trex" {
 
   network_interface {
     device_index         = 0
-    network_interface_id = aws_network_interface.trex_mgmt.id
+    network_interface_id = aws_network_interface.trex_mgmt[count.index].id
   }
 
   network_interface {
     device_index         = 1
-    network_interface_id = aws_network_interface.trex_n3.id
+    network_interface_id = aws_network_interface.trex_n3[count.index].id
   }
 
   network_interface {
     device_index         = 2
-    network_interface_id = aws_network_interface.trex_n6.id
+    network_interface_id = aws_network_interface.trex_n6[count.index].id
   }
 }
 
@@ -228,7 +234,8 @@ resource "aws_eip" "ella" {
 }
 
 resource "aws_eip" "trex" {
+  count             = var.trex_count
   domain            = "vpc"
-  network_interface = aws_network_interface.trex_mgmt.id
+  network_interface = aws_network_interface.trex_mgmt[count.index].id
   depends_on        = [aws_internet_gateway.perf, aws_instance.trex]
 }

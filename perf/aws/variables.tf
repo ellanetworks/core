@@ -10,12 +10,27 @@ variable "availability_zone" {
 
 variable "ella_instance_type" {
   type    = string
-  default = "c6in.16xlarge"
+  default = "c7gn.16xlarge"
+}
+
+variable "ella_arch" {
+  type    = string
+  default = "arm64"
 }
 
 variable "trex_instance_type" {
   type    = string
-  default = "c6in.16xlarge"
+  default = "c6in.24xlarge"
+}
+
+variable "trex_count" {
+  type    = number
+  default = 3
+}
+
+variable "gnbs" {
+  type    = number
+  default = 32
 }
 
 variable "trex_spot" {
