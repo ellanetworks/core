@@ -46,8 +46,7 @@ if [ "$(basename "$(readlink -f /sys/class/net/$N3/device/driver)")" = ena ]; th
     sudo ip route replace "$net" dev "$1" proto kernel scope link src "$3" metric 50
   done
 fi
-sudo sysctl -qw net.core.netdev_max_backlog=182757 net.ipv4.ip_forward=1 net.core.default_qdisc=pfifo_fast
-for i in $N3 $N6; do sudo tc qdisc replace dev "$i" root mq; done
+sudo sysctl -qw net.core.netdev_max_backlog=182757 net.ipv4.ip_forward=1
 sudo systemctl stop irqbalance 2>/dev/null || true
 cpu=0
 for irq in $(grep -E "$N3|$N6|gve" /proc/interrupts | awk -F: '{print $1}'); do

@@ -20,6 +20,7 @@ func main() {
 	n := flag.Int("subscribers", 10000, "")
 	start := flag.Int64("start-imsi", 1017000000001, "")
 	ambr := flag.String("ambr", "10 Gbps", "")
+
 	flag.Parse()
 
 	ctx := context.Background()
