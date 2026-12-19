@@ -149,10 +149,13 @@ func attachDatapathLinks(objs *ebpf.BpfObjects, mode string, n3, n6 datapathIfac
 		}
 
 		if mode != config.DatapathChain {
-			logger.UpfLog.Warn("native XDP attached but cannot forward on this interface, use tcx instead",
-				zap.String("iface", iface), zap.String("reason", reason), zap.String("mode", mode))
+			for _, l := range extraLinks {
+				_ = l.Close()
+			}
 
-			return attachedMode, n3Link, n6Link, extraLinks, nil
+			closeN3N6(n3Link, n6Link)
+
+			return "", nil, nil, nil, fmt.Errorf("native XDP cannot forward on %s: %s; use the tcx attach mode", iface, reason)
 		}
 
 		logger.UpfLog.Info("native XDP attached but cannot forward on this interface, attaching at TCX",
