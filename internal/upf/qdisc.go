@@ -25,7 +25,7 @@ const (
 	qdiscRebuild
 )
 
-func planFIFOQdisc(qdiscs []netlink.Qdisc) (qdiscPlan, uint32) {
+func planFIFOQdisc(qdiscs []netlink.Qdisc, physical bool) (qdiscPlan, uint32) {
 	var root netlink.Qdisc
 
 	for _, q := range qdiscs {
@@ -39,7 +39,13 @@ func planFIFOQdisc(qdiscs []netlink.Qdisc) (qdiscPlan, uint32) {
 	}
 
 	switch root.Type() {
-	case "noqueue", fifoQdisc:
+	case "noqueue":
+		if physical {
+			return qdiscRebuild, 0
+		}
+
+		return qdiscKeep, 0
+	case fifoQdisc:
 		return qdiscKeep, 0
 	case "mq":
 	default:
@@ -92,12 +98,14 @@ func setFIFOQdisc(ifname string) (string, error) {
 		return "", err
 	}
 
-	qdiscs, err := netlink.QdiscList(l)
+	physical := l.Type() == "device"
+
+	qdiscs, err := listQdiscs(l)
 	if err != nil {
-		return "", fmt.Errorf("list qdiscs: %w", err)
+		return "", err
 	}
 
-	plan, handle := planFIFOQdisc(qdiscs)
+	plan, handle := planFIFOQdisc(qdiscs, physical)
 
 	switch plan {
 	case qdiscKeep:
@@ -128,12 +136,12 @@ func setFIFOQdisc(ifname string) (string, error) {
 		return fifoQdisc, nil
 	}
 
-	qdiscs, err = netlink.QdiscList(l)
+	qdiscs, err = listQdiscs(l)
 	if err != nil {
-		return "", fmt.Errorf("list qdiscs: %w", err)
+		return "", err
 	}
 
-	if _, handle = planFIFOQdisc(qdiscs); handle == 0 {
+	if _, handle = planFIFOQdisc(qdiscs, physical); handle == 0 {
 		return "", fmt.Errorf("root mq qdisc not found after creating it")
 	}
 
@@ -145,9 +153,9 @@ func setFIFOQdisc(ifname string) (string, error) {
 }
 
 func replaceMQLeaves(l netlink.Link, handle uint32) error {
-	qdiscs, err := netlink.QdiscList(l)
+	qdiscs, err := listQdiscs(l)
 	if err != nil {
-		return fmt.Errorf("list qdiscs: %w", err)
+		return err
 	}
 
 	for _, parent := range nonFIFOLeaves(qdiscs, handle) {
@@ -174,6 +182,25 @@ func nonFIFOLeaves(qdiscs []netlink.Qdisc, handle uint32) []uint32 {
 	}
 
 	return parents
+}
+
+func listQdiscs(l netlink.Link) ([]netlink.Qdisc, error) {
+	var err error
+
+	for range 5 {
+		var qdiscs []netlink.Qdisc
+
+		qdiscs, err = netlink.QdiscList(l)
+		if err == nil {
+			return qdiscs, nil
+		}
+
+		if !errors.Is(err, netlink.ErrDumpInterrupted) {
+			break
+		}
+	}
+
+	return nil, fmt.Errorf("list qdiscs: %w", err)
 }
 
 func replaceQdisc(index int, parent uint32, kind string) error {

@@ -26,31 +26,33 @@ func TestPlanFIFOQdisc(t *testing.T) {
 	cases := []struct {
 		name   string
 		qdiscs []netlink.Qdisc
+		phys   bool
 		want   qdiscPlan
 	}{
 		{"default mq", []netlink.Qdisc{
 			testQdisc("mq", 0, netlink.HANDLE_ROOT),
 			testQdisc("fq_codel", 0, netlink.MakeHandle(0, 1)),
-		}, qdiscRebuild},
+		}, false, qdiscRebuild},
 		{"own mq with fq_codel leaves", []netlink.Qdisc{
 			testQdisc("mq", mq, netlink.HANDLE_ROOT),
 			testQdisc("fq_codel", 0, netlink.MakeHandle(0x8001, 1)),
 			testQdisc(fifoQdisc, 0, netlink.MakeHandle(0x8001, 2)),
-		}, qdiscReplaceLeaves},
+		}, false, qdiscReplaceLeaves},
 		{"own mq with fifo leaves", []netlink.Qdisc{
 			testQdisc("mq", mq, netlink.HANDLE_ROOT),
 			testQdisc(fifoQdisc, 0, netlink.MakeHandle(0x8001, 1)),
 			testQdisc(fifoQdisc, 0, netlink.MakeHandle(0x8001, 2)),
 			clsact,
-		}, qdiscKeep},
-		{"single queue fq_codel", []netlink.Qdisc{testQdisc("fq_codel", 0, netlink.HANDLE_ROOT), clsact}, qdiscRebuild},
-		{"single queue fifo", []netlink.Qdisc{testQdisc(fifoQdisc, 0, netlink.HANDLE_ROOT)}, qdiscKeep},
-		{"noqueue", []netlink.Qdisc{testQdisc("noqueue", 0, netlink.HANDLE_ROOT), clsact}, qdiscKeep},
+		}, false, qdiscKeep},
+		{"single queue fq_codel", []netlink.Qdisc{testQdisc("fq_codel", 0, netlink.HANDLE_ROOT), clsact}, false, qdiscRebuild},
+		{"single queue fifo", []netlink.Qdisc{testQdisc(fifoQdisc, 0, netlink.HANDLE_ROOT)}, false, qdiscKeep},
+		{"noqueue virtual", []netlink.Qdisc{testQdisc("noqueue", 0, netlink.HANDLE_ROOT), clsact}, false, qdiscKeep},
+		{"noqueue physical", []netlink.Qdisc{testQdisc("noqueue", 0, netlink.HANDLE_ROOT), clsact}, true, qdiscRebuild},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got, _ := planFIFOQdisc(tc.qdiscs); got != tc.want {
+			if got, _ := planFIFOQdisc(tc.qdiscs, tc.phys); got != tc.want {
 				t.Errorf("planFIFOQdisc = %v, want %v", got, tc.want)
 			}
 		})
@@ -104,7 +106,7 @@ func TestSetFIFOQdisc(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if plan, _ := planFIFOQdisc(qdiscs); plan != qdiscKeep {
+	if plan, _ := planFIFOQdisc(qdiscs, false); plan != qdiscKeep {
 		t.Errorf("plan after setFIFOQdisc = %v, want keep: %v", plan, qdiscs)
 	}
 

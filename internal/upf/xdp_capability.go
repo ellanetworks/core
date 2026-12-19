@@ -161,7 +161,8 @@ func xdpRefusalHint(driver string, features uint64, featuresKnown bool) string {
 			"or more than half of the maximum channels are in use"
 	case "gve":
 		return "gve refuses native XDP when its queue format has no XDP support, hardware GRO or header split is on, " +
-			"the RX buffer length is not 2048, or more than half of the maximum queues are in use"
+			"the RX buffer length is not 2048, the MTU is above about 2032, the RX and TX queue counts differ, " +
+			"or more than half of the maximum queues are in use"
 	}
 
 	if featuresKnown && features&xdpActBasic != 0 {
