@@ -158,6 +158,27 @@ resource "aws_network_interface" "trex_n6" {
   source_dest_check = false
 }
 
+resource "aws_launch_template" "ella" {
+  name_prefix = "${var.name_prefix}-ella-"
+
+  network_interfaces {
+    device_index         = 0
+    network_interface_id = aws_network_interface.ella_mgmt.id
+  }
+
+  network_interfaces {
+    device_index         = 1
+    network_interface_id = aws_network_interface.ella_n3.id
+    ena_queue_count      = var.ella_ena_queues
+  }
+
+  network_interfaces {
+    device_index         = 2
+    network_interface_id = aws_network_interface.ella_n6.id
+    ena_queue_count      = var.ella_ena_queues
+  }
+}
+
 resource "aws_instance" "ella" {
   ami               = data.aws_ssm_parameter.ubuntu[var.ella_arch].value
   instance_type     = var.ella_instance_type
@@ -167,24 +188,36 @@ resource "aws_instance" "ella" {
   user_data         = file("${path.module}/../vm/ella-boot.sh")
   tags              = { Name = "${var.name_prefix}-ella" }
 
+  launch_template {
+    id      = aws_launch_template.ella.id
+    version = aws_launch_template.ella.latest_version
+  }
+
   root_block_device {
     volume_size = 50
     volume_type = "gp3"
   }
+}
 
-  network_interface {
+resource "aws_launch_template" "trex" {
+  count       = var.trex_count
+  name_prefix = "${var.name_prefix}-trex-${count.index}-"
+
+  network_interfaces {
     device_index         = 0
-    network_interface_id = aws_network_interface.ella_mgmt.id
+    network_interface_id = aws_network_interface.trex_mgmt[count.index].id
   }
 
-  network_interface {
+  network_interfaces {
     device_index         = 1
-    network_interface_id = aws_network_interface.ella_n3.id
+    network_interface_id = aws_network_interface.trex_n3[count.index].id
+    ena_queue_count      = var.trex_ena_queues
   }
 
-  network_interface {
+  network_interfaces {
     device_index         = 2
-    network_interface_id = aws_network_interface.ella_n6.id
+    network_interface_id = aws_network_interface.trex_n6[count.index].id
+    ena_queue_count      = var.trex_ena_queues
   }
 }
 
@@ -206,24 +239,14 @@ resource "aws_instance" "trex" {
     }
   }
 
+  launch_template {
+    id      = aws_launch_template.trex[count.index].id
+    version = aws_launch_template.trex[count.index].latest_version
+  }
+
   root_block_device {
     volume_size = 50
     volume_type = "gp3"
-  }
-
-  network_interface {
-    device_index         = 0
-    network_interface_id = aws_network_interface.trex_mgmt[count.index].id
-  }
-
-  network_interface {
-    device_index         = 1
-    network_interface_id = aws_network_interface.trex_n3[count.index].id
-  }
-
-  network_interface {
-    device_index         = 2
-    network_interface_id = aws_network_interface.trex_n6[count.index].id
   }
 }
 
