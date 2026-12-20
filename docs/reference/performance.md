@@ -1,132 +1,96 @@
 ---
-description: Reference for performance results - data plane throughput and latency, and session support.
+description: Reference for performance results - data plane throughput, CPU, latency, and session support.
 ---
 
 # Performance
 
-This reference document contains performance test results of Ella Core, covering data plane throughput, latency, and session support.
+This reference document contains performance test results of Ella Core, covering data plane throughput, CPU usage, latency, and session support.
 
 ## Results
 
-### Throughput (iPerf3)
+### Throughput by packet size
 
-The following table outlines the performance test results of Ella Core's data plane throughput:
+The following table outlines Ella Core's lossless uplink throughput for different packet sizes:
 
-| Uplink (Gbps) | Downlink (Gbps) |
-| ------------- | --------------- |
-| 10+           | 10+             |
-
-/// table-caption | <
-Data plane throughput (iPerf3)
-///
-
-The tests could saturate the 10Gbps connection consistently, with or without NAT enabled, with CPU usage peaking at 8%.
-
-### Throughput (TRex)
-
-The following table outlines Ella Core's data plane throughput in millions of packets per second (Mpps), in `xdp-native` and `tcx` modes, for subscriber IP packets of 46, 494 and 1456 bytes:
-
-<div class="grouped-rows" markdown>
-<table>
-  <thead>
-    <tr>
-      <th rowspan="2">Mode</th>
-      <th rowspan="2">Direction</th>
-      <th colspan="3">Throughput (Mpps)</th>
-    </tr>
-    <tr>
-      <th>46 B</th>
-      <th>494 B</th>
-      <th>1456 B</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr><td rowspan="3"><code>xdp-native</code></td><td>Uplink</td><td>2.05</td><td>2.05</td><td>0.81</td></tr>
-    <tr><td>Uplink (NAT)</td><td>1.72</td><td>1.70</td><td>0.81</td></tr>
-    <tr><td>Downlink</td><td>3.15</td><td>2.17</td><td>0.81</td></tr>
-  </tbody>
-  <tbody>
-    <tr><td rowspan="3"><code>tcx</code></td><td>Uplink</td><td>0.88</td><td>0.88</td><td>0.81</td></tr>
-    <tr><td>Uplink (NAT)</td><td>0.82</td><td>0.82</td><td>0.81</td></tr>
-    <tr><td>Downlink</td><td>1.66</td><td>1.58</td><td>0.81</td></tr>
-  </tbody>
-</table>
-</div>
+| Packet size (B) | Throughput (Mpps) | Throughput (Gbps) | CPU (cores) |
+| --------------- | ----------------- | ----------------- | ----------- |
+| 64              | 19.8              | 10.1              | 1.1         |
+| 512             | 19.8              | 80.9              | 1.5         |
+| 1456            | 19.8              | 230               | 1.7         |
 
 /// table-caption | <
-Data plane throughput by attach mode and packet size (TRex)
+Lossless uplink throughput by packet size, `tcx`, `c8gn.24xlarge`
 ///
 
-The packet size represents only the IP packet for the subscribers and ignores Ethernet and GTP encapsulation.
+The packet size is the Ethernet frame sent by the traffic generator, including GTP encapsulation for uplink.
 
-Downlink performance is higher because the flows can be handled by different cores using [Receive Side Scaling (RSS)](https://www.kernel.org/doc/html/latest/networking/scaling.html).
-The uplink flows are all seen by the NIC drivers as the same flow, because of the GTP encapsulation.
+### Throughput by direction
 
-Downlink with NAT was not supported by our testing script.
+The following table outlines Ella Core's lossless throughput for uplink, downlink, and both directions at once:
 
-### Latency (Round-trip)
-
-The following table outlines the performance test results of Ella Core's data plane latency:
-
-| Average (ms) | Best (ms) | Worst (ms) | Mean Deviation (ms)     |
-| ------------ | --------- | ---------- | ----------------------- |
-| 1.160        | 0.803     | 1.457      | 0.194                   |
+| Direction       | Throughput (Gbps) | CPU (cores) |
+| --------------- | ----------------- | ----------- |
+| Uplink          | 230               | 2.0         |
+| Downlink        | 138               | 1.9         |
+| Both directions | 230 (115 + 115)   | 7.1         |
 
 /// table-caption | <
-Data plane round-trip latency
+Lossless throughput by direction, 1456 B packets, `tcx`, `c8gn.24xlarge`
 ///
 
-The value represents the round-trip-response times from the subscriber's device to the server and back.
+### Attach modes
 
-### Session Support
+The following table compares the lossless throughput of the `tcx` and `xdp-native` attach modes:
 
-Ella Core can support up to **1000 subscribers** using a data session simultaneously. This was tested with **ueransim**, using 10 simulated gNodeBs each handling 100 subscribers.
+| Direction       | `tcx` (Gbps) | `tcx` CPU (cores) | `xdp-native` (Gbps) | `xdp-native` CPU (cores) |
+| --------------- | ------------ | ----------------- | ------------------- | ------------------------ |
+| Uplink          | 230          | 2.0               | 46                  | 0.4                      |
+| Downlink        | 138          | 1.9               | 127                 | 2.7                      |
+| Both directions | 230          | 7.1               | 92                  | 1.1                      |
+
+/// table-caption | <
+Lossless throughput by attach mode, 1456 B packets, `c8gn.24xlarge`
+///
+
+On AWS, `xdp-native` gets half of the NIC queues.
+
+### Latency
+
+The following table outlines Ella Core's user plane latency at different throughputs:
+
+| Throughput (Gbps) | Average (µs) | p99 (µs) | Max (µs) |
+| ----------------- | ------------ | -------- | -------- |
+| 2.5               | 143          | 200      | 380      |
+| 46                | 117          | 200      | 1774     |
+| 92                | 99           | 200      | 985      |
+| 139               | 83           | 100      | 299      |
+| 185               | 88           | 100      | 411      |
+| 231               | 100          | 100      | 367      |
+
+/// table-caption | <
+One-way user plane latency, both directions, 1456 B packets, `tcx`, `c8gn.24xlarge`
+///
+
+The value is the one-way latency from the traffic generator, through Ella Core, back to the traffic generator, including the network.
+
+### Session support
+
+Ella Core was tested with **10,000 subscribers**, each with an active PDU session, across 32 simulated gNBs.
 
 ## Methodology
 
-We performed performance tests with Ella Core running on a baremetal system with the following specifications:
+The following table outlines the test environment and parameters:
 
-- **OS**: Ubuntu 24.04 LTS
-- **CPU**: 12th Gen Intel(R) Core(TM) i5-1540p
-- **RAM**: 32GB
-- **Disk**: 512GB NVMe SSD
-- **NICs**: 2 x Intel Corporation 82599ES 10-Gigabit
+| Component           | Value                                                    |
+| ------------------- | -------------------------------------------------------- |
+| Ella Core version   | v1.25                                                    |
+| Cloud               | AWS, us-east-1                                           |
+| Ella Core VM        | `c8gn.24xlarge`, 96 vCPU, arm64, 300 Gbps, 128 ENA queues per interface |
+| OS                  | Ubuntu 24.04 LTS                                         |
+| Traffic generator   | [TRex](https://trex-tgn.cisco.com) v3.08 on 4 × `c8in.24xlarge` |
+| RAN simulator       | `core-tester`, 32 gNBs                                   |
+| Subscribers         | 10,000 registered, 4,096 carrying traffic                |
+| Trial duration      | 10 seconds                                               |
+| Pass criteria       | < 0.01% loss in Ella Core, < 0.1% loss before Ella Core  |
 
-The RAN simulator used was [Packet Rusher](https://github.com/HewlettPackard/PacketRusher)
-
-<figure markdown="span">
-  ![Connectivity](../images/performance_setup.svg){ width="800" }
-  <figcaption>Performance Testing Environment</figcaption>
-</figure>
-
-### iPerf3 Throughput testing
-
-We performed the throughput tests using [iPerf3](https://iperf.fr/).
-
-Test parameters:
-
-- **Version**: v3.16
-- **Protocol**: TCP
-- **Duration**: 120 seconds
-- **Streams**: 4
-- **MSS**: 1416 bytes
-- **Runs (average over)**: 5
-
-### TRex Throughput testing
-
-We performed those tests using [TRex](https://trex-tgn.cisco.com).
-
-Test parameters:
-
-- **Version**: v3.08
-- **Duration**: 120 seconds
-- **Drop rate**: 0%
-- **Streams**: 64
-
-### Latency testing
-
-We performed latency tests using ping.
-
-Test parameters:
-
-- **Count**: 30
+The Terraform plans and test scripts are in [`perf/`](https://github.com/ellanetworks/core/tree/main/perf).
