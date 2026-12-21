@@ -67,7 +67,7 @@ A trial passes when both hold:
 - Ella Core loss < 0.01%: NIC received minus NIC sent, per direction, on the Ella Core VM.
 - Pre-Ella Core miss < 0.1%: generator sent minus Ella Core NIC received. Catches drops in the NIC before Ella Core counts them.
 
-Rates use measured wall-clock time. `Ella cores` is system + irq + softirq time on the Ella Core VM.
+Rates use measured wall-clock time. `Ella cores` is wall time minus idle time, summed over all vCPUs of the Ella Core VM.
 
 ## Reference results
 

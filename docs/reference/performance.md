@@ -14,15 +14,15 @@ The following table outlines Ella Core's lossless uplink throughput for differen
 
 | Packet size (B) | Throughput (Mpps) | Throughput (Gbps) | CPU (cores) |
 | --------------- | ----------------- | ----------------- | ----------- |
-| 64              | 19.8              | 10.1              | 1.1         |
-| 512             | 19.8              | 80.9              | 1.5         |
-| 1456            | 19.8              | 230               | 1.7         |
+| 64              | 19.8              | 10.1              | 25.2        |
+| 512             | 19.8              | 80.9              | 28.7        |
+| 1456            | 19.8              | 230               | 32.3        |
 
 /// table-caption | <
 Lossless uplink throughput by packet size, `tcx`, `c8gn.24xlarge`
 ///
 
-The packet size is the Ethernet frame sent by the traffic generator, including GTP encapsulation for uplink.
+The packet size is the subscriber IP packet, without Ethernet and GTP encapsulation.
 
 ### Throughput by direction
 
@@ -30,9 +30,9 @@ The following table outlines Ella Core's lossless throughput for uplink, downlin
 
 | Direction       | Throughput (Gbps) | CPU (cores) |
 | --------------- | ----------------- | ----------- |
-| Uplink          | 230               | 2.0         |
-| Downlink        | 138               | 1.9         |
-| Both directions | 230 (115 + 115)   | 7.1         |
+| Uplink          | 230               | 32.3        |
+| Downlink        | 138               | 20.5        |
+| Both directions | 230 (115 + 115)   | 31.7        |
 
 /// table-caption | <
 Lossless throughput by direction, 1456 B packets, `tcx`, `c8gn.24xlarge`
@@ -42,11 +42,11 @@ Lossless throughput by direction, 1456 B packets, `tcx`, `c8gn.24xlarge`
 
 The following table compares the lossless throughput of the `tcx` and `xdp-native` attach modes:
 
-| Direction       | `tcx` (Gbps) | `tcx` CPU (cores) | `xdp-native` (Gbps) | `xdp-native` CPU (cores) |
-| --------------- | ------------ | ----------------- | ------------------- | ------------------------ |
-| Uplink          | 230          | 2.0               | 46                  | 0.4                      |
-| Downlink        | 138          | 1.9               | 127                 | 2.7                      |
-| Both directions | 230          | 7.1               | 92                  | 1.1                      |
+| Direction       | `tcx` (Gbps) | `xdp-native` (Gbps) |
+| --------------- | ------------ | ------------------- |
+| Uplink          | 230          | 46                  |
+| Downlink        | 138          | 127                 |
+| Both directions | 230          | 92                  |
 
 /// table-caption | <
 Lossless throughput by attach mode, 1456 B packets, `c8gn.24xlarge`
@@ -90,7 +90,8 @@ The following table outlines the test environment and parameters:
 | Traffic generator   | [TRex](https://trex-tgn.cisco.com) v3.08 on 4 × `c8in.24xlarge` |
 | RAN simulator       | `core-tester`, 32 gNBs                                   |
 | Subscribers         | 10,000 registered, 4,096 carrying traffic                |
-| Trial duration      | 10 seconds                                               |
+| Trial duration      | 10 seconds, median of 3 for 1456 B uplink CPU            |
 | Pass criteria       | < 0.01% loss in Ella Core, < 0.1% loss before Ella Core  |
+| CPU                 | Wall time minus idle time of all vCPUs, from `/proc/stat` |
 
 The Terraform plans and test scripts are in [`perf/`](https://github.com/ellanetworks/core/tree/main/perf).
