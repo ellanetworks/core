@@ -91,8 +91,8 @@ func TestInitialUEMessageCarriesSelectedPLMNInTAI(t *testing.T) {
 		t.Fatalf("SelectPLMN: %v", err)
 	}
 
-	if string(ue.plmn) != string(testOtherPLMN[:]) {
-		t.Errorf("serving network = % x, want the selected PLMN", ue.plmn)
+	if want := []byte{0x13, 0x00, 0x62}; string(ue.plmn) != string(want) {
+		t.Errorf("serving network = % x, want % x", ue.plmn, want)
 	}
 
 	id := e.AllocateENBUEIDFor(ue)
