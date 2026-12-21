@@ -606,6 +606,37 @@ describe("RadioEvents event panel", () => {
     expect(await panelIsOpen()).toBe(true);
   });
 
+  it("links a roamer in an event opened before the roamer list loads", async () => {
+    const roamer = "999700000000001";
+    let releaseRoamers = () => {};
+    const roamersLoaded = new Promise<void>((resolve) => {
+      releaseRoamers = resolve;
+    });
+    seedApi({ events: [{ ...radioEvent(7), subscriber_id: roamer }] });
+    api.get("/api/v1/roamers", async () => {
+      await roamersLoaded;
+      return {
+        items: [{ imsi: roamer, partner: "Partner" }],
+        page: 1,
+        per_page: 100,
+        total_count: 1,
+      };
+    });
+    seedDecodedEvent(7);
+    await renderEvents("/radios/events?event=7");
+    await panelTitle();
+
+    releaseRoamers();
+
+    const panel = within(await screen.findByTestId("event-panel"));
+    await waitFor(() =>
+      expect(panel.getByRole("link", { name: roamer })).toHaveAttribute(
+        "href",
+        `/subscribers/roamers/${roamer}`,
+      ),
+    );
+  });
+
   it("leaves the panel shut when the URL names no event", async () => {
     seedApi({
       events: [radioEvent(7, { message_type: "PathSwitchRequest" })],

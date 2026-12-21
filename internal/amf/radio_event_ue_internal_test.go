@@ -12,6 +12,8 @@ import (
 	"github.com/ellanetworks/core/internal/dbwriter"
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/models"
+	"github.com/ellanetworks/core/nas"
+	"github.com/ellanetworks/core/nas/fgs"
 	"github.com/ellanetworks/core/ngap"
 	"github.com/ellanetworks/core/sctp"
 )
@@ -253,21 +255,26 @@ func TestRadioEventUEMovesTagOnIdentityChange(t *testing.T) {
 	}
 }
 
-func TestRadioEventUERetriesDroppedBackfill(t *testing.T) {
+func TestRadioEventUEUntagsWhenNewSUCIIsRejected(t *testing.T) {
 	f := newEventFixture(t)
 	f.ueConn.OpenedBy(WithConnOpenedAt(t.Context(), time.UnixMilli(100)))
 	f.ue.SetSupi(mustSUPI(t, eventTestIMSI))
 
 	raw := f.downlink(t, 7)
 
-	ev := f.event(t.Context(), f.conn, raw)
-	if len(ev.Attributions) != 1 || ev.Unattributed == nil {
-		t.Fatalf("first identified event = %+v, want a backfill that can be retried", ev)
+	f.amf.radioEventUE(t.Context(), f.conn, "ref", raw, time.UnixMilli(100))
+	f.amf.radioEventUE(t.Context(), f.conn, "ref", raw, time.UnixMilli(200))
+
+	f.ue.SetSUCI(&fgs.SUCI{Format: fgs.SUPIFormatIMSI, PLMN: nas.PLMN{MCC: "001", MNC: "01"}})
+
+	ev := f.amf.radioEventUE(t.Context(), f.conn, "ref", raw, time.UnixMilli(300))
+
+	untag := dbwriter.RadioEventAttribution{RadioRef: "ref", RanUeID: 7, Since: 200, Previous: eventTestIMSI}
+	if ev.IMSI != "" || len(ev.Attributions) != 1 || *ev.Attributions[0] != untag {
+		t.Fatalf("event after a new SUCI = %+v, want untagged with [%+v]", ev, untag)
 	}
 
-	ev.Unattributed()
-
-	if ev = f.event(t.Context(), f.conn, raw); len(ev.Attributions) != 1 {
-		t.Fatalf("event after a dropped backfill = %+v, want the backfill again", ev)
+	if ev = f.amf.radioEventUE(t.Context(), f.conn, "ref", raw, time.UnixMilli(400)); ev.IMSI != "" || len(ev.Attributions) != 0 {
+		t.Fatalf("event while the new SUCI is unresolved = %+v, want untagged", ev)
 	}
 }

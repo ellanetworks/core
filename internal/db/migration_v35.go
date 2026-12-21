@@ -14,6 +14,7 @@ func migrateV35(ctx context.Context, tx *sql.Tx) error {
 		fmt.Sprintf("ALTER TABLE %s ADD COLUMN imsi TEXT", RadioEventsTableName),
 		fmt.Sprintf("ALTER TABLE %s ADD COLUMN ran_ue_id INTEGER", RadioEventsTableName),
 		fmt.Sprintf("CREATE INDEX idx_network_logs_imsi ON %s (imsi, id)", RadioEventsTableName),
+		fmt.Sprintf("CREATE INDEX idx_network_logs_untagged ON %s (radio_ref, ran_ue_id, timestamp) WHERE imsi IS NULL AND ran_ue_id IS NOT NULL", RadioEventsTableName),
 	}
 
 	for _, stmt := range stmts {

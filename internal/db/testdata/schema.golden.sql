@@ -94,6 +94,9 @@ CREATE INDEX idx_network_logs_remote_address ON network_logs(remote_address);
 -- index idx_network_logs_timestamp
 CREATE INDEX idx_network_logs_timestamp ON network_logs(timestamp);
 
+-- index idx_network_logs_untagged
+CREATE INDEX idx_network_logs_untagged ON network_logs(radio_ref,ran_ue_id,timestamp)WHERE imsi IS NULL AND ran_ue_id IS NOT NULL;
+
 -- index idx_oidc_used_states_expires
 CREATE INDEX idx_oidc_used_states_expires ON oidc_used_states(expiresAt);
 

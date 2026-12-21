@@ -54,7 +54,8 @@ const (
 `
 	countRadioEventsSQL = "\n  SELECT COUNT(*)\n  FROM " + RadioEventsTableName + radioEventFilterClause + "    AND id > ?8 AND id <= ?9\n"
 
-	attributeRadioEventsSQL = "UPDATE " + RadioEventsTableName + " INDEXED BY idx_network_logs_timestamp SET imsi = NULLIF(?, '') WHERE radio_ref = ? AND ran_ue_id = ? AND timestamp >= ? AND imsi IS NULLIF(?, '')"
+	backfillRadioEventsSQL = "UPDATE " + RadioEventsTableName + " INDEXED BY idx_network_logs_untagged SET imsi = ? WHERE radio_ref = ? AND ran_ue_id = ? AND timestamp >= ? AND imsi IS NULL AND ran_ue_id IS NOT NULL"
+	untagRadioEventsSQL    = "UPDATE " + RadioEventsTableName + " INDEXED BY idx_network_logs_timestamp SET imsi = NULL WHERE radio_ref = ? AND ran_ue_id = ? AND timestamp >= ? AND imsi = ?"
 )
 
 func (db *Database) radioEventSubscriberStored() bool {
@@ -178,7 +179,12 @@ func (db *Database) attributeRadioEvents(ctx context.Context, q querier, a *dbwr
 		return nil
 	}
 
-	_, err := q.ExecContext(ctx, attributeRadioEventsSQL, a.IMSI, a.RadioRef, a.RanUeID, a.Since, a.Previous)
+	if a.IMSI == "" {
+		_, err := q.ExecContext(ctx, untagRadioEventsSQL, a.RadioRef, a.RanUeID, a.Since, a.Previous)
+		return err
+	}
+
+	_, err := q.ExecContext(ctx, backfillRadioEventsSQL, a.IMSI, a.RadioRef, a.RanUeID, a.Since)
 
 	return err
 }

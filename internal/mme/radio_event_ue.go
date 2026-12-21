@@ -171,40 +171,36 @@ func (m *MME) radioEventUE(ctx context.Context, conn S1APWriter, radioRef string
 	ranUeID := int64(c.ENBUES1APID())
 	c.lastEventAt.Store(dbwriter.EpochMillis(at))
 
-	if since := c.identitySince.Swap(0); since > 0 {
-		c.eventSince.Store(since)
-
-		if prev := c.taggedIMSI.Swap(nil); prev != nil {
-			ev.Attributions = append(ev.Attributions, &dbwriter.RadioEventAttribution{RadioRef: radioRef, RanUeID: ranUeID, Since: since, Previous: *prev})
-		}
-	}
-
 	if imsi == "" && ue == nil {
 		if tagged := c.taggedIMSI.Load(); tagged != nil {
 			imsi = *tagged
 		}
 	}
 
-	if imsi == "" {
-		return ev
-	}
-
 	ev.IMSI = imsi
-
-	prev := c.taggedIMSI.Load()
-	if prev != nil && *prev == imsi {
-		return ev
-	}
-
-	next := &imsi
-	if !c.taggedIMSI.CompareAndSwap(prev, next) {
-		return ev
-	}
-
-	if since := c.eventSince.Load(); since > 0 {
-		ev.Attributions = append(ev.Attributions, &dbwriter.RadioEventAttribution{RadioRef: radioRef, RanUeID: ranUeID, Since: since, IMSI: imsi})
-		ev.Unattributed = func() { c.taggedIMSI.CompareAndSwap(next, nil) }
-	}
+	ev.Attributions = c.attributions(radioRef, ranUeID, imsi)
 
 	return ev
+}
+
+func (c *UeConn) attributions(radioRef string, ranUeID int64, imsi string) []*dbwriter.RadioEventAttribution {
+	var out []*dbwriter.RadioEventAttribution
+
+	if since := c.identitySince.Swap(0); since > 0 {
+		c.eventSince.Store(since)
+
+		if prev := c.taggedIMSI.Swap(nil); prev != nil {
+			out = append(out, &dbwriter.RadioEventAttribution{RadioRef: radioRef, RanUeID: ranUeID, Since: since, Previous: *prev})
+		}
+	}
+
+	if prev := c.taggedIMSI.Load(); imsi != "" && (prev == nil || *prev != imsi) {
+		if c.taggedIMSI.CompareAndSwap(prev, &imsi) {
+			if since := c.eventSince.Load(); since > 0 {
+				out = append(out, &dbwriter.RadioEventAttribution{RadioRef: radioRef, RanUeID: ranUeID, Since: since, IMSI: imsi})
+			}
+		}
+	}
+
+	return out
 }

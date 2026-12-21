@@ -5,7 +5,6 @@ package logger
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	stdlog "log"
 	"os"
@@ -386,7 +385,6 @@ type UEEvent struct {
 	IMSI         string
 	RanUeID      *int64
 	Attributions []*dbwriter.RadioEventAttribution
-	Unattributed func()
 }
 
 func LogNetworkEvent(
@@ -449,20 +447,9 @@ func LogNetworkEvent(
 	}
 
 	for _, a := range ue.Attributions {
-		err := dbInstance.AttributeRadioEvents(ctx, a)
-		if err == nil {
-			continue
-		}
-
-		if !errors.Is(err, dbwriter.ErrQueueFull) {
+		if err := dbInstance.AttributeRadioEvents(ctx, a); err != nil {
 			log.Warn("failed to attribute radio events", zap.Error(err))
 		}
-
-		if ue.Unattributed != nil {
-			ue.Unattributed()
-		}
-
-		break
 	}
 
 	at := ue.At

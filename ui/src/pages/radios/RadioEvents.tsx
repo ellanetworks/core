@@ -470,12 +470,9 @@ export default function RadioEvents() {
           radioRef: match.radio_ref,
           address: match.address,
           subscriberId: match.subscriber_id,
-          subscriberPath: match.subscriber_id
-            ? subscriberPath(match.subscriber_id)
-            : undefined,
         }
       : null;
-  }, [eventIdParam, networkLogsQuery.data?.items, subscriberPath]);
+  }, [eventIdParam, networkLogsQuery.data?.items]);
 
   const [selectedRow, setSelectedRow] = useState<LogRow | null>(eventRow);
   if (eventRow && eventRow.id !== selectedRow?.id) {
@@ -652,9 +649,6 @@ export default function RadioEvents() {
         radioRef: r.radio_ref,
         address: r.address,
         subscriberId: r.subscriber_id,
-        subscriberPath: r.subscriber_id
-          ? subscriberPath(r.subscriber_id)
-          : undefined,
       });
       setSearchParams(
         (prev) => {
@@ -665,7 +659,7 @@ export default function RadioEvents() {
         { replace: true },
       );
     },
-    [setSearchParams, subscriberPath],
+    [setSearchParams],
   );
 
   const subDescription = `Review NGAP (5G) and S1AP (4G) control-plane messages exchanged between ${PRODUCT.name} and connected radios. These logs are useful for auditing and troubleshooting purposes.`;
@@ -1076,7 +1070,17 @@ export default function RadioEvents() {
             </IconButton>
           </Box>
 
-          <EventDetails open={viewEventDrawerOpen} log={selectedRow} />
+          <EventDetails
+            open={viewEventDrawerOpen}
+            log={
+              selectedRow?.subscriberId
+                ? {
+                    ...selectedRow,
+                    subscriberPath: subscriberPath(selectedRow.subscriberId),
+                  }
+                : selectedRow
+            }
+          />
         </Box>
       </Box>
 

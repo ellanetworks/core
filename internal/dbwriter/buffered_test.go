@@ -320,28 +320,3 @@ func TestBufferedDBWriter_AttributionKeepsQueueOrder(t *testing.T) {
 		t.Fatalf("pending = %d after Stop, want 0", buf.Pending())
 	}
 }
-
-func TestBufferedDBWriter_AttributionReportsFullQueue(t *testing.T) {
-	fake := &fakeDBWriter{insertDelay: 50 * time.Millisecond}
-	buf := dbwriter.NewBufferedDBWriter(fake, 1, zap.NewNop())
-
-	ctx := context.Background()
-
-	var full bool
-
-	for range 20 {
-		if err := buf.AttributeRadioEvents(ctx, &dbwriter.RadioEventAttribution{IMSI: "001010000000001"}); errors.Is(err, dbwriter.ErrQueueFull) {
-			full = true
-
-			break
-		}
-
-		_ = buf.InsertRadioEvent(ctx, &dbwriter.RadioEvent{MessageType: "UplinkNASTransport"})
-	}
-
-	buf.Stop(ctx)
-
-	if !full {
-		t.Fatal("AttributeRadioEvents never reported a full queue")
-	}
-}

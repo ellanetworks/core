@@ -73,27 +73,22 @@ func (b *BufferedDBWriter) InsertRadioEvent(ctx context.Context, radioEvent *Rad
 }
 
 func (b *BufferedDBWriter) AttributeRadioEvents(ctx context.Context, attribution *RadioEventAttribution) error {
-	if !b.enqueue(queuedEvent{
+	b.enqueue(queuedEvent{
 		attribution: attribution,
 		link:        trace.SpanContextFromContext(ctx),
-	}) {
-		return ErrQueueFull
-	}
+	})
 
 	return nil
 }
 
-func (b *BufferedDBWriter) enqueue(queued queuedEvent) bool {
+func (b *BufferedDBWriter) enqueue(queued queuedEvent) {
 	b.pending.Add(1)
 
 	select {
 	case b.eventCh <- queued:
-		return true
 	default:
 		b.pending.Add(-1)
 		b.dropped.Add(1)
-
-		return false
 	}
 }
 

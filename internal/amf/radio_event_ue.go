@@ -52,6 +52,7 @@ func (ue *UeContext) setClaimedSupi(supi etsi.SUPI) {
 	ue.mu.Lock()
 	prev := ue.eventSupiLocked()
 	ue.claimed = supi
+	ue.identityPending = false
 	ue.mu.Unlock()
 
 	if prev.IsIMSI() && prev != supi {
@@ -60,6 +61,10 @@ func (ue *UeContext) setClaimedSupi(supi etsi.SUPI) {
 }
 
 func (ue *UeContext) eventSupiLocked() etsi.SUPI {
+	if ue.identityPending {
+		return etsi.SUPI{}
+	}
+
 	if ue.claimed.IsIMSI() {
 		return ue.claimed
 	}
@@ -182,40 +187,36 @@ func (a *AMF) radioEventUE(ctx context.Context, conn NGAPWriter, radioRef string
 	ranUeID := int64(ueConn.RanUeNgapID())
 	ueConn.lastEventAt.Store(dbwriter.EpochMillis(at))
 
-	if since := ueConn.identitySince.Swap(0); since > 0 {
-		ueConn.eventSince.Store(since)
-
-		if prev := ueConn.taggedIMSI.Swap(nil); prev != nil {
-			ev.Attributions = append(ev.Attributions, &dbwriter.RadioEventAttribution{RadioRef: radioRef, RanUeID: ranUeID, Since: since, Previous: *prev})
-		}
-	}
-
 	if imsi == "" && ue == nil {
 		if tagged := ueConn.taggedIMSI.Load(); tagged != nil {
 			imsi = *tagged
 		}
 	}
 
-	if imsi == "" {
-		return ev
-	}
-
 	ev.IMSI = imsi
-
-	prev := ueConn.taggedIMSI.Load()
-	if prev != nil && *prev == imsi {
-		return ev
-	}
-
-	next := &imsi
-	if !ueConn.taggedIMSI.CompareAndSwap(prev, next) {
-		return ev
-	}
-
-	if since := ueConn.eventSince.Load(); since > 0 {
-		ev.Attributions = append(ev.Attributions, &dbwriter.RadioEventAttribution{RadioRef: radioRef, RanUeID: ranUeID, Since: since, IMSI: imsi})
-		ev.Unattributed = func() { ueConn.taggedIMSI.CompareAndSwap(next, nil) }
-	}
+	ev.Attributions = ueConn.attributions(radioRef, ranUeID, imsi)
 
 	return ev
+}
+
+func (ueConn *UeConn) attributions(radioRef string, ranUeID int64, imsi string) []*dbwriter.RadioEventAttribution {
+	var out []*dbwriter.RadioEventAttribution
+
+	if since := ueConn.identitySince.Swap(0); since > 0 {
+		ueConn.eventSince.Store(since)
+
+		if prev := ueConn.taggedIMSI.Swap(nil); prev != nil {
+			out = append(out, &dbwriter.RadioEventAttribution{RadioRef: radioRef, RanUeID: ranUeID, Since: since, Previous: *prev})
+		}
+	}
+
+	if prev := ueConn.taggedIMSI.Load(); imsi != "" && (prev == nil || *prev != imsi) {
+		if ueConn.taggedIMSI.CompareAndSwap(prev, &imsi) {
+			if since := ueConn.eventSince.Load(); since > 0 {
+				out = append(out, &dbwriter.RadioEventAttribution{RadioRef: radioRef, RanUeID: ranUeID, Since: since, IMSI: imsi})
+			}
+		}
+	}
+
+	return out
 }
