@@ -3,7 +3,8 @@ ifof() { ip -4 -o addr show | awk -v a="$1" 'index($4,a"/")==1{print $2}'; }
 N3=$(ifof "$N3_IP"); N6=$(ifof "$N6_IP")
 m=$(curl -s localhost:5002/api/v1/metrics)
 drops=$(echo "$m" | awk '$1 ~ /^app_upf_datapath_drop_total/ {s+=$2} END{printf "%d", s}')
-cpu=$(awk '$1=="cpu"{printf "%d", $4+$7+$8}' /proc/stat)
+read -r cpu idle <<<"$(awk '$1=="cpu"{printf "%d %d", $4+$7+$8, $5+$6}' /proc/stat)"
+ncpu=$(nproc)
 sum() { echo "$2" | awk -v k="$1" '$1 ~ k {s+=$2} END{printf "%d", s}'; }
 one() { echo "$2" | awk -v k="$1:" '$1==k{s=$2} END{printf "%d", s}'; }
 counts() {
@@ -16,4 +17,4 @@ counts() {
 }
 read -r n3rx n3tx <<<"$(counts "$N3")"
 read -r n6rx n6tx <<<"$(counts "$N6")"
-echo "{\"n3_rx\":$n3rx,\"n3_tx\":$n3tx,\"n6_rx\":$n6rx,\"n6_tx\":$n6tx,\"ella_drops\":$drops,\"cpu_busy_jiffies\":$cpu}"
+echo "{\"n3_rx\":$n3rx,\"n3_tx\":$n3tx,\"n6_rx\":$n6rx,\"n6_tx\":$n6tx,\"ella_drops\":$drops,\"cpu_busy_jiffies\":$cpu,\"cpu_idle_jiffies\":$idle,\"ncpu\":$ncpu}"

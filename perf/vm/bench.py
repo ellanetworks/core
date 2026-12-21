@@ -121,7 +121,7 @@ def trial(gens, pps, size, dur):
         "nic_ul_miss": (ul_tx - d["n3_rx"]) / max(ul_tx, 1),
         "nic_dl_miss": (dl_tx - d["n6_rx"]) / max(dl_tx, 1),
         **lat,
-        "ella_cpu_cores": (e_stop["cpu_busy_jiffies"] - e0["cpu_busy_jiffies"]) / os.sysconf("SC_CLK_TCK") / elapsed,
+        "ella_cpu_cores": e0["ncpu"] - (e_stop["cpu_idle_jiffies"] - e0["cpu_idle_jiffies"]) / os.sysconf("SC_CLK_TCK") / elapsed,
     }
     dirs = {"both": ["ul", "dl"], "uplink": ["ul"], "downlink": ["dl"]}[args.direction]
     r["ok"] = all(r["ella_%s_loss" % x] < args.loss and r["nic_%s_miss" % x] < args.miss for x in dirs)
