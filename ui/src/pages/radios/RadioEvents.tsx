@@ -753,7 +753,7 @@ export default function RadioEvents() {
             onChange={setSubscriberFilter}
             placeholder="All subscribers"
             size="small"
-            sx={{ flex: "1 1 200px", minWidth: 180 }}
+            sx={{ flex: "1 1 240px", minWidth: 230 }}
           />
           <Autocomplete
             options={messageTypeOptions}
@@ -766,7 +766,7 @@ export default function RadioEvents() {
                 sx: { minWidth: "max-content" },
               },
             }}
-            sx={{ flex: "1 1 260px", minWidth: 220 }}
+            sx={{ flex: "1 1 220px", minWidth: 200 }}
             renderOption={({ key, ...optionProps }, option) => {
               const protocol = protocolFilter
                 ? ""
