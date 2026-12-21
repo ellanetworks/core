@@ -60,6 +60,12 @@ func (ue *UeContext) setClaimedSupi(supi etsi.SUPI) {
 	}
 }
 
+func (ue *UeContext) KeepEventIdentity() {
+	ue.mu.Lock()
+	ue.identityPending = false
+	ue.mu.Unlock()
+}
+
 func (ue *UeContext) eventSupiLocked() etsi.SUPI {
 	if ue.identityPending {
 		return etsi.SUPI{}
