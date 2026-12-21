@@ -73,7 +73,7 @@ func TestRadioEventUEWaitsForKnownSubscriber(t *testing.T) {
 
 	f.mme.SetIMSI(f.ue, eventTestIMSI)
 
-	if ev := f.event(t.Context(), f.conn, raw); ev.IMSI != "" || ev.Attribution != nil {
+	if ev := f.event(t.Context(), f.conn, raw); ev.IMSI != "" || len(ev.Attributions) != 0 {
 		t.Fatalf("event for an IMSI not yet known to the HSS = %+v, want untagged", ev)
 	}
 
@@ -89,11 +89,11 @@ func TestRadioEventUEWaitsForKnownSubscriber(t *testing.T) {
 	}
 
 	want := dbwriter.RadioEventAttribution{RadioRef: "ref", RanUeID: 7, Since: opened.UnixMilli(), IMSI: eventTestIMSI}
-	if ev.Attribution == nil || *ev.Attribution != want {
-		t.Fatalf("attribution = %+v, want %+v", ev.Attribution, want)
+	if len(ev.Attributions) != 1 || *ev.Attributions[0] != want {
+		t.Fatalf("attributions = %+v, want [%+v]", ev.Attributions, want)
 	}
 
-	if ev = f.event(t.Context(), f.conn, raw); ev.IMSI != eventTestIMSI || ev.Attribution != nil {
+	if ev = f.event(t.Context(), f.conn, raw); ev.IMSI != eventTestIMSI || len(ev.Attributions) != 0 {
 		t.Fatalf("second identified event = %+v, want tagged without a second backfill", ev)
 	}
 }
@@ -155,5 +155,75 @@ func TestRadioEventUETagsPaging(t *testing.T) {
 
 	if ev := f.event(t.Context(), f.conn, raw); ev.IMSI != "" {
 		t.Fatalf("paging without a paged UE tagged %q", ev.IMSI)
+	}
+}
+
+func TestRadioEventUETagsHandoverRequestAcknowledge(t *testing.T) {
+	f := newEventFixture(t)
+	f.ue.SetSupi(mustSUPI(eventTestIMSI))
+
+	targetRadio := &captureConn{}
+	target := f.mme.NewUeConn(targetRadio, enbUES1APIDUnspecified)
+	target.ue.Store(f.ue)
+
+	raw, err := downlinkNASTransportBytes(target.MMEUES1APID, 9, []byte{0x07, 0x00})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if ev := f.mme.radioEventUE(t.Context(), targetRadio, "target", raw, time.Now()); ev.IMSI != eventTestIMSI {
+		t.Fatalf("IMSI = %q before the target's eNB UE S1AP ID is stored, want %q", ev.IMSI, eventTestIMSI)
+	}
+}
+
+func TestRadioEventUEUntagsOnIdentityChange(t *testing.T) {
+	f := newEventFixture(t)
+	f.c.OpenedBy(WithConnOpenedAt(t.Context(), time.UnixMilli(100)))
+	f.mme.SetIMSI(f.ue, eventTestIMSI)
+	f.ue.MarkSubscriberKnown()
+
+	raw := f.downlink(t, 7)
+
+	f.mme.radioEventUE(t.Context(), f.conn, "ref", raw, time.UnixMilli(100))
+	f.mme.radioEventUE(t.Context(), f.conn, "ref", raw, time.UnixMilli(200))
+
+	const other = "001010000000002"
+
+	f.mme.SetIMSI(f.ue, other)
+
+	ev := f.mme.radioEventUE(t.Context(), f.conn, "ref", raw, time.UnixMilli(300))
+	if ev.IMSI != "" {
+		t.Fatalf("IMSI = %q before the new subscriber is known, want none", ev.IMSI)
+	}
+
+	untag := dbwriter.RadioEventAttribution{RadioRef: "ref", RanUeID: 7, Since: 200, Previous: eventTestIMSI}
+	if len(ev.Attributions) != 1 || *ev.Attributions[0] != untag {
+		t.Fatalf("attributions = %+v, want [%+v]", ev.Attributions, untag)
+	}
+
+	f.ue.MarkSubscriberKnown()
+
+	ev = f.mme.radioEventUE(t.Context(), f.conn, "ref", raw, time.UnixMilli(400))
+
+	backfill := dbwriter.RadioEventAttribution{RadioRef: "ref", RanUeID: 7, Since: 200, IMSI: other}
+	if ev.IMSI != other || len(ev.Attributions) != 1 || *ev.Attributions[0] != backfill {
+		t.Fatalf("event once known = %+v, want IMSI %q and [%+v]", ev, other, backfill)
+	}
+}
+
+func TestRadioEventUEUnknownNewIdentityStaysUntagged(t *testing.T) {
+	f := newEventFixture(t)
+	f.mme.SetIMSI(f.ue, eventTestIMSI)
+	f.ue.MarkSubscriberKnown()
+
+	raw := f.downlink(t, 7)
+	f.event(t.Context(), f.conn, raw)
+
+	f.mme.SetIMSI(f.ue, "001010000000002")
+
+	for range 2 {
+		if ev := f.event(t.Context(), f.conn, raw); ev.IMSI != "" {
+			t.Fatalf("IMSI = %q for an unverified new identity, want none", ev.IMSI)
+		}
 	}
 }

@@ -100,6 +100,8 @@ type UeConn struct {
 	baseLogFields atomic.Pointer[[]zap.Field]
 	supi          atomic.Pointer[string]
 	eventSince    atomic.Int64
+	lastEventAt   atomic.Int64
+	identitySince atomic.Int64
 	taggedIMSI    atomic.Pointer[string]
 	// releasing gates a UE Context Release Command so a second one is not sent for the
 	// same RAN UE. Guarded by AMF.mu, like the conns registry it lives in.

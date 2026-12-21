@@ -5,6 +5,7 @@ package dbwriter
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -36,11 +37,19 @@ type RadioEvent struct {
 	Details       string // JSON or plain text (we store a string)
 }
 
+var ErrQueueFull = errors.New("radio event queue full")
+
 type RadioEventAttribution struct {
 	RadioRef string
 	RanUeID  int64
 	Since    int64
 	IMSI     string
+	Previous string
+}
+
+type RadioEventWrite struct {
+	Event       *RadioEvent
+	Attribution *RadioEventAttribution
 }
 
 type AuditLog struct {

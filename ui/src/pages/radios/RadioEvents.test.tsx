@@ -27,6 +27,12 @@ const seedApi = ({
   );
   api.get("/api/v1/ran/events/retention", () => ({ days: 30 }));
   api.get(SETTINGS_PATH, () => ({ enabled: true }));
+  api.get("/api/v1/roamers", () => ({
+    items: [],
+    page: 1,
+    per_page: 100,
+    total_count: 0,
+  }));
   api.get("/api/v1/subscribers", () => ({
     items: [SUBSCRIBER].map((imsi) => ({
       imsi,
@@ -227,6 +233,42 @@ describe("RadioEvents filters", () => {
     await waitForEventRequests(1);
 
     expect(lastEventParams().subscriber_id).toBe(SUBSCRIBER);
+  });
+
+  it("links a roamer's event to the roamer page", async () => {
+    const roamer = "999700000000001";
+    api.get("/api/v1/roamers", () => ({
+      items: [{ imsi: roamer, partner: "Partner" }],
+      page: 1,
+      per_page: 100,
+      total_count: 1,
+    }));
+    api.get(EVENTS_PATH, () =>
+      radioEventPage([{ ...radioEvent(1), subscriber_id: roamer }]),
+    );
+    await renderEvents();
+
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: roamer })).toHaveAttribute(
+        "href",
+        `/subscribers/roamers/${roamer}`,
+      ),
+    );
+  });
+
+  it("filters by a typed IMSI that is not provisioned", async () => {
+    const user = userEvent.setup();
+    const removed = "001010000000099";
+    await renderEvents();
+    await waitForEventRequests(1);
+
+    await user.type(
+      screen.getByRole("combobox", { name: "Subscriber" }),
+      removed,
+    );
+    await user.click(await screen.findByRole("option", { name: removed }));
+
+    await waitFor(() => expect(lastEventParams().subscriber_id).toBe(removed));
   });
 
   it("links a tagged event to its subscriber", async () => {

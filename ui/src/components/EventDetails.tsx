@@ -74,6 +74,7 @@ export interface LogRow {
   messageType: string;
   direction: string;
   subscriberId?: string;
+  subscriberPath?: string;
 }
 
 const MetaRow: React.FC<{
@@ -336,7 +337,7 @@ export default function EventDetails({
               <Typography
                 variant="subtitle2"
                 component={RouterLink}
-                to={`/subscribers/${log.subscriberId}`}
+                to={log.subscriberPath ?? `/subscribers/${log.subscriberId}`}
                 sx={{
                   color: "link",
                   textDecoration: "underline",

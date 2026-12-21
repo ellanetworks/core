@@ -66,6 +66,7 @@ import { formatDateTime } from "@/utils/formatters";
 import { useFilteredPagination } from "@/hooks/useFilteredPagination";
 import { useSearchParamState } from "@/hooks/useSearchParamState";
 import SubscriberSearchField from "@/components/SubscriberSearchField";
+import { listRoamerPartners } from "@/queries/roamers";
 import PageTitle from "@/components/PageTitle";
 import TimeRangePicker, {
   EMPTY_TIME_RANGE,
@@ -327,6 +328,19 @@ export default function RadioEvents() {
     setRadioFilter(radioParam);
   }
 
+  const { data: roamerPartners } = useQuery<Record<string, string>>({
+    queryKey: ["roamerPartners"],
+    queryFn: () => listRoamerPartners(accessToken || ""),
+    enabled: authReady && !!accessToken,
+    refetchInterval: 30000,
+  });
+
+  const subscriberPath = useCallback(
+    (imsi: string) =>
+      `/subscribers/${roamerPartners?.[imsi] === undefined ? "" : "roamers/"}${imsi}`,
+    [roamerPartners],
+  );
+
   const radiosQuery = useQuery<ListRadiosResponse>({
     queryKey: ["radios-for-filter"],
     queryFn: () => listRadios(accessToken!, 1, 100),
@@ -456,9 +470,12 @@ export default function RadioEvents() {
           radioRef: match.radio_ref,
           address: match.address,
           subscriberId: match.subscriber_id,
+          subscriberPath: match.subscriber_id
+            ? subscriberPath(match.subscriber_id)
+            : undefined,
         }
       : null;
-  }, [eventIdParam, networkLogsQuery.data?.items]);
+  }, [eventIdParam, networkLogsQuery.data?.items, subscriberPath]);
 
   const [selectedRow, setSelectedRow] = useState<LogRow | null>(eventRow);
   if (eventRow && eventRow.id !== selectedRow?.id) {
@@ -576,7 +593,7 @@ export default function RadioEvents() {
               }}
             >
               <Link
-                to={`/subscribers/${imsi}`}
+                to={subscriberPath(imsi)}
                 style={{ textDecoration: "none" }}
                 onClick={(e: React.MouseEvent) => e.stopPropagation()}
               >
@@ -620,7 +637,7 @@ export default function RadioEvents() {
         renderCell: (p) => <DirectionCell value={p.row.direction} />,
       },
     ];
-  }, [theme]);
+  }, [theme, subscriberPath]);
 
   const handleRowClick = useCallback(
     (params: GridRowParams<APIRadioEvent>) => {
@@ -635,6 +652,9 @@ export default function RadioEvents() {
         radioRef: r.radio_ref,
         address: r.address,
         subscriberId: r.subscriber_id,
+        subscriberPath: r.subscriber_id
+          ? subscriberPath(r.subscriber_id)
+          : undefined,
       });
       setSearchParams(
         (prev) => {
@@ -645,7 +665,7 @@ export default function RadioEvents() {
         { replace: true },
       );
     },
-    [setSearchParams],
+    [setSearchParams, subscriberPath],
   );
 
   const subDescription = `Review NGAP (5G) and S1AP (4G) control-plane messages exchanged between ${PRODUCT.name} and connected radios. These logs are useful for auditing and troubleshooting purposes.`;
@@ -751,6 +771,7 @@ export default function RadioEvents() {
           <SubscriberSearchField
             value={subscriberFilter}
             onChange={setSubscriberFilter}
+            acceptTypedIMSI
             placeholder="All subscribers"
             size="small"
             sx={{ flex: "1 1 240px", minWidth: 230 }}

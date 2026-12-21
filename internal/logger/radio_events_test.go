@@ -12,12 +12,18 @@ import (
 )
 
 type recordingDBWriter struct {
-	radioEvents  []*dbwriter.RadioEvent
-	attributions []*dbwriter.RadioEventAttribution
+	radioEvents    []*dbwriter.RadioEvent
+	attributions   []*dbwriter.RadioEventAttribution
+	attributionErr error
 }
 
 func (w *recordingDBWriter) AttributeRadioEvents(_ context.Context, a *dbwriter.RadioEventAttribution) error {
+	if w.attributionErr != nil {
+		return w.attributionErr
+	}
+
 	w.attributions = append(w.attributions, a)
+
 	return nil
 }
 
@@ -84,7 +90,7 @@ func TestLogNetworkEventCarriesSubscriber(t *testing.T) {
 	attribution := &dbwriter.RadioEventAttribution{RadioRef: "ref", RanUeID: 7, Since: 1_700_000_000_000, IMSI: "001010000000001"}
 
 	LogNetworkEvent(context.Background(), NGAPNetworkProtocol, "DownlinkNASTransport", DirectionOutbound, "", "", "gnb", "ref", "1", []byte{0x00},
-		UEEvent{At: at, IMSI: "001010000000001", RanUeID: &ranUE, Attribution: attribution})
+		UEEvent{At: at, IMSI: "001010000000001", RanUeID: &ranUE, Attributions: []*dbwriter.RadioEventAttribution{attribution}})
 
 	if len(w.attributions) != 1 || w.attributions[0] != attribution {
 		t.Fatalf("attributions = %v, want the one given", w.attributions)
@@ -127,5 +133,31 @@ func TestRadioEventsStoredFollowsSetting(t *testing.T) {
 
 	if RadioEventsStored() {
 		t.Fatal("RadioEventsStored = true without a database")
+	}
+}
+
+func TestLogNetworkEventReportsDroppedAttribution(t *testing.T) {
+	previous := dbInstance
+
+	t.Cleanup(func() { dbInstance = previous })
+
+	w := &recordingDBWriter{attributionErr: dbwriter.ErrQueueFull}
+	dbInstance = w
+
+	dropped := 0
+	attributions := []*dbwriter.RadioEventAttribution{
+		{RadioRef: "ref", RanUeID: 7, Since: 1, Previous: "001010000000002"},
+		{RadioRef: "ref", RanUeID: 7, Since: 1, IMSI: "001010000000001"},
+	}
+
+	LogNetworkEvent(context.Background(), NGAPNetworkProtocol, "DownlinkNASTransport", DirectionOutbound, "", "", "gnb", "ref", "1", []byte{0x00},
+		UEEvent{IMSI: "001010000000001", Attributions: attributions, Unattributed: func() { dropped++ }})
+
+	if dropped != 1 {
+		t.Fatalf("Unattributed called %d times, want 1", dropped)
+	}
+
+	if len(w.radioEvents) != 1 {
+		t.Fatalf("stored %d radio events, want the event despite the dropped attribution", len(w.radioEvents))
 	}
 }

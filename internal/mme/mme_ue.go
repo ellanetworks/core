@@ -276,6 +276,8 @@ func (m *MME) SetIMSI(ue *UeContext, imsi string) {
 	}
 
 	ue.mu.Lock()
+	changed := ue.supi.IsIMSI() && ue.supi != supi
+
 	if ue.supi != supi {
 		ue.eventKnown = false
 	}
@@ -283,7 +285,12 @@ func (m *MME) SetIMSI(ue *UeContext, imsi string) {
 	ue.supi = supi
 	ue.mu.Unlock()
 
-	ue.active.Load().bindSupi(supi)
+	c := ue.active.Load()
+	c.bindSupi(supi)
+
+	if changed {
+		c.identityChanged()
+	}
 }
 
 // TS 24.301 §5.5.1.2.7 f

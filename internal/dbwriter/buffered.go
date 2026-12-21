@@ -20,7 +20,7 @@ const maxRadioEventBatch = 256
 
 type BatchDBWriter interface {
 	DBWriter
-	InsertRadioEvents(ctx context.Context, radioEvents []*RadioEvent) error
+	WriteRadioEvents(ctx context.Context, writes []RadioEventWrite) error
 }
 
 type queuedEvent struct {
@@ -73,22 +73,27 @@ func (b *BufferedDBWriter) InsertRadioEvent(ctx context.Context, radioEvent *Rad
 }
 
 func (b *BufferedDBWriter) AttributeRadioEvents(ctx context.Context, attribution *RadioEventAttribution) error {
-	b.enqueue(queuedEvent{
+	if !b.enqueue(queuedEvent{
 		attribution: attribution,
 		link:        trace.SpanContextFromContext(ctx),
-	})
+	}) {
+		return ErrQueueFull
+	}
 
 	return nil
 }
 
-func (b *BufferedDBWriter) enqueue(queued queuedEvent) {
+func (b *BufferedDBWriter) enqueue(queued queuedEvent) bool {
 	b.pending.Add(1)
 
 	select {
 	case b.eventCh <- queued:
+		return true
 	default:
 		b.pending.Add(-1)
 		b.dropped.Add(1)
+
+		return false
 	}
 }
 
@@ -178,52 +183,49 @@ func (b *BufferedDBWriter) writeBatch(batch []queuedEvent) {
 		defer span.End()
 	}
 
-	events := make([]*RadioEvent, 0, len(batch))
+	writes := make([]RadioEventWrite, len(batch))
 
-	for _, queued := range batch {
-		if queued.attribution == nil {
-			events = append(events, queued.event)
-			continue
-		}
-
-		b.insertEvents(ctx, span, events)
-		events = nil
-
-		if err := b.delegate.AttributeRadioEvents(ctx, queued.attribution); err != nil {
-			span.RecordError(err)
-			span.SetStatus(codes.Error, "failed to attribute radio events")
-			b.logger.Warn("failed to attribute buffered radio events", zap.Error(err))
-		}
+	for i, queued := range batch {
+		writes[i] = RadioEventWrite{Event: queued.event, Attribution: queued.attribution}
 	}
 
-	b.insertEvents(ctx, span, events)
+	if err := b.delegate.WriteRadioEvents(ctx, writes); err == nil {
+		return
+	} else if len(writes) == 1 {
+		b.recordFailure(span, writes[0], err)
+
+		return
+	}
+
+	for _, w := range writes {
+		b.writeOne(ctx, span, w)
+	}
 }
 
-func (b *BufferedDBWriter) insertEvents(ctx context.Context, span trace.Span, events []*RadioEvent) {
-	if len(events) == 0 {
-		return
+func (b *BufferedDBWriter) writeOne(ctx context.Context, span trace.Span, w RadioEventWrite) {
+	var err error
+
+	if w.Attribution != nil {
+		err = b.delegate.AttributeRadioEvents(ctx, w.Attribution)
+	} else {
+		err = b.delegate.InsertRadioEvent(ctx, w.Event)
 	}
 
-	err := b.delegate.InsertRadioEvents(ctx, events)
-	if err == nil {
-		return
+	if err != nil {
+		b.recordFailure(span, w, err)
 	}
-
-	if len(events) > 1 {
-		for _, event := range events {
-			b.writeOne(ctx, span, event)
-		}
-
-		return
-	}
-
-	b.recordWriteError(span, events[0], err)
 }
 
-func (b *BufferedDBWriter) writeOne(ctx context.Context, span trace.Span, event *RadioEvent) {
-	if err := b.delegate.InsertRadioEvent(ctx, event); err != nil {
-		b.recordWriteError(span, event, err)
+func (b *BufferedDBWriter) recordFailure(span trace.Span, w RadioEventWrite, err error) {
+	if w.Attribution != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "failed to attribute radio events")
+		b.logger.Warn("failed to attribute buffered radio events", zap.Error(err))
+
+		return
 	}
+
+	b.recordWriteError(span, w.Event, err)
 }
 
 func (b *BufferedDBWriter) recordWriteError(span trace.Span, event *RadioEvent, err error) {

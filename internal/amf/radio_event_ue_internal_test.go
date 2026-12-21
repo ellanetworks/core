@@ -11,6 +11,7 @@ import (
 	"github.com/ellanetworks/core/etsi"
 	"github.com/ellanetworks/core/internal/dbwriter"
 	"github.com/ellanetworks/core/internal/logger"
+	"github.com/ellanetworks/core/internal/models"
 	"github.com/ellanetworks/core/ngap"
 	"github.com/ellanetworks/core/sctp"
 )
@@ -90,7 +91,7 @@ func TestRadioEventUEBackfillsOnceFromConnectionStart(t *testing.T) {
 	raw := f.downlink(t, 7)
 
 	ev := f.event(t.Context(), f.conn, raw)
-	if ev.IMSI != "" || ev.Attribution != nil {
+	if ev.IMSI != "" || len(ev.Attributions) != 0 {
 		t.Fatalf("event before identification = %+v, want untagged", ev)
 	}
 
@@ -106,11 +107,11 @@ func TestRadioEventUEBackfillsOnceFromConnectionStart(t *testing.T) {
 	}
 
 	want := dbwriter.RadioEventAttribution{RadioRef: "ref", RanUeID: 7, Since: opened.UnixMilli(), IMSI: eventTestIMSI}
-	if ev.Attribution == nil || *ev.Attribution != want {
-		t.Fatalf("attribution = %+v, want %+v", ev.Attribution, want)
+	if len(ev.Attributions) != 1 || *ev.Attributions[0] != want {
+		t.Fatalf("attributions = %+v, want [%+v]", ev.Attributions, want)
 	}
 
-	if ev = f.event(t.Context(), f.conn, raw); ev.IMSI != eventTestIMSI || ev.Attribution != nil {
+	if ev = f.event(t.Context(), f.conn, raw); ev.IMSI != eventTestIMSI || len(ev.Attributions) != 0 {
 		t.Fatalf("second identified event = %+v, want tagged without a second backfill", ev)
 	}
 }
@@ -190,5 +191,83 @@ func TestRadioEventUESkippedWhenEventsDisabled(t *testing.T) {
 
 	if f.ueConn.taggedIMSI.Load() != nil {
 		t.Fatal("connection marked tagged while radio events were disabled")
+	}
+}
+
+func TestRadioEventUETagsHandoverRequestAcknowledge(t *testing.T) {
+	f := newEventFixture(t)
+	f.ue.SetSupi(mustSUPI(t, eventTestIMSI))
+
+	target, err := f.amf.NewUeConn(&Radio{Conn: &sctp.SCTPConn{}}, models.RanUeNgapIDUnspecified)
+	if err != nil {
+		t.Fatalf("NewUeConn: %v", err)
+	}
+
+	target.ue.Store(f.ue)
+
+	raw, err := downlinkNASTransportBytes(ngap.AMFUENGAPID(target.AmfUeNgapID), 9, []byte{0x7e, 0x00}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if ev := f.amf.radioEventUE(t.Context(), target.Conn(), "target", raw, time.Now()); ev.IMSI != eventTestIMSI {
+		t.Fatalf("IMSI = %q before the target's RAN UE NGAP ID is stored, want %q", ev.IMSI, eventTestIMSI)
+	}
+}
+
+func TestRadioEventUEMovesTagOnIdentityChange(t *testing.T) {
+	f := newEventFixture(t)
+	f.ueConn.OpenedBy(WithConnOpenedAt(t.Context(), time.UnixMilli(100)))
+	f.ue.setClaimedSupi(mustSUPI(t, eventTestIMSI))
+
+	raw := f.downlink(t, 7)
+
+	f.amf.radioEventUE(t.Context(), f.conn, "ref", raw, time.UnixMilli(100))
+
+	if ev := f.amf.radioEventUE(t.Context(), f.conn, "ref", raw, time.UnixMilli(200)); ev.IMSI != eventTestIMSI {
+		t.Fatalf("message presenting the new identity tagged %q, want %q until it is handled", ev.IMSI, eventTestIMSI)
+	}
+
+	const other = "001010000000002"
+
+	f.ue.setClaimedSupi(mustSUPI(t, other))
+
+	ev := f.amf.radioEventUE(t.Context(), f.conn, "ref", raw, time.UnixMilli(300))
+	if ev.IMSI != other {
+		t.Fatalf("IMSI = %q after the identity change, want %q", ev.IMSI, other)
+	}
+
+	want := []dbwriter.RadioEventAttribution{
+		{RadioRef: "ref", RanUeID: 7, Since: 200, Previous: eventTestIMSI},
+		{RadioRef: "ref", RanUeID: 7, Since: 200, IMSI: other},
+	}
+
+	if len(ev.Attributions) != len(want) {
+		t.Fatalf("attributions = %+v, want %+v", ev.Attributions, want)
+	}
+
+	for i := range want {
+		if *ev.Attributions[i] != want[i] {
+			t.Fatalf("attribution %d = %+v, want %+v", i, *ev.Attributions[i], want[i])
+		}
+	}
+}
+
+func TestRadioEventUERetriesDroppedBackfill(t *testing.T) {
+	f := newEventFixture(t)
+	f.ueConn.OpenedBy(WithConnOpenedAt(t.Context(), time.UnixMilli(100)))
+	f.ue.SetSupi(mustSUPI(t, eventTestIMSI))
+
+	raw := f.downlink(t, 7)
+
+	ev := f.event(t.Context(), f.conn, raw)
+	if len(ev.Attributions) != 1 || ev.Unattributed == nil {
+		t.Fatalf("first identified event = %+v, want a backfill that can be retried", ev)
+	}
+
+	ev.Unattributed()
+
+	if ev = f.event(t.Context(), f.conn, raw); len(ev.Attributions) != 1 {
+		t.Fatalf("event after a dropped backfill = %+v, want the backfill again", ev)
 	}
 }

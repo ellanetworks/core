@@ -267,6 +267,10 @@ func (ue *UeContext) NIA() nas.IntegrityAlgorithm {
 func (ue *UeContext) SetSupi(supi etsi.SUPI) {
 	ue.mu.Lock()
 	ue.supi = supi
+
+	if ue.claimed != supi {
+		ue.claimed = etsi.SUPI{}
+	}
 	ue.mu.Unlock()
 
 	ue.active.Load().bindSupi(supi)

@@ -50,8 +50,21 @@ func (ue *UeContext) setClaimedSupi(supi etsi.SUPI) {
 	}
 
 	ue.mu.Lock()
+	prev := ue.eventSupiLocked()
 	ue.claimed = supi
 	ue.mu.Unlock()
+
+	if prev.IsIMSI() && prev != supi {
+		ue.Conn().identityChanged()
+	}
+}
+
+func (ue *UeContext) eventSupiLocked() etsi.SUPI {
+	if ue.claimed.IsIMSI() {
+		return ue.claimed
+	}
+
+	return ue.supi
 }
 
 func (ue *UeContext) eventIMSI() string {
@@ -60,18 +73,24 @@ func (ue *UeContext) eventIMSI() string {
 	}
 
 	ue.mu.Lock()
-	supi, claimed := ue.supi, ue.claimed
+	supi := ue.eventSupiLocked()
 	ue.mu.Unlock()
 
 	if supi.IsIMSI() {
 		return supi.IMSI()
 	}
 
-	if claimed.IsIMSI() {
-		return claimed.IMSI()
+	return ""
+}
+
+func (ueConn *UeConn) identityChanged() {
+	if ueConn == nil {
+		return
 	}
 
-	return ""
+	if at := ueConn.lastEventAt.Load(); at > 0 {
+		ueConn.identitySince.Store(at)
+	}
 }
 
 type ngapUEIDs struct {
@@ -146,13 +165,32 @@ func (a *AMF) radioEventUE(ctx context.Context, conn NGAPWriter, radioRef string
 			return ev
 		}
 
-		if ids.ranID != nil && ueConn.RanUeNgapID() != models.RanUeNgapID(*ids.ranID) {
+		if stored := ueConn.RanUeNgapID(); ids.ranID != nil && stored != models.RanUeNgapIDUnspecified && stored != models.RanUeNgapID(*ids.ranID) {
 			return ev
 		}
 	}
 
-	imsi := ueConn.UeContext().eventIMSI()
-	if imsi == "" {
+	ue := ueConn.UeContext()
+	imsi := ue.eventIMSI()
+
+	if ids.fromSource {
+		ev.IMSI = imsi
+
+		return ev
+	}
+
+	ranUeID := int64(ueConn.RanUeNgapID())
+	ueConn.lastEventAt.Store(dbwriter.EpochMillis(at))
+
+	if since := ueConn.identitySince.Swap(0); since > 0 {
+		ueConn.eventSince.Store(since)
+
+		if prev := ueConn.taggedIMSI.Swap(nil); prev != nil {
+			ev.Attributions = append(ev.Attributions, &dbwriter.RadioEventAttribution{RadioRef: radioRef, RanUeID: ranUeID, Since: since, Previous: *prev})
+		}
+	}
+
+	if imsi == "" && ue == nil {
 		if tagged := ueConn.taggedIMSI.Load(); tagged != nil {
 			imsi = *tagged
 		}
@@ -164,17 +202,19 @@ func (a *AMF) radioEventUE(ctx context.Context, conn NGAPWriter, radioRef string
 
 	ev.IMSI = imsi
 
-	if ids.fromSource || !ueConn.taggedIMSI.CompareAndSwap(nil, &imsi) {
+	prev := ueConn.taggedIMSI.Load()
+	if prev != nil && *prev == imsi {
+		return ev
+	}
+
+	next := &imsi
+	if !ueConn.taggedIMSI.CompareAndSwap(prev, next) {
 		return ev
 	}
 
 	if since := ueConn.eventSince.Load(); since > 0 {
-		ev.Attribution = &dbwriter.RadioEventAttribution{
-			RadioRef: radioRef,
-			RanUeID:  int64(ueConn.RanUeNgapID()),
-			Since:    since,
-			IMSI:     imsi,
-		}
+		ev.Attributions = append(ev.Attributions, &dbwriter.RadioEventAttribution{RadioRef: radioRef, RanUeID: ranUeID, Since: since, IMSI: imsi})
+		ev.Unattributed = func() { ueConn.taggedIMSI.CompareAndSwap(next, nil) }
 	}
 
 	return ev

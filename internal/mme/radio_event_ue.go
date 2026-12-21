@@ -50,6 +50,16 @@ func (ue *UeContext) MarkSubscriberKnown() {
 	ue.mu.Unlock()
 }
 
+func (c *UeConn) identityChanged() {
+	if c == nil {
+		return
+	}
+
+	if at := c.lastEventAt.Load(); at > 0 {
+		c.identitySince.Store(at)
+	}
+}
+
 func (ue *UeContext) eventIMSI() string {
 	if ue == nil {
 		return ""
@@ -144,13 +154,32 @@ func (m *MME) radioEventUE(ctx context.Context, conn S1APWriter, radioRef string
 			return ev
 		}
 
-		if ids.enbID != nil && c.ENBUES1APID() != *ids.enbID {
+		if stored := c.ENBUES1APID(); ids.enbID != nil && stored != enbUES1APIDUnspecified && stored != *ids.enbID {
 			return ev
 		}
 	}
 
-	imsi := c.ue.Load().eventIMSI()
-	if imsi == "" {
+	ue := c.ue.Load()
+	imsi := ue.eventIMSI()
+
+	if ids.fromSource {
+		ev.IMSI = imsi
+
+		return ev
+	}
+
+	ranUeID := int64(c.ENBUES1APID())
+	c.lastEventAt.Store(dbwriter.EpochMillis(at))
+
+	if since := c.identitySince.Swap(0); since > 0 {
+		c.eventSince.Store(since)
+
+		if prev := c.taggedIMSI.Swap(nil); prev != nil {
+			ev.Attributions = append(ev.Attributions, &dbwriter.RadioEventAttribution{RadioRef: radioRef, RanUeID: ranUeID, Since: since, Previous: *prev})
+		}
+	}
+
+	if imsi == "" && ue == nil {
 		if tagged := c.taggedIMSI.Load(); tagged != nil {
 			imsi = *tagged
 		}
@@ -162,17 +191,19 @@ func (m *MME) radioEventUE(ctx context.Context, conn S1APWriter, radioRef string
 
 	ev.IMSI = imsi
 
-	if ids.fromSource || !c.taggedIMSI.CompareAndSwap(nil, &imsi) {
+	prev := c.taggedIMSI.Load()
+	if prev != nil && *prev == imsi {
+		return ev
+	}
+
+	next := &imsi
+	if !c.taggedIMSI.CompareAndSwap(prev, next) {
 		return ev
 	}
 
 	if since := c.eventSince.Load(); since > 0 {
-		ev.Attribution = &dbwriter.RadioEventAttribution{
-			RadioRef: radioRef,
-			RanUeID:  int64(c.ENBUES1APID()),
-			Since:    since,
-			IMSI:     imsi,
-		}
+		ev.Attributions = append(ev.Attributions, &dbwriter.RadioEventAttribution{RadioRef: radioRef, RanUeID: ranUeID, Since: since, IMSI: imsi})
+		ev.Unattributed = func() { c.taggedIMSI.CompareAndSwap(next, nil) }
 	}
 
 	return ev
