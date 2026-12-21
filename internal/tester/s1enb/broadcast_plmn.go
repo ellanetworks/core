@@ -50,6 +50,7 @@ func (ue *UE) SelectPLMN(mcc, mnc string) error {
 	}
 
 	ue.selectedPLMN = &plmn
+
 	ue.plmn = append([]byte(nil), snID[:]...)
 
 	return nil
