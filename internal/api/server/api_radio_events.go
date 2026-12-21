@@ -40,16 +40,17 @@ type UpdateRadioEventsRetentionPolicyParams struct {
 }
 
 type RadioEvent struct {
-	ID           int    `json:"id"`
-	Timestamp    string `json:"timestamp"`
-	Protocol     string `json:"protocol"`
-	MessageType  string `json:"message_type"`
-	Direction    string `json:"direction"`
-	Radio        string `json:"radio"`
-	RadioRef     string `json:"radio_ref"`
-	SubscriberID string `json:"subscriber_id,omitempty"`
-	Address      string `json:"address"`
-	Details      string `json:"details"`
+	ID             int    `json:"id"`
+	Timestamp      string `json:"timestamp"`
+	Protocol       string `json:"protocol"`
+	MessageType    string `json:"message_type"`
+	Direction      string `json:"direction"`
+	Radio          string `json:"radio"`
+	RadioRef       string `json:"radio_ref"`
+	SubscriberID   string `json:"subscriber_id,omitempty"`
+	RoamingPartner string `json:"roaming_partner,omitempty"`
+	Address        string `json:"address"`
+	Details        string `json:"details"`
 }
 
 type ListRadioEventsResponse struct {
@@ -213,19 +214,26 @@ func ListRadioEvents(dbInstance *db.Database) http.Handler {
 			return
 		}
 
+		partners, err := roamingPartnersOf(ctx, dbInstance, logs, func(l dbwriter.RadioEvent) string { return l.IMSI })
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to retrieve roamers", err, logger.APILog)
+			return
+		}
+
 		items := make([]RadioEvent, len(logs))
 		for i, log := range logs {
 			items[i] = RadioEvent{
-				ID:           log.ID,
-				Timestamp:    dbwriter.FormatEpochMillis(log.Timestamp),
-				Protocol:     log.Protocol,
-				MessageType:  log.MessageType,
-				Direction:    log.Direction,
-				Radio:        log.RadioName,
-				RadioRef:     log.RadioRef,
-				SubscriberID: log.IMSI,
-				Address:      log.RemoteAddress,
-				Details:      log.Details,
+				ID:             log.ID,
+				Timestamp:      dbwriter.FormatEpochMillis(log.Timestamp),
+				Protocol:       log.Protocol,
+				MessageType:    log.MessageType,
+				Direction:      log.Direction,
+				Radio:          log.RadioName,
+				RadioRef:       log.RadioRef,
+				SubscriberID:   log.IMSI,
+				RoamingPartner: partners[log.IMSI],
+				Address:        log.RemoteAddress,
+				Details:        log.Details,
 			}
 		}
 

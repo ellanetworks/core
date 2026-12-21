@@ -17,6 +17,7 @@ export type APIRadioEvent = {
   radio_ref: string;
   address: string;
   subscriber_id?: string;
+  roaming_partner?: string;
   details?: string;
 };
 

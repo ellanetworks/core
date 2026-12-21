@@ -66,7 +66,6 @@ import { formatDateTime } from "@/utils/formatters";
 import { useFilteredPagination } from "@/hooks/useFilteredPagination";
 import { useSearchParamState } from "@/hooks/useSearchParamState";
 import SubscriberSearchField from "@/components/SubscriberSearchField";
-import { listRoamerPartners } from "@/queries/roamers";
 import PageTitle from "@/components/PageTitle";
 import TimeRangePicker, {
   EMPTY_TIME_RANGE,
@@ -75,6 +74,7 @@ import TimeRangePicker, {
   type TimeRangeValue,
 } from "@/components/TimeRangePicker";
 import { PRODUCT } from "@/utils/product";
+import { subscriberPath } from "@/utils/subscriberPath";
 
 const NGAP_MESSAGE_TYPES = [
   "AMFConfigurationUpdate",
@@ -328,19 +328,6 @@ export default function RadioEvents() {
     setRadioFilter(radioParam);
   }
 
-  const { data: roamerPartners } = useQuery<Record<string, string>>({
-    queryKey: ["roamerPartners"],
-    queryFn: () => listRoamerPartners(accessToken || ""),
-    enabled: authReady && !!accessToken,
-    refetchInterval: 30000,
-  });
-
-  const subscriberPath = useCallback(
-    (imsi: string) =>
-      `/subscribers/${roamerPartners?.[imsi] === undefined ? "" : "roamers/"}${imsi}`,
-    [roamerPartners],
-  );
-
   const radiosQuery = useQuery<ListRadiosResponse>({
     queryKey: ["radios-for-filter"],
     queryFn: () => listRadios(accessToken!, 1, 100),
@@ -470,6 +457,7 @@ export default function RadioEvents() {
           radioRef: match.radio_ref,
           address: match.address,
           subscriberId: match.subscriber_id,
+          roamingPartner: match.roaming_partner,
         }
       : null;
   }, [eventIdParam, networkLogsQuery.data?.items]);
@@ -590,7 +578,7 @@ export default function RadioEvents() {
               }}
             >
               <Link
-                to={subscriberPath(imsi)}
+                to={subscriberPath(imsi, !!p.row.roaming_partner)}
                 style={{ textDecoration: "none" }}
                 onClick={(e: React.MouseEvent) => e.stopPropagation()}
               >
@@ -634,7 +622,7 @@ export default function RadioEvents() {
         renderCell: (p) => <DirectionCell value={p.row.direction} />,
       },
     ];
-  }, [theme, subscriberPath]);
+  }, [theme]);
 
   const handleRowClick = useCallback(
     (params: GridRowParams<APIRadioEvent>) => {
@@ -649,6 +637,7 @@ export default function RadioEvents() {
         radioRef: r.radio_ref,
         address: r.address,
         subscriberId: r.subscriber_id,
+        roamingPartner: r.roaming_partner,
       });
       setSearchParams(
         (prev) => {
@@ -1070,17 +1059,7 @@ export default function RadioEvents() {
             </IconButton>
           </Box>
 
-          <EventDetails
-            open={viewEventDrawerOpen}
-            log={
-              selectedRow?.subscriberId
-                ? {
-                    ...selectedRow,
-                    subscriberPath: subscriberPath(selectedRow.subscriberId),
-                  }
-                : selectedRow
-            }
-          />
+          <EventDetails open={viewEventDrawerOpen} log={selectedRow} />
         </Box>
       </Box>
 

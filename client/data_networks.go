@@ -66,10 +66,11 @@ type DataNetwork struct {
 }
 
 type IPAllocation struct {
-	Address   string `json:"address"`
-	IMSI      string `json:"imsi"`
-	Type      string `json:"type"`
-	SessionID *int   `json:"session_id"`
+	Address        string `json:"address"`
+	IMSI           string `json:"imsi"`
+	RoamingPartner string `json:"roaming_partner,omitempty"`
+	Type           string `json:"type"`
+	SessionID      *int   `json:"session_id"`
 }
 
 type ListIPAllocationsResponse struct {

@@ -45,7 +45,6 @@ import {
   type APIDataNetwork,
   type APIIPAllocation,
 } from "@/queries/data_networks";
-import { listRoamerPartners } from "@/queries/roamers";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSnackbar } from "@/contexts/SnackbarContext";
 import EditDataNetworkModal from "@/components/EditDataNetworkModal";
@@ -63,6 +62,7 @@ import {
   splitGridColumns,
 } from "@/utils/layout";
 import PageTitle from "@/components/PageTitle";
+import { subscriberPath } from "@/utils/subscriberPath";
 
 const labelCellSx = { fontWeight: 600, width: "35%" } as const;
 const valueCellSx = { width: "65%" } as const;
@@ -189,13 +189,6 @@ const DataNetworkDetail: React.FC = () => {
   const isNATEnabled = sliceDataNetworks.pairs.some(
     (p) => p.data_network === name && p.nat,
   );
-
-  const { data: roamerPartners } = useQuery<Record<string, string>>({
-    queryKey: ["roamerPartners"],
-    queryFn: () => listRoamerPartners(accessToken || ""),
-    enabled: authReady && !!accessToken,
-    refetchInterval: 30000,
-  });
 
   const invalidateFramed = () => {
     queryClient.invalidateQueries({ queryKey: ["framed-routes", name] });
@@ -421,7 +414,7 @@ const DataNetworkDetail: React.FC = () => {
             }}
           >
             <RouterLink
-              to={`/subscribers/${roamerPartners?.[params.row.imsi] === undefined ? "" : "roamers/"}${params.row.imsi}`}
+              to={subscriberPath(params.row.imsi, !!params.row.roaming_partner)}
               style={{ textDecoration: "none" }}
               onClick={(e: React.MouseEvent) => e.stopPropagation()}
             >
@@ -493,7 +486,7 @@ const DataNetworkDetail: React.FC = () => {
     }
 
     return cols;
-  }, [theme, canEdit, staticActionsColumn, roamerPartners]);
+  }, [theme, canEdit, staticActionsColumn]);
 
   const ipv6AllocationColumns: GridColDef<APIIPAllocation>[] = useMemo(() => {
     const cols: GridColDef<APIIPAllocation>[] = [
@@ -534,7 +527,7 @@ const DataNetworkDetail: React.FC = () => {
             }}
           >
             <RouterLink
-              to={`/subscribers/${roamerPartners?.[params.row.imsi] === undefined ? "" : "roamers/"}${params.row.imsi}`}
+              to={subscriberPath(params.row.imsi, !!params.row.roaming_partner)}
               style={{ textDecoration: "none" }}
               onClick={(e: React.MouseEvent) => e.stopPropagation()}
             >
@@ -606,7 +599,7 @@ const DataNetworkDetail: React.FC = () => {
     }
 
     return cols;
-  }, [theme, canEdit, staticActionsColumn, roamerPartners]);
+  }, [theme, canEdit, staticActionsColumn]);
 
   const allocationRowCount = allocationsQuery.data?.total_count;
   const ipv6AllocationRowCount = ipv6AllocationsQuery.data?.total_count;

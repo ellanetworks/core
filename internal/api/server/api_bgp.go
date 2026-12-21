@@ -90,8 +90,15 @@ type ListBGPPeersResponse struct {
 	TotalCount int       `json:"total_count"`
 }
 
+type BGPAdvertisedRoute struct {
+	Subscriber     string `json:"subscriber"`
+	RoamingPartner string `json:"roamingPartner,omitempty"`
+	Prefix         string `json:"prefix"`
+	NextHop        string `json:"nextHop"`
+}
+
 type BGPAdvertisedRoutesResponse struct {
-	Routes []bgp.BGPRoute `json:"routes"`
+	Routes []BGPAdvertisedRoute `json:"routes"`
 }
 
 type BGPLearnedRoutesResponse struct {
@@ -731,10 +738,10 @@ func DeleteBGPPeer(dbInstance *db.Database, bgpService *bgp.BGPService) http.Han
 
 // BGP Routes handlers
 
-func GetBGPAdvertisedRoutes(bgpService *bgp.BGPService) http.Handler {
+func GetBGPAdvertisedRoutes(dbInstance *db.Database, bgpService *bgp.BGPService) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if bgpService == nil || !bgpService.IsRunning() {
-			writeResponse(r.Context(), w, BGPAdvertisedRoutesResponse{Routes: []bgp.BGPRoute{}}, http.StatusOK, logger.APILog)
+			writeResponse(r.Context(), w, BGPAdvertisedRoutesResponse{Routes: []BGPAdvertisedRoute{}}, http.StatusOK, logger.APILog)
 			return
 		}
 
@@ -744,11 +751,23 @@ func GetBGPAdvertisedRoutes(bgpService *bgp.BGPService) http.Handler {
 			return
 		}
 
-		if routes == nil {
-			routes = []bgp.BGPRoute{}
+		partners, err := roamingPartnersOf(r.Context(), dbInstance, routes, func(route bgp.BGPRoute) string { return route.Subscriber })
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to retrieve roamers", err, logger.APILog)
+			return
 		}
 
-		writeResponse(r.Context(), w, BGPAdvertisedRoutesResponse{Routes: routes}, http.StatusOK, logger.APILog)
+		response := make([]BGPAdvertisedRoute, len(routes))
+		for i, route := range routes {
+			response[i] = BGPAdvertisedRoute{
+				Subscriber:     route.Subscriber,
+				RoamingPartner: partners[route.Subscriber],
+				Prefix:         route.Prefix,
+				NextHop:        route.NextHop,
+			}
+		}
+
+		writeResponse(r.Context(), w, BGPAdvertisedRoutesResponse{Routes: response}, http.StatusOK, logger.APILog)
 	})
 }
 

@@ -27,12 +27,6 @@ const seedApi = ({
   );
   api.get("/api/v1/ran/events/retention", () => ({ days: 30 }));
   api.get(SETTINGS_PATH, () => ({ enabled: true }));
-  api.get("/api/v1/roamers", () => ({
-    items: [],
-    page: 1,
-    per_page: 100,
-    total_count: 0,
-  }));
   api.get("/api/v1/subscribers", () => ({
     items: [SUBSCRIBER].map((imsi) => ({
       imsi,
@@ -237,14 +231,10 @@ describe("RadioEvents filters", () => {
 
   it("links a roamer's event to the roamer page", async () => {
     const roamer = "999700000000001";
-    api.get("/api/v1/roamers", () => ({
-      items: [{ imsi: roamer, partner: "Partner" }],
-      page: 1,
-      per_page: 100,
-      total_count: 1,
-    }));
     api.get(EVENTS_PATH, () =>
-      radioEventPage([{ ...radioEvent(1), subscriber_id: roamer }]),
+      radioEventPage([
+        { ...radioEvent(1), subscriber_id: roamer, roaming_partner: "Partner" },
+      ]),
     );
     await renderEvents();
 
@@ -254,6 +244,7 @@ describe("RadioEvents filters", () => {
         `/subscribers/roamers/${roamer}`,
       ),
     );
+    expect(api.requests("/api/v1/roamers")).toHaveLength(0);
   });
 
   it("filters by a typed IMSI that is not provisioned", async () => {
@@ -606,27 +597,16 @@ describe("RadioEvents event panel", () => {
     expect(await panelIsOpen()).toBe(true);
   });
 
-  it("links a roamer in an event opened before the roamer list loads", async () => {
+  it("links a roamer in the panel of an event named in the URL", async () => {
     const roamer = "999700000000001";
-    let releaseRoamers = () => {};
-    const roamersLoaded = new Promise<void>((resolve) => {
-      releaseRoamers = resolve;
-    });
-    seedApi({ events: [{ ...radioEvent(7), subscriber_id: roamer }] });
-    api.get("/api/v1/roamers", async () => {
-      await roamersLoaded;
-      return {
-        items: [{ imsi: roamer, partner: "Partner" }],
-        page: 1,
-        per_page: 100,
-        total_count: 1,
-      };
+    seedApi({
+      events: [
+        { ...radioEvent(7), subscriber_id: roamer, roaming_partner: "Partner" },
+      ],
     });
     seedDecodedEvent(7);
     await renderEvents("/radios/events?event=7");
     await panelTitle();
-
-    releaseRoamers();
 
     const panel = within(await screen.findByTestId("event-panel"));
     await waitFor(() =>

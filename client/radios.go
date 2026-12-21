@@ -92,15 +92,16 @@ type UpdateRadioEventSettingsOptions struct {
 }
 
 type RadioEvent struct {
-	ID           int    `json:"id"`
-	Timestamp    string `json:"timestamp"`
-	Protocol     string `json:"protocol"`
-	MessageType  string `json:"message_type"`
-	Direction    string `json:"direction"`
-	Radio        string `json:"radio"`
-	SubscriberID string `json:"subscriber_id,omitempty"`
-	Address      string `json:"address"`
-	Details      string `json:"details"`
+	ID             int    `json:"id"`
+	Timestamp      string `json:"timestamp"`
+	Protocol       string `json:"protocol"`
+	MessageType    string `json:"message_type"`
+	Direction      string `json:"direction"`
+	Radio          string `json:"radio"`
+	SubscriberID   string `json:"subscriber_id,omitempty"`
+	RoamingPartner string `json:"roaming_partner,omitempty"`
+	Address        string `json:"address"`
+	Details        string `json:"details"`
 }
 
 type ListRadioEventsResponse struct {

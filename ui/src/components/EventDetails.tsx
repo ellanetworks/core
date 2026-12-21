@@ -28,6 +28,7 @@ import { useNavigate, Link as RouterLink } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { NGAPMessageView } from "@/components/NGAPMessageRender";
 import { radioDisplayName, radioPath } from "@/queries/radios";
+import { subscriberPath } from "@/utils/subscriberPath";
 
 function formatHexDump(base64: string): string {
   let bin: string;
@@ -74,7 +75,7 @@ export interface LogRow {
   messageType: string;
   direction: string;
   subscriberId?: string;
-  subscriberPath?: string;
+  roamingPartner?: string;
 }
 
 const MetaRow: React.FC<{
@@ -337,7 +338,7 @@ export default function EventDetails({
               <Typography
                 variant="subtitle2"
                 component={RouterLink}
-                to={log.subscriberPath ?? `/subscribers/${log.subscriberId}`}
+                to={subscriberPath(log.subscriberId, !!log.roamingPartner)}
                 sx={{
                   color: "link",
                   textDecoration: "underline",
