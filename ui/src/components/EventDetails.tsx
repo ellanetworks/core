@@ -27,7 +27,6 @@ import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 import { useNavigate, Link as RouterLink } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { NGAPMessageView } from "@/components/NGAPMessageRender";
-import ProtocolChip from "@/components/ProtocolChip";
 import { radioDisplayName, radioPath } from "@/queries/radios";
 
 function formatHexDump(base64: string): string {
@@ -74,6 +73,7 @@ export interface LogRow {
   address: string;
   messageType: string;
   direction: string;
+  subscriberId?: string;
 }
 
 const MetaRow: React.FC<{
@@ -278,21 +278,7 @@ export default function EventDetails({
     >
       <Stack spacing={1.25} sx={{ my: 1.25, flexShrink: 0 }}>
         <MetaRow label="Timestamp" value={log?.timestamp} />
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: "180px 1fr",
-            alignItems: "center",
-            gap: 1,
-          }}
-        >
-          <Typography variant="caption" sx={{ color: "text.secondary" }}>
-            Protocol
-          </Typography>
-          <Box>
-            {log?.protocol ? <ProtocolChip protocol={log.protocol} /> : "—"}
-          </Box>
-        </Box>
+        <MetaRow label="Protocol" value={log?.protocol || null} />
         <Box
           sx={{
             display: "grid",
@@ -330,6 +316,38 @@ export default function EventDetails({
                 sx={{ ml: 0.5, color: "text.secondary", fontWeight: 400 }}
               >
                 ({log.address})
+              </Typography>
+            )}
+          </Box>
+        </Box>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: "180px 1fr",
+            alignItems: "baseline",
+            gap: 1,
+          }}
+        >
+          <Typography variant="caption" sx={{ color: "text.secondary" }}>
+            Subscriber
+          </Typography>
+          <Box>
+            {log?.subscriberId ? (
+              <Typography
+                variant="subtitle2"
+                component={RouterLink}
+                to={`/subscribers/${log.subscriberId}`}
+                sx={{
+                  color: "link",
+                  textDecoration: "underline",
+                  "&:hover": { textDecoration: "underline" },
+                }}
+              >
+                {log.subscriberId}
+              </Typography>
+            ) : (
+              <Typography variant="subtitle2" component="span">
+                {"\u2014"}
               </Typography>
             )}
           </Box>

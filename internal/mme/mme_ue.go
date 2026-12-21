@@ -139,6 +139,7 @@ type UeContext struct {
 	networkDetach *models.SessionReleaseRequest
 
 	supi                     etsi.SUPI
+	eventKnown               bool
 	Imei                     etsi.IMEI // IMEI/IMEISV equipment identity (TS 24.301; 5G PEI, TS 23.501 §5.9.3)
 	registrationArea         []models.Tai
 	ueNetCap                 eps.UENetworkCapability
@@ -275,6 +276,10 @@ func (m *MME) SetIMSI(ue *UeContext, imsi string) {
 	}
 
 	ue.mu.Lock()
+	if ue.supi != supi {
+		ue.eventKnown = false
+	}
+
 	ue.supi = supi
 	ue.mu.Unlock()
 
@@ -285,6 +290,7 @@ func (m *MME) SetIMSI(ue *UeContext, imsi string) {
 func (m *MME) CommitUEIdentity(ctx context.Context, ue *UeContext, _ AuthProof) error {
 	ue.mu.Lock()
 	supi := ue.supi
+	ue.eventKnown = supi.IsIMSI()
 	ue.mu.Unlock()
 
 	if !supi.IsIMSI() {

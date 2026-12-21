@@ -49,6 +49,8 @@ type UeConn struct {
 	logFields                 atomic.Pointer[[]zap.Field]
 	baseLogFields             atomic.Pointer[[]zap.Field]
 	supi                      atomic.Pointer[string]
+	eventSince                atomic.Int64
+	taggedIMSI                atomic.Pointer[string]
 	ue                        atomic.Pointer[UeContext]
 	ServingTAI                s1ap.TAI
 	locMu                     sync.Mutex

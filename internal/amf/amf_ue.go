@@ -63,6 +63,7 @@ type UeContext struct {
 	plmnID  models.PlmnID
 	suci    string
 	supi    etsi.SUPI
+	claimed etsi.SUPI
 	imei    etsi.IMEI // PEI carrying the IMEI/IMEISV (TS 23.501 §5.9.3)
 	tmsi    etsi.TMSI
 	oldTmsi etsi.TMSI

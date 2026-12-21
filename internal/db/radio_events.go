@@ -23,7 +23,7 @@ const (
 )
 
 const (
-	radioEventColumns = "id, timestamp, protocol, message_type, direction, local_address, remote_address, radio_name, radio_ref, raw, details"
+	radioEventColumns = "id, timestamp, protocol, message_type, direction, local_address, remote_address, radio_name, radio_ref, imsi, ran_ue_id, raw, details"
 
 	radioEventFilterClause = `
   WHERE
@@ -33,23 +33,36 @@ const (
     AND (?4 IS NULL OR message_type     = ?4)
     AND (?5  IS NULL OR timestamp >= ?5)
     AND (?6    IS NULL OR timestamp <  ?6)
+    AND (?7 IS NULL OR imsi = ?7)
 `
 
-	insertRadioEventSQL  = "INSERT INTO " + RadioEventsTableName + " (timestamp, protocol, message_type, direction, local_address, remote_address, radio_name, radio_ref, raw, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+	insertRadioEventSQL  = "INSERT INTO " + RadioEventsTableName + " (timestamp, protocol, message_type, direction, local_address, remote_address, radio_name, radio_ref, imsi, ran_ue_id, raw, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 	getRadioEventByIDSQL = "SELECT " + radioEventColumns + " FROM " + RadioEventsTableName + " WHERE id = ?"
 	listRadioEventsSQL   = `
   SELECT ` + radioEventColumns + `
   FROM ` + RadioEventsTableName + radioEventFilterClause + `
-    AND id > ?7 AND id <= ?8
+    AND id > ?8 AND id <= ?9
   ORDER BY id DESC
-  LIMIT ?9
-  OFFSET ?10
+  LIMIT ?10
+  OFFSET ?11
 `
-	countRadioEventsSQL = "\n  SELECT COUNT(*)\n  FROM " + RadioEventsTableName + radioEventFilterClause + "    AND id > ?7 AND id <= ?8\n"
+	countRadioEventsSQL = "\n  SELECT COUNT(*)\n  FROM " + RadioEventsTableName + radioEventFilterClause + "    AND id > ?8 AND id <= ?9\n"
+
+	attributeRadioEventsSQL = "UPDATE " + RadioEventsTableName + " INDEXED BY idx_network_logs_timestamp SET imsi = ? WHERE radio_ref = ? AND ran_ue_id = ? AND timestamp >= ? AND imsi IS NULL"
 )
 
 func insertRadioEventArgs(e *dbwriter.RadioEvent) []any {
-	return []any{e.Timestamp, e.Protocol, e.MessageType, e.Direction, e.LocalAddress, e.RemoteAddress, e.RadioName, e.RadioRef, e.Raw, e.Details}
+	var imsi sql.NullString
+	if e.IMSI != "" {
+		imsi = sql.NullString{String: e.IMSI, Valid: true}
+	}
+
+	var ranUeID sql.NullInt64
+	if e.RanUeID != nil {
+		ranUeID = sql.NullInt64{Int64: *e.RanUeID, Valid: true}
+	}
+
+	return []any{e.Timestamp, e.Protocol, e.MessageType, e.Direction, e.LocalAddress, e.RemoteAddress, e.RadioName, e.RadioRef, imsi, ranUeID, e.Raw, e.Details}
 }
 
 type RadioEventFilters struct {
@@ -59,6 +72,7 @@ type RadioEventFilters struct {
 	MessageType   *string // exact match
 	TimestampFrom *int64  // epoch milliseconds, inclusive lower bound
 	TimestampTo   *int64  // epoch milliseconds, exclusive upper bound
+	IMSI          *string
 }
 
 func (db *Database) InsertRadioEvent(ctx context.Context, radioEvent *dbwriter.RadioEvent) (err error) {
@@ -112,12 +126,24 @@ func (db *Database) ListRadioEvents(ctx context.Context, page int, perPage int, 
 		filters = &RadioEventFilters{}
 	}
 
-	logs, count, err := queryNewestPage(ctx, db.reader(), RadioEventsTableName, countRadioEventsSQL, listRadioEventsSQL, scanRadioEvent, perPage, (page-1)*perPage, filters.Protocol, filters.Direction, filters.RadioRef, filters.MessageType, filters.TimestampFrom, filters.TimestampTo)
+	logs, count, err := queryNewestPage(ctx, db.reader(), RadioEventsTableName, countRadioEventsSQL, listRadioEventsSQL, scanRadioEvent, perPage, (page-1)*perPage, filters.Protocol, filters.Direction, filters.RadioRef, filters.MessageType, filters.TimestampFrom, filters.TimestampTo, filters.IMSI)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query failed: %w", err)
 	}
 
 	return logs, count, nil
+}
+
+func (db *Database) AttributeRadioEvents(ctx context.Context, a *dbwriter.RadioEventAttribution) (err error) {
+	ctx, finish := startDBQueryNamed(ctx, "UPDATE "+RadioEventsTableName+" (attribute)", RadioEventsTableName, "UPDATE")
+	defer func() { finish(err) }()
+
+	_, err = db.writer().ExecContext(ctx, attributeRadioEventsSQL, a.IMSI, a.RadioRef, a.RanUeID, a.Since)
+	if err != nil {
+		return fmt.Errorf("query failed: %w", err)
+	}
+
+	return nil
 }
 
 // DeleteOldRadioEvents removes logs older than the specified retention period in days.
@@ -164,10 +190,20 @@ func (db *Database) GetRadioEventByID(ctx context.Context, id int) (_ *dbwriter.
 }
 
 func scanRadioEvent(row scanner) (dbwriter.RadioEvent, error) {
-	var v dbwriter.RadioEvent
+	var (
+		v       dbwriter.RadioEvent
+		imsi    sql.NullString
+		ranUeID sql.NullInt64
+	)
 
-	if err := row.Scan(&v.ID, &v.Timestamp, &v.Protocol, &v.MessageType, &v.Direction, &v.LocalAddress, &v.RemoteAddress, &v.RadioName, &v.RadioRef, &v.Raw, &v.Details); err != nil {
+	if err := row.Scan(&v.ID, &v.Timestamp, &v.Protocol, &v.MessageType, &v.Direction, &v.LocalAddress, &v.RemoteAddress, &v.RadioName, &v.RadioRef, &imsi, &ranUeID, &v.Raw, &v.Details); err != nil {
 		return dbwriter.RadioEvent{}, err
+	}
+
+	v.IMSI = imsi.String
+
+	if ranUeID.Valid {
+		v.RanUeID = &ranUeID.Int64
 	}
 
 	return v, nil

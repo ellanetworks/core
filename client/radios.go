@@ -92,14 +92,15 @@ type UpdateRadioEventSettingsOptions struct {
 }
 
 type RadioEvent struct {
-	ID          int    `json:"id"`
-	Timestamp   string `json:"timestamp"`
-	Protocol    string `json:"protocol"`
-	MessageType string `json:"message_type"`
-	Direction   string `json:"direction"`
-	Radio       string `json:"radio"`
-	Address     string `json:"address"`
-	Details     string `json:"details"`
+	ID           int    `json:"id"`
+	Timestamp    string `json:"timestamp"`
+	Protocol     string `json:"protocol"`
+	MessageType  string `json:"message_type"`
+	Direction    string `json:"direction"`
+	Radio        string `json:"radio"`
+	SubscriberID string `json:"subscriber_id,omitempty"`
+	Address      string `json:"address"`
+	Details      string `json:"details"`
 }
 
 type ListRadioEventsResponse struct {
@@ -110,14 +111,15 @@ type ListRadioEventsResponse struct {
 }
 
 type ListRadioEventsParams struct {
-	Page        int    `json:"page"`
-	PerPage     int    `json:"per_page"`
-	Protocol    string `json:"protocol"`
-	Direction   string `json:"direction"`
-	Radio       string `json:"radio"`
-	MessageType string `json:"message_type"`
-	Start       string `json:"start"`
-	End         string `json:"end"`
+	Page         int    `json:"page"`
+	PerPage      int    `json:"per_page"`
+	Protocol     string `json:"protocol"`
+	Direction    string `json:"direction"`
+	Radio        string `json:"radio"`
+	MessageType  string `json:"message_type"`
+	SubscriberID string `json:"subscriber_id"`
+	Start        string `json:"start"`
+	End          string `json:"end"`
 }
 
 type RadioEventContent struct {
@@ -207,6 +209,10 @@ func (c *Client) ListRadioEvents(ctx context.Context, p *ListRadioEventsParams) 
 
 	if p.MessageType != "" {
 		query.Set("message_type", p.MessageType)
+	}
+
+	if p.SubscriberID != "" {
+		query.Set("subscriber_id", p.SubscriberID)
 	}
 
 	if p.Start != "" {

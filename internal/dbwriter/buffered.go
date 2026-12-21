@@ -24,8 +24,9 @@ type BatchDBWriter interface {
 }
 
 type queuedEvent struct {
-	event *RadioEvent
-	link  trace.SpanContext
+	event       *RadioEvent
+	attribution *RadioEventAttribution
+	link        trace.SpanContext
 }
 
 // BufferedDBWriter wraps a DBWriter and performs InsertRadioEvent calls
@@ -66,6 +67,21 @@ func (b *BufferedDBWriter) InsertRadioEvent(ctx context.Context, radioEvent *Rad
 		link:  trace.SpanContextFromContext(ctx),
 	}
 
+	b.enqueue(queued)
+
+	return nil
+}
+
+func (b *BufferedDBWriter) AttributeRadioEvents(ctx context.Context, attribution *RadioEventAttribution) error {
+	b.enqueue(queuedEvent{
+		attribution: attribution,
+		link:        trace.SpanContextFromContext(ctx),
+	})
+
+	return nil
+}
+
+func (b *BufferedDBWriter) enqueue(queued queuedEvent) {
 	b.pending.Add(1)
 
 	select {
@@ -74,8 +90,6 @@ func (b *BufferedDBWriter) InsertRadioEvent(ctx context.Context, radioEvent *Rad
 		b.pending.Add(-1)
 		b.dropped.Add(1)
 	}
-
-	return nil
 }
 
 // InsertAuditLog is forwarded synchronously to the underlying writer.
@@ -150,11 +164,7 @@ func (b *BufferedDBWriter) writeBatch(batch []queuedEvent) {
 
 	var links []trace.Link
 
-	events := make([]*RadioEvent, len(batch))
-
-	for i, queued := range batch {
-		events[i] = queued.event
-
+	for _, queued := range batch {
 		if queued.link.IsValid() {
 			links = append(links, trace.Link{SpanContext: queued.link})
 		}
@@ -166,6 +176,32 @@ func (b *BufferedDBWriter) writeBatch(batch []queuedEvent) {
 			trace.WithLinks(links...),
 		)
 		defer span.End()
+	}
+
+	events := make([]*RadioEvent, 0, len(batch))
+
+	for _, queued := range batch {
+		if queued.attribution == nil {
+			events = append(events, queued.event)
+			continue
+		}
+
+		b.insertEvents(ctx, span, events)
+		events = nil
+
+		if err := b.delegate.AttributeRadioEvents(ctx, queued.attribution); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "failed to attribute radio events")
+			b.logger.Warn("failed to attribute buffered radio events", zap.Error(err))
+		}
+	}
+
+	b.insertEvents(ctx, span, events)
+}
+
+func (b *BufferedDBWriter) insertEvents(ctx context.Context, span trace.Span, events []*RadioEvent) {
+	if len(events) == 0 {
+		return
 	}
 
 	err := b.delegate.InsertRadioEvents(ctx, events)

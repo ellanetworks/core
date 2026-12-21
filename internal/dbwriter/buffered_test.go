@@ -15,14 +15,16 @@ import (
 )
 
 type fakeDBWriter struct {
-	mu          sync.Mutex
-	radioEvents []*dbwriter.RadioEvent
-	auditLogs   []*dbwriter.AuditLog
-	flowReports []*dbwriter.FlowReport
-	insertErr   error
-	insertDelay time.Duration
-	batchErr    error
-	batchSizes  []int
+	mu           sync.Mutex
+	ops          []string
+	attributions []*dbwriter.RadioEventAttribution
+	radioEvents  []*dbwriter.RadioEvent
+	auditLogs    []*dbwriter.AuditLog
+	flowReports  []*dbwriter.FlowReport
+	insertErr    error
+	insertDelay  time.Duration
+	batchErr     error
+	batchSizes   []int
 }
 
 func (f *fakeDBWriter) InsertRadioEvents(ctx context.Context, events []*dbwriter.RadioEvent) error {
@@ -57,6 +59,17 @@ func (f *fakeDBWriter) InsertRadioEvent(_ context.Context, event *dbwriter.Radio
 	}
 
 	f.radioEvents = append(f.radioEvents, event)
+	f.ops = append(f.ops, "insert:"+event.MessageType)
+
+	return nil
+}
+
+func (f *fakeDBWriter) AttributeRadioEvents(_ context.Context, a *dbwriter.RadioEventAttribution) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.attributions = append(f.attributions, a)
+	f.ops = append(f.ops, "attribute:"+a.IMSI)
 
 	return nil
 }
@@ -260,5 +273,43 @@ func TestBufferedDBWriter_FailedBatchFallsBackToSingleInserts(t *testing.T) {
 
 	if got := fake.radioEventCount(); got != 20 {
 		t.Fatalf("written = %d after a failed batch, want every event inserted on its own", got)
+	}
+}
+
+func TestBufferedDBWriter_AttributionKeepsQueueOrder(t *testing.T) {
+	fake := &fakeDBWriter{insertDelay: 5 * time.Millisecond}
+	buf := dbwriter.NewBufferedDBWriter(fake, 100, zap.NewNop())
+
+	ctx := context.Background()
+
+	for round := 0; round < 3; round++ {
+		_ = buf.InsertRadioEvent(ctx, &dbwriter.RadioEvent{MessageType: "InitialUEMessage"})
+		_ = buf.InsertRadioEvent(ctx, &dbwriter.RadioEvent{MessageType: "DownlinkNASTransport"})
+		_ = buf.AttributeRadioEvents(ctx, &dbwriter.RadioEventAttribution{IMSI: "001010000000001"})
+		_ = buf.InsertRadioEvent(ctx, &dbwriter.RadioEvent{MessageType: "UplinkNASTransport"})
+	}
+
+	buf.Stop(ctx)
+
+	want := []string{}
+	for round := 0; round < 3; round++ {
+		want = append(want, "insert:InitialUEMessage", "insert:DownlinkNASTransport", "attribute:001010000000001", "insert:UplinkNASTransport")
+	}
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+
+	if len(fake.ops) != len(want) {
+		t.Fatalf("ops = %v, want %v", fake.ops, want)
+	}
+
+	for i := range want {
+		if fake.ops[i] != want[i] {
+			t.Fatalf("ops = %v, want %v", fake.ops, want)
+		}
+	}
+
+	if buf.Pending() != 0 {
+		t.Fatalf("pending = %d after Stop, want 0", buf.Pending())
 	}
 }
