@@ -89,9 +89,10 @@ type UpdateBGPPeerOptions struct {
 }
 
 type BGPAdvertisedRoute struct {
-	Subscriber string `json:"subscriber"`
-	Prefix     string `json:"prefix"`
-	NextHop    string `json:"nextHop"`
+	Subscriber     string `json:"subscriber"`
+	RoamingPartner string `json:"roamingPartner,omitempty"`
+	Prefix         string `json:"prefix"`
+	NextHop        string `json:"nextHop"`
 }
 
 type BGPLearnedRoute struct {

@@ -58,6 +58,44 @@ describe("SubscriberSearchField", () => {
     expect(onChange).toHaveBeenCalledWith(ROSTER[36]);
   });
 
+  it("offers a typed IMSI that is not provisioned", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const visitor = "999700000000001";
+    seed();
+
+    renderWithProviders(
+      <SubscriberSearchField value="" onChange={onChange} acceptTypedIMSI />,
+      { auth: {} },
+    );
+
+    await user.type(
+      screen.getByRole("combobox", { name: /Subscriber/ }),
+      visitor,
+    );
+    await user.click(await screen.findByRole("option", { name: visitor }));
+
+    expect(onChange).toHaveBeenCalledWith(visitor);
+  });
+
+  it("offers no typed IMSI unless asked to", async () => {
+    const user = userEvent.setup();
+    seed();
+
+    renderWithProviders(<SubscriberSearchField value="" onChange={vi.fn()} />, {
+      auth: {},
+    });
+
+    await user.type(
+      screen.getByRole("combobox", { name: /Subscriber/ }),
+      "999700000000001",
+    );
+
+    expect(
+      await screen.findByText("No matching subscribers"),
+    ).toBeInTheDocument();
+  });
+
   it("scopes the search to a data network", async () => {
     seed();
 

@@ -12,6 +12,7 @@ import (
 	"github.com/ellanetworks/core/internal/amf"
 	"github.com/ellanetworks/core/internal/ausf"
 	"github.com/ellanetworks/core/internal/db"
+	"github.com/ellanetworks/core/internal/models"
 	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/nas/fgs"
 )
@@ -206,5 +207,27 @@ func TestResynchronisationAuthenticatesTheRegistrationIdentityWithTheChallengeRA
 				t.Fatalf("pending authentication context = %q, want the re-synchronised challenge's", ue.Conn().AuthenticationCtx.AuthCtxID)
 			}
 		})
+	}
+}
+
+func TestRegistrationBySUCIWithValidSecurityContextKeepsEventIdentity(t *testing.T) {
+	amfInstance, _ := identityTestAMF(t, nil)
+	ue, _ := registeredIdentityTestUE(t, amfInstance, amf.RegStepAuthenticating)
+	ue.SetSecuredForTest(true)
+	ue.SetNgKsiForTest(models.NgKsi{Tsc: models.ScTypeNative, Ksi: 1})
+
+	ue.SetSUCI(&fgs.SUCI{Format: fgs.SUPIFormatIMSI, PLMN: nas.PLMN{MCC: "001", MNC: "01"}})
+
+	if got := ue.EventIMSIForTest(); got != "" {
+		t.Fatalf("event IMSI = %q while the new SUCI is unresolved, want none", got)
+	}
+
+	pass, err := authenticationProcedure(t.Context(), amfInstance, ue)
+	if err != nil || !pass {
+		t.Fatalf("authenticationProcedure = %v, %v, want the authentication skipped", pass, err)
+	}
+
+	if got, want := ue.EventIMSIForTest(), mustSUPIFromPrefixed(identityTestSUPI).IMSI(); got != want {
+		t.Fatalf("event IMSI = %q after the security context vouched for the UE, want %q", got, want)
 	}
 }

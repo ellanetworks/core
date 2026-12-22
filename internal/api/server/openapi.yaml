@@ -3734,6 +3734,11 @@ paths:
           schema:
             type: string
           description: Filter by message type.
+        - name: subscriber_id
+          in: query
+          schema:
+            type: string
+          description: Filter by subscriber IMSI.
         - name: start
           in: query
           schema:
@@ -7167,6 +7172,9 @@ components:
         imsi:
           type: string
           description: Subscriber IMSI.
+        roaming_partner:
+          type: string
+          description: Roaming partner of a current roamer. Absent otherwise.
         type:
           type: string
           description: "Lease type (e.g. \"dynamic\")."
@@ -7688,6 +7696,9 @@ components:
       properties:
         subscriber:
           type: string
+        roamingPartner:
+          type: string
+          description: Roaming partner of a current roamer. Absent otherwise.
         prefix:
           type: string
         nextHop:
@@ -8096,6 +8107,12 @@ components:
         radio_ref:
           type: string
           description: Radio `ref`. Empty when the radio had no identity yet.
+        subscriber_id:
+          type: string
+          description: IMSI of the subscriber the message belongs to. Absent when unknown.
+        roaming_partner:
+          type: string
+          description: Roaming partner of a current roamer. Absent otherwise.
         address:
           type: string
           description: Radio address.
@@ -8186,6 +8203,9 @@ components:
         subscriber_id:
           type: string
           description: Subscriber IMSI.
+        roaming_partner:
+          type: string
+          description: Roaming partner of a current roamer. Absent otherwise.
         source_ip:
           type: string
         destination_ip:

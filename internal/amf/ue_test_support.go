@@ -161,6 +161,7 @@ func (ue *UeContext) SetOldTmsiForTest(t etsi.TMSI) { ue.oldTmsi = t }
 
 func (ue *UeContext) SetSupiForTest(s etsi.SUPI) { ue.supi = s }
 func (ue *UeContext) SupiForTest() etsi.SUPI     { return ue.supi }
+func (ue *UeContext) EventIMSIForTest() string   { return ue.eventIMSI() }
 
 // SetGutiForTest stores the GUTI's 5G-TMSI; the AMF keeps only the TMSI and
 // rebuilds the GUTI from the GUAMI on demand.

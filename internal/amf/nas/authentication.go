@@ -66,6 +66,8 @@ func authenticationProcedure(ctx context.Context, amfInstance *amf.AMF, ue *amf.
 	if ue.SecurityContextIsValid() {
 		logger.From(ctx, logger.AmfLog).Debug("UE has a valid security context - skip the authentication procedure")
 
+		ue.KeepEventIdentity()
+
 		if ueConn.EPSArrival != nil {
 			if err := amfInstance.AdmitVisitor(ctx, ue); err != nil {
 				return false, err

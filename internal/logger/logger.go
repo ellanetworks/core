@@ -188,6 +188,10 @@ func SetRadioEventsEnabled(enabled bool) {
 	radioEventsDisabled.Store(!enabled)
 }
 
+func RadioEventsStored() bool {
+	return NetworkLog != nil && !radioEventsDisabled.Load() && dbInstance != nil
+}
+
 func SwapSystemCore(core zapcore.Core) func() {
 	prev := log
 
@@ -376,6 +380,13 @@ const (
 	S1APNetworkProtocol NetworkProtocol = "S1AP"
 )
 
+type UEEvent struct {
+	At           time.Time
+	IMSI         string
+	RanUeID      *int64
+	Attributions []*dbwriter.RadioEventAttribution
+}
+
 func LogNetworkEvent(
 	ctx context.Context,
 	protocol NetworkProtocol,
@@ -387,6 +398,7 @@ func LogNetworkEvent(
 	radioRef string,
 	radioID string,
 	rawBytes []byte,
+	ue UEEvent,
 ) {
 	if messageType == "" {
 		From(ctx, NetworkLog).Warn("attempted to log empty network message type",
@@ -434,8 +446,19 @@ func LogNetworkEvent(
 		return
 	}
 
+	for _, a := range ue.Attributions {
+		if err := dbInstance.AttributeRadioEvents(ctx, a); err != nil {
+			log.Warn("failed to attribute radio events", zap.Error(err))
+		}
+	}
+
+	at := ue.At
+	if at.IsZero() {
+		at = time.Now()
+	}
+
 	err := dbInstance.InsertRadioEvent(ctx, &dbwriter.RadioEvent{
-		Timestamp:     dbwriter.EpochMillis(time.Now()),
+		Timestamp:     dbwriter.EpochMillis(at),
 		Protocol:      string(protocol),
 		MessageType:   messageType,
 		Direction:     string(dir),
@@ -443,6 +466,8 @@ func LogNetworkEvent(
 		RemoteAddress: remoteAddress,
 		RadioName:     radioName,
 		RadioRef:      radioRef,
+		IMSI:          ue.IMSI,
+		RanUeID:       ue.RanUeID,
 		Raw:           rawBytes,
 	})
 	if err != nil {

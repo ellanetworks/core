@@ -64,6 +64,8 @@ import type { LogRow } from "@/components/EventDetails";
 import ProtocolChip from "@/components/ProtocolChip";
 import { formatDateTime } from "@/utils/formatters";
 import { useFilteredPagination } from "@/hooks/useFilteredPagination";
+import { useSearchParamState } from "@/hooks/useSearchParamState";
+import SubscriberSearchField from "@/components/SubscriberSearchField";
 import PageTitle from "@/components/PageTitle";
 import TimeRangePicker, {
   EMPTY_TIME_RANGE,
@@ -72,6 +74,7 @@ import TimeRangePicker, {
   type TimeRangeValue,
 } from "@/components/TimeRangePicker";
 import { PRODUCT } from "@/utils/product";
+import { subscriberPath } from "@/utils/subscriberPath";
 
 const NGAP_MESSAGE_TYPES = [
   "AMFConfigurationUpdate",
@@ -299,6 +302,8 @@ export default function RadioEvents() {
   const eventIdParam = searchParams.get("event");
 
   const [radioFilter, setRadioFilter] = useState(radioParam);
+  const [subscriberFilter, setSubscriberFilter] =
+    useSearchParamState("subscriber_id");
   const [protocolFilter, setProtocolFilter] = useState("");
   const [directionFilter, setDirectionFilter] = useState("");
   const [messageTypeFilter, setMessageTypeFilter] = useState("");
@@ -395,11 +400,18 @@ export default function RadioEvents() {
   const filterParams = useMemo(() => {
     const params: Record<string, string> = {};
     if (radioFilter) params.radio = radioFilter;
+    if (subscriberFilter) params.subscriber_id = subscriberFilter;
     if (protocolFilter) params.protocol = protocolFilter;
     if (directionFilter) params.direction = directionFilter;
     if (effectiveMessageType) params.message_type = effectiveMessageType;
     return params;
-  }, [radioFilter, protocolFilter, directionFilter, effectiveMessageType]);
+  }, [
+    radioFilter,
+    subscriberFilter,
+    protocolFilter,
+    directionFilter,
+    effectiveMessageType,
+  ]);
 
   const queryFilters = useMemo(
     () => ({ ...filterParams, ...timeFilter }),
@@ -444,6 +456,8 @@ export default function RadioEvents() {
           radio: match.radio,
           radioRef: match.radio_ref,
           address: match.address,
+          subscriberId: match.subscriber_id,
+          roamingPartner: match.roaming_partner,
         }
       : null;
   }, [eventIdParam, networkLogsQuery.data?.items]);
@@ -544,6 +558,47 @@ export default function RadioEvents() {
         },
       },
       {
+        field: "subscriber_id",
+        headerName: "Subscriber",
+        flex: 1,
+        minWidth: 150,
+        filterable: false,
+        renderCell: (p) => {
+          const imsi = p.row.subscriber_id;
+          if (!imsi) {
+            return <Typography variant="body2">—</Typography>;
+          }
+          return (
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                width: "100%",
+                height: "100%",
+              }}
+            >
+              <Link
+                to={subscriberPath(imsi, !!p.row.roaming_partner)}
+                style={{ textDecoration: "none" }}
+                onClick={(e: React.MouseEvent) => e.stopPropagation()}
+              >
+                <Typography
+                  component="span"
+                  variant="body2"
+                  sx={{
+                    color: theme.palette.link,
+                    textDecoration: "underline",
+                    "&:hover": { textDecoration: "underline" },
+                  }}
+                >
+                  {imsi}
+                </Typography>
+              </Link>
+            </Box>
+          );
+        },
+      },
+      {
         field: "protocol",
         headerName: "Protocol",
         width: 110,
@@ -581,6 +636,8 @@ export default function RadioEvents() {
         radio: r.radio,
         radioRef: r.radio_ref,
         address: r.address,
+        subscriberId: r.subscriber_id,
+        roamingPartner: r.roaming_partner,
       });
       setSearchParams(
         (prev) => {
@@ -689,17 +746,31 @@ export default function RadioEvents() {
             getOptionLabel={radioOptionLabel}
             isOptionEqualToValue={(option, value) => option.ref === value.ref}
             size="small"
-            sx={{ flex: "1 1 260px", minWidth: 220 }}
+            sx={{ flex: "1 1 200px", minWidth: 180 }}
             renderInput={(params) => (
               <TextField {...params} label="Radio" placeholder="All radios" />
             )}
+          />
+          <SubscriberSearchField
+            value={subscriberFilter}
+            onChange={setSubscriberFilter}
+            acceptTypedIMSI
+            placeholder="All subscribers"
+            size="small"
+            sx={{ flex: "1 1 240px", minWidth: 230 }}
           />
           <Autocomplete
             options={messageTypeOptions}
             value={effectiveMessageType || null}
             onChange={(_event, value) => setMessageTypeFilter(value ?? "")}
             size="small"
-            sx={{ flex: "1 1 340px", minWidth: 280 }}
+            slotProps={{
+              popper: {
+                placement: "bottom-start",
+                sx: { minWidth: "max-content" },
+              },
+            }}
+            sx={{ flex: "1 1 220px", minWidth: 200 }}
             renderOption={({ key, ...optionProps }, option) => {
               const protocol = protocolFilter
                 ? ""
@@ -734,7 +805,7 @@ export default function RadioEvents() {
             value={protocolFilter}
             onChange={(e) => setProtocolFilter(e.target.value)}
             size="small"
-            sx={{ flex: "0 0 auto", minWidth: 150 }}
+            sx={{ flex: "0 0 auto", minWidth: 130 }}
           >
             <MenuItem value="">All</MenuItem>
             <MenuItem value="NGAP">NGAP (5G)</MenuItem>
@@ -746,7 +817,7 @@ export default function RadioEvents() {
             value={directionFilter}
             onChange={(e) => setDirectionFilter(e.target.value)}
             size="small"
-            sx={{ flex: "0 0 auto", minWidth: 150 }}
+            sx={{ flex: "0 0 auto", minWidth: 130 }}
           >
             <MenuItem value="">All</MenuItem>
             <MenuItem value="inbound">
@@ -852,7 +923,7 @@ export default function RadioEvents() {
           noResults={
             <EmptyState
               primaryText="No radio events match the selected filters"
-              secondaryText="Try clearing the radio, protocol, direction, message type, or time filters."
+              secondaryText="Try clearing the radio, subscriber, protocol, direction, message type, or time filters."
             />
           }
           empty={

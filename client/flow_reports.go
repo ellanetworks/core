@@ -14,6 +14,7 @@ import (
 type FlowReport struct {
 	ID              int    `json:"id"`
 	SubscriberID    string `json:"subscriber_id"`
+	RoamingPartner  string `json:"roaming_partner,omitempty"`
 	SourceIP        string `json:"source_ip"`
 	DestinationIP   string `json:"destination_ip"`
 	SourcePort      uint16 `json:"source_port"`

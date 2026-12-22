@@ -72,6 +72,7 @@ import {
   type TimeRangeFilter,
 } from "@/components/TimeRangePicker";
 import PageTitle from "@/components/PageTitle";
+import { subscriberPath } from "@/utils/subscriberPath";
 
 const nf = new Intl.NumberFormat();
 const formatNumber = (n: number | null | undefined) =>
@@ -734,7 +735,7 @@ const Dashboard = () => {
                         <TableRow key={row.imsi} hover>
                           <TableCell sx={{ whiteSpace: "nowrap" }}>
                             <Link
-                              to={`/subscribers/${row.roamer ? "roamers/" : ""}${encodeURIComponent(row.imsi)}`}
+                              to={subscriberPath(row.imsi, row.roamer)}
                               style={{ color: theme.palette.link }}
                             >
                               {row.imsi}

@@ -60,7 +60,6 @@ import {
 } from "@/queries/flow_accounting";
 import { useAuth } from "@/contexts/AuthContext";
 import SubscriberSearchField from "@/components/SubscriberSearchField";
-import { listRoamerPartners } from "@/queries/roamers";
 import { formatPLMN } from "@/queries/roaming";
 import RoamingFilterField, {
   roamingParam,
@@ -590,13 +589,6 @@ const Traffic: React.FC = () => {
     [protocolOptionsData, theme],
   );
 
-  const { data: roamerPartners } = useQuery<Record<string, string>>({
-    queryKey: ["roamerPartners"],
-    queryFn: () => listRoamerPartners(accessToken || ""),
-    enabled: authReady && !!accessToken,
-    refetchInterval: 30000,
-  });
-
   const flowColumns: GridColDef<FlowReport>[] = useMemo(
     () => [
       {
@@ -637,10 +629,11 @@ const Traffic: React.FC = () => {
         flex: 1,
         minWidth: 120,
         renderCell: (params) => {
-          const imsi = params.value as string;
-          const partner = roamerPartners?.[imsi];
-          if (partner === undefined) return renderSubscriberLink(params);
-          return <RoamerSubscriber imsi={imsi} partner={partner} />;
+          const partner = params.row.roaming_partner;
+          if (!partner) return renderSubscriberLink(params);
+          return (
+            <RoamerSubscriber imsi={params.value as string} partner={partner} />
+          );
         },
       },
       {
@@ -822,7 +815,7 @@ const Traffic: React.FC = () => {
         },
       },
     ],
-    [protocolColorMap, theme, roamerPartners],
+    [protocolColorMap, theme],
   );
 
   const protocolPieData = useMemo(() => {

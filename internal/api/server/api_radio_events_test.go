@@ -16,15 +16,16 @@ import (
 )
 
 type RadioEvent struct {
-	ID          int    `json:"id"`
-	Timestamp   string `json:"timestamp"`
-	Protocol    string `json:"protocol"`
-	MessageType string `json:"message_type"`
-	Direction   string `json:"direction"`
-	Radio       string `json:"radio"`
-	RadioRef    string `json:"radio_ref"`
-	Address     string `json:"address"`
-	Details     string `json:"details"`
+	ID           int    `json:"id"`
+	Timestamp    string `json:"timestamp"`
+	Protocol     string `json:"protocol"`
+	MessageType  string `json:"message_type"`
+	Direction    string `json:"direction"`
+	Radio        string `json:"radio"`
+	RadioRef     string `json:"radio_ref"`
+	Address      string `json:"address"`
+	Details      string `json:"details"`
+	SubscriberID string `json:"subscriber_id"`
 }
 
 type ListRadioEventResponseResult struct {
@@ -375,6 +376,7 @@ func TestListRadioEventsFilters(t *testing.T) {
 			RadioRef:      "gNB:001-01:00000a@24",
 			Details:       "Event 1",
 			Raw:           []byte("data1"),
+			IMSI:          "001010000000001",
 		},
 		{
 			Timestamp:     tsMillis("2024-10-01T11:00:00Z"),
@@ -387,6 +389,7 @@ func TestListRadioEventsFilters(t *testing.T) {
 			RadioRef:      "gNB:001-01:00000a@24",
 			Details:       "Event 2",
 			Raw:           []byte("data2"),
+			IMSI:          "001010000000001",
 		},
 		{
 			Timestamp:     tsMillis("2024-10-01T12:00:00Z"),
@@ -411,6 +414,7 @@ func TestListRadioEventsFilters(t *testing.T) {
 			RadioRef:      "gNB:001-01:00000b@24",
 			Details:       "Event 4",
 			Raw:           []byte("data4"),
+			IMSI:          "001010000000002",
 		},
 	}
 
@@ -495,6 +499,30 @@ func TestListRadioEventsFilters(t *testing.T) {
 			expectedStatus: http.StatusOK,
 		},
 		{
+			name:           "Filter by subscriber",
+			filters:        map[string]string{"subscriber_id": "001010000000001"},
+			expectedCount:  2,
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name:           "Filter by subscriber and message_type",
+			filters:        map[string]string{"subscriber_id": "001010000000002", "message_type": "InitialUEMessage"},
+			expectedCount:  1,
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name:           "Filter by subscriber without events",
+			filters:        map[string]string{"subscriber_id": "001010000000003"},
+			expectedCount:  0,
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name:           "Invalid subscriber_id",
+			filters:        map[string]string{"subscriber_id": "imsi-001010000000001"},
+			expectedStatus: http.StatusBadRequest,
+			expectedError:  "invalid subscriber_id: invalid IMSI length: 20 (must be 6 to 15 digits)",
+		},
+		{
 			name:           "Invalid direction",
 			filters:        map[string]string{"direction": "invalid"},
 			expectedStatus: http.StatusBadRequest,
@@ -528,6 +556,14 @@ func TestListRadioEventsFilters(t *testing.T) {
 			if tt.expectedStatus == http.StatusOK {
 				if len(response.Result.Items) != tt.expectedCount {
 					t.Fatalf("expected %d radio events, got %d", tt.expectedCount, len(response.Result.Items))
+				}
+
+				if want, ok := tt.filters["subscriber_id"]; ok {
+					for _, item := range response.Result.Items {
+						if item.SubscriberID != want {
+							t.Fatalf("event %d has subscriber_id %q, want %q", item.ID, item.SubscriberID, want)
+						}
+					}
 				}
 			} else {
 				if response.Error != tt.expectedError {
