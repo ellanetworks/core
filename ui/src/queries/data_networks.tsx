@@ -29,6 +29,7 @@ export type APIDataNetwork = {
 export type APIIPAllocation = {
   address: string;
   imsi: string;
+  roaming_partner?: string;
   type: string;
   session_id: number | null;
 };

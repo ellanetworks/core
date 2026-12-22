@@ -6,6 +6,7 @@ package mme
 import (
 	"context"
 	"net"
+	"time"
 
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/sctp"
@@ -67,7 +68,11 @@ func (m *MME) setSetupRef(conn *sctp.SCTPConn, ref string) {
 // LogNetworkEvent records an S1AP message exchanged with an eNB so it appears in
 // the network events log alongside 5G NGAP traffic.
 func (m *MME) LogNetworkEvent(ctx context.Context, conn S1APWriter, messageType S1APProcedure, dir logger.LogDirection, raw []byte) {
-	m.logNetworkEvent(ctx, conn, messageType, dir, raw, "")
+	m.logNetworkEvent(ctx, conn, messageType, dir, raw, "", time.Now())
+}
+
+func (m *MME) LogNetworkEventAt(ctx context.Context, conn S1APWriter, messageType S1APProcedure, dir logger.LogDirection, raw []byte, at time.Time) {
+	m.logNetworkEvent(ctx, conn, messageType, dir, raw, "", at)
 }
 
 func (m *MME) LogSetupRequest(ctx context.Context, conn S1APWriter, messageType S1APProcedure, raw []byte, ref string) {
@@ -75,10 +80,10 @@ func (m *MME) LogSetupRequest(ctx context.Context, conn S1APWriter, messageType 
 		m.setSetupRef(sc, ref)
 	}
 
-	m.logNetworkEvent(ctx, conn, messageType, logger.DirectionInbound, raw, ref)
+	m.logNetworkEvent(ctx, conn, messageType, logger.DirectionInbound, raw, ref, time.Now())
 }
 
-func (m *MME) logNetworkEvent(ctx context.Context, conn S1APWriter, messageType S1APProcedure, dir logger.LogDirection, raw []byte, ref string) {
+func (m *MME) logNetworkEvent(ctx context.Context, conn S1APWriter, messageType S1APProcedure, dir logger.LogDirection, raw []byte, ref string, at time.Time) {
 	// Network events carry the SCTP local/remote addresses, so a non-SCTP writer
 	// (a test double) has nothing to log.
 	sc, ok := conn.(*sctp.SCTPConn)
@@ -102,6 +107,7 @@ func (m *MME) logNetworkEvent(ctx context.Context, conn S1APWriter, messageType 
 		ref,
 		radioID,
 		raw,
+		m.radioEventUE(ctx, sc, ref, raw, at),
 	)
 }
 

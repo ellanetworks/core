@@ -30,8 +30,23 @@ type RadioEvent struct {
 	RemoteAddress string
 	RadioName     string
 	RadioRef      string
+	IMSI          string
+	RanUeID       *int64
 	Raw           []byte
 	Details       string // JSON or plain text (we store a string)
+}
+
+type RadioEventAttribution struct {
+	RadioRef string
+	RanUeID  int64
+	Since    int64
+	IMSI     string
+	Previous string
+}
+
+type RadioEventWrite struct {
+	Event       *RadioEvent
+	Attribution *RadioEventAttribution
 }
 
 type AuditLog struct {
@@ -62,6 +77,7 @@ type FlowReport struct {
 
 type DBWriter interface {
 	InsertRadioEvent(ctx context.Context, radioEvent *RadioEvent) error
+	AttributeRadioEvents(ctx context.Context, attribution *RadioEventAttribution) error
 	InsertFlowReports(ctx context.Context, flowReports []*FlowReport) error
 	InsertAuditLog(ctx context.Context, auditLog *AuditLog) error
 }

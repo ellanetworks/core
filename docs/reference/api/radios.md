@@ -190,6 +190,7 @@ This path returns the list of radio events.
 | `direction`      | query | str  |         | inbound, outbound | Filter by log direction.                                                                        |
 | `radio`          | query | str  |         |                   | Filter by radio `ref`, e.g. `eNB:001-01:MacroeNB-00008`.                                         |
 | `message_type`   | query | str  |         |                   | Filter by message type.                                                                          |
+| `subscriber_id`  | query | str  |         |                   | Filter by subscriber IMSI.                                                                       |
 | `start`          | query | str  |         |                   | Inclusive lower bound, RFC3339 (e.g., 2006-01-02T15:04:05Z07:00). Unbounded when omitted.        |
 | `end`            | query | str  |         |                   | Exclusive upper bound, RFC3339. Unbounded when omitted.                                          |
 
@@ -204,6 +205,7 @@ This path returns the list of radio events.
                 "timestamp": "2025-08-12T16:58:00.810-0400",
                 "radio": "gnb1",
                 "radio_ref": "gNB:001-01:00002a@24",
+                "subscriber_id": "001010000000001",
                 "address": "10.1.107.203:9487",
                 "protocol": "NGAP",
                 "message_type": "PDU Session Establishment Accept",

@@ -24,6 +24,7 @@ const (
 	deleteUERegistrationsOfIMSISQL    = "DELETE FROM " + UERegistrationsTableName + " WHERE imsi==?"
 	deleteLeasesOfIMSISQL             = "DELETE FROM " + IPLeasesTableName + " WHERE imsi==?"
 	setVisitorDeregisteringSQL        = "UPDATE " + VisitorsTableName + " SET deregisterUntil=? WHERE imsi==?"
+	listVisitorPartnerNamesSQL        = "SELECT v.imsi, p.name" + visitorSource + " WHERE v.imsi IN (SELECT value FROM json_each(?))"
 	listVisitorRegistrationsOfNodeSQL = "SELECT imsi, type, nodeID, purged, version FROM " + UERegistrationsTableName + " WHERE nodeID==? AND purged==0 AND imsi IN (SELECT imsi FROM " + VisitorsTableName + ") ORDER BY imsi, type"
 )
 
@@ -144,6 +145,39 @@ func (db *Database) GetVisitor(ctx context.Context, imsi string) (_ *Visitor, er
 	defer func() { finish(err) }()
 
 	return db.getVisitor(ctx, db.reader(), imsi)
+}
+
+type visitorPartnerName struct {
+	imsi    string
+	partner string
+}
+
+func (db *Database) VisitorPartnerNames(ctx context.Context, imsis []string) (_ map[string]string, err error) {
+	names := make(map[string]string)
+
+	if len(imsis) == 0 {
+		return names, nil
+	}
+
+	ctx, finish := startDBQueryNamed(ctx, "SELECT "+VisitorsTableName+" (partner names)", VisitorsTableName, "SELECT")
+	defer func() { finish(err) }()
+
+	rows, err := queryAll(ctx, db.reader(), listVisitorPartnerNamesSQL, func(row scanner) (visitorPartnerName, error) {
+		var v visitorPartnerName
+
+		err := row.Scan(&v.imsi, &v.partner)
+
+		return v, err
+	}, jsonArray(imsis))
+	if err != nil {
+		return nil, fmt.Errorf("query failed: %w", err)
+	}
+
+	for _, v := range rows {
+		names[v.imsi] = v.partner
+	}
+
+	return names, nil
 }
 
 func (db *Database) ListVisitorsPage(ctx context.Context, filters *VisitorFilters, page int, perPage int) (_ []Visitor, _ int, err error) {
