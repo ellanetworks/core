@@ -463,6 +463,12 @@ func runGoldenWorkload(t *testing.T, database *Database) []goldenEntry {
 
 	g.must("RecordRemovedClusterNode", d.RecordRemovedClusterNode(ctx, &RemovedClusterNode{NodeID: "5", Fingerprint: "sha256:55", RemovedAt: 1767225600}))
 
+	g.must("CreateWarningMessage", d.CreateWarningMessage(ctx, &WarningMessage{
+		ID: "0190a4a0-0000-7000-8000-000000000001", MessageIdentifier: 4370, Text: "Evacuate", RepetitionPeriod: 60,
+		TrackingAreas: []WarningTrackingArea{{Mcc: "001", Mnc: "01", Tac: "000001"}}, CreatedAt: 1767225600,
+	}))
+	g.must("CancelWarningMessage", d.CancelWarningMessage(ctx, "0190a4a0-0000-7000-8000-000000000001", 1767225660))
+
 	runGoldenEncryptionWorkload(g)
 	runGoldenEmergencyWorkload(g)
 

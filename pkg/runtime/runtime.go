@@ -52,6 +52,7 @@ import (
 	"github.com/ellanetworks/core/internal/models"
 	"github.com/ellanetworks/core/internal/netutil"
 	"github.com/ellanetworks/core/internal/pcf"
+	"github.com/ellanetworks/core/internal/pws"
 	ellaraft "github.com/ellanetworks/core/internal/raft"
 	"github.com/ellanetworks/core/internal/reconciler"
 	"github.com/ellanetworks/core/internal/roaming"
@@ -725,6 +726,18 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	drainReconciler.Start()
 
 	defer drainReconciler.Stop()
+
+	warningsWakeup, stopWarningsWakeup := dbInstance.Changefeed().Wakeup(db.TopicWarningMessages)
+
+	warningDistributor := pws.NewDistributor(dbInstance, logger.EllaLog, mmeInstance, amfInstance)
+	mmeInstance.CBC = warningDistributor
+	amfInstance.CBC = warningDistributor
+
+	wg.Go(func() {
+		defer stopWarningsWakeup()
+
+		warningDistributor.Run(ctx, warningsWakeup)
+	})
 
 	sctpServer := newNGAPServer(amfInstance)
 

@@ -77,6 +77,8 @@ tags:
     description: Radio base stations.
   - name: Radio Events
     description: NGAP and S1AP events.
+  - name: Public Warnings
+    description: Public warnings that Ella Core broadcasts through its radios.
   - name: Flow Reports
     description: Per-flow traffic reports.
   - name: Audit Logs
@@ -3859,6 +3861,83 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  # -- Public Warnings -----------------------------------------------------
+  /api/v1/ran/warnings:
+    get:
+      operationId: listWarnings
+      tags: [Public Warnings]
+      summary: List public warnings
+      description: Lists public warnings, newest first.
+      responses:
+        "200":
+          description: Public warnings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListWarningsResponseEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: createWarning
+      tags: [Public Warnings]
+      summary: Create a public warning
+      description: Creates a public warning and broadcasts it through the radios that serve its tracking areas. Requires the Admin or Network Manager role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWarningRequest"
+      responses:
+        "201":
+          description: Public warning created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateWarningResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/ran/warnings/{id}:
+    get:
+      operationId: getWarning
+      tags: [Public Warnings]
+      summary: Get a public warning
+      description: Returns a public warning.
+      parameters:
+        - $ref: "#/components/parameters/WarningIdPath"
+      responses:
+        "200":
+          description: Public warning.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WarningResponseEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/ran/warnings/{id}/cancel:
+    post:
+      operationId: cancelWarning
+      tags: [Public Warnings]
+      summary: Cancel a public warning
+      description: Cancels a public warning and sends the cancel to every connected radio. Cancelling an already-cancelled warning sends the cancel again. The warning stays in the list with the cancelled state. Requires the Admin or Network Manager role.
+      parameters:
+        - $ref: "#/components/parameters/WarningIdPath"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   # -- Flow Reports --------------------------------------------------------
   /api/v1/flow-reports:
     get:
@@ -4867,6 +4946,14 @@ components:
         type: string
         format: uuid
       description: Deferred location request ID.
+    WarningIdPath:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Public warning ID.
     CellPositionIdPath:
       name: id
       in: path
@@ -9118,6 +9205,111 @@ components:
             $ref: "#/components/schemas/CellPosition"
 
     CreateCellPositionResponseEnvelope:
+      type: object
+      properties:
+        result:
+          $ref: "#/components/schemas/CreateSuccessResponse"
+
+    # -- Public Warnings -------------------------------------------------
+    WarningTrackingArea:
+      type: object
+      required: [mcc, mnc, tac]
+      properties:
+        mcc:
+          type: string
+          example: "001"
+        mnc:
+          type: string
+          example: "01"
+        tac:
+          type: string
+          description: Tracking area code, 6 hexadecimal digits.
+          example: "000001"
+
+    CreateWarningRequest:
+      type: object
+      required: [message_identifier, repetition_period]
+      properties:
+        message_identifier:
+          type: integer
+          description: "TS 23.041 message identifier: 4352 to 4356 (ETWS), 4370 to 4382, 4396 or 4398 (local-language public warning)."
+          example: 4370
+        text:
+          type: string
+          description: Warning text. Required unless the message identifier is ETWS. At most 1395 GSM 7-bit characters, or 615 UCS-2 characters when the text uses other characters.
+        emergency_user_alert:
+          type: boolean
+          description: ETWS only. Asks the UE to alert the user. Defaults to true.
+        popup:
+          type: boolean
+          description: ETWS only. Asks the UE to display a popup. Defaults to true.
+        repetition_period:
+          type: integer
+          minimum: 0
+          maximum: 131071
+          description: Seconds between broadcasts. 0 is allowed only when number_of_broadcasts is 1.
+        number_of_broadcasts:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          description: Number of broadcasts. 0 broadcasts until cancelled.
+        tracking_areas:
+          type: array
+          description: Tracking areas to broadcast in. Empty or absent broadcasts through every radio.
+          items:
+            $ref: "#/components/schemas/WarningTrackingArea"
+
+    Warning:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        message_identifier:
+          type: integer
+        serial_number:
+          type: integer
+          description: TS 23.041 serial number.
+        text:
+          type: string
+        emergency_user_alert:
+          type: boolean
+        popup:
+          type: boolean
+        repetition_period:
+          type: integer
+        number_of_broadcasts:
+          type: integer
+        tracking_areas:
+          type: array
+          items:
+            $ref: "#/components/schemas/WarningTrackingArea"
+        state:
+          type: string
+          enum: [active, finished, cancelled]
+        created_at:
+          type: string
+          format: date-time
+        cancelled_at:
+          type: string
+          format: date-time
+          description: When the warning was last cancelled.
+
+    WarningResponseEnvelope:
+      type: object
+      properties:
+        result:
+          $ref: "#/components/schemas/Warning"
+
+    ListWarningsResponseEnvelope:
+      type: object
+      properties:
+        result:
+          type: array
+          items:
+            $ref: "#/components/schemas/Warning"
+
+    CreateWarningResponseEnvelope:
       type: object
       properties:
         result:

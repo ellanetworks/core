@@ -340,3 +340,6 @@ CREATE TABLE "users"(id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,roleID INTEG
 -- table visitors
 CREATE TABLE visitors(imsi TEXT PRIMARY KEY CHECK(length(imsi)BETWEEN 6 AND 15 AND imsi NOT GLOB '*[^0-9]*'),partnerID TEXT NOT NULL REFERENCES roaming_partners(id)ON DELETE RESTRICT,msisdn TEXT NOT NULL DEFAULT '' CHECK(msisdn = '' OR(length(msisdn)BETWEEN 1 AND 15 AND msisdn NOT GLOB '*[^0-9]*')),since INTEGER NOT NULL,deregisterUntil INTEGER NOT NULL DEFAULT 0);
 
+-- table warning_messages
+CREATE TABLE warning_messages(id TEXT PRIMARY KEY,messageIdentifier INTEGER NOT NULL CHECK(messageIdentifier BETWEEN 4352 AND 6399),serialNumber INTEGER NOT NULL CHECK(serialNumber BETWEEN 0 AND 65535),text TEXT NOT NULL,emergencyUserAlert BOOLEAN NOT NULL,popup BOOLEAN NOT NULL,repetitionPeriod INTEGER NOT NULL CHECK(repetitionPeriod BETWEEN 0 AND 131071),numberOfBroadcasts INTEGER NOT NULL CHECK(numberOfBroadcasts BETWEEN 0 AND 65535),trackingAreas TEXT NOT NULL,createdAt INTEGER NOT NULL,cancelledAt INTEGER);
+
