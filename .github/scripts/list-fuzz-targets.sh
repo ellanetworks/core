@@ -12,9 +12,8 @@ for mod in $modules; do
 
   prefix=$(go list -m)
 
-  if ! imports=$(go list ./... 2>&1); then
+  if ! imports=$(go list ./...); then
     echo "go list ./... failed in module $mod; discovery would silently skip its fuzz targets" >&2
-    echo "$imports" >&2
     exit 1
   fi
 
