@@ -134,6 +134,7 @@ nav:
     - 3GPP Compliance: reference/3gpp_compliance.md
     - Releases:
       - reference/releases/index.md
+      - v1.25: reference/releases/v1.25.md
       - v1.24: reference/releases/v1.24.md
       - v1.23: reference/releases/v1.23.md
       - v1.22: reference/releases/v1.22.md
