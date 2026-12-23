@@ -195,6 +195,18 @@ func (amf *AMF) AssignEPSBearerIdentity(supi etsi.SUPI, pduSessionID uint8, ref 
 	return ue.AssignFlowEPSBearerIdentity(pduSessionID, ref)
 }
 
+func (amf *AMF) ExtendedNASTimers(supi etsi.SUPI) bool {
+	ue, ok := amf.LookupUeBySupi(supi)
+
+	return ok && ue.extendedNASTimers.Load()
+}
+
+func (amf *AMF) NBIoT(supi etsi.SUPI) bool {
+	ue, ok := amf.LookupUeBySupi(supi)
+
+	return ok && ue.NBIoT()
+}
+
 func (amf *AMF) ReleaseEPSBearerIdentities(supi etsi.SUPI, pduSessionID uint8, ref string, ebis []uint8) {
 	if ue, ok := amf.LookupUeBySupi(supi); ok {
 		ue.ReleaseFlowEPSBearerIdentities(pduSessionID, ref, ebis)

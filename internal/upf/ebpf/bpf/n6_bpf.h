@@ -41,6 +41,7 @@
 #include "bpf/utils/nocp.h"
 #include "bpf/utils/ringbuf_lost.h"
 #include "bpf/utils/dl_buffer.h"
+#include "bpf/utils/gtpu_frag.h"
 
 #include "bpf/utils/pdr_maps.h"
 
@@ -66,8 +67,17 @@ struct {
  */
 static __always_inline enum ctx_action
 send_to_gtp_tunnel(struct packet_context *ctx, const struct far_info *far,
-		   __u8 tos, __u8 qfi)
+		   __u8 tos, __u8 qfi, __u64 seid)
 {
+	if (far->outer_header_creation & OHC_TO_CP) {
+		if (!cp_deliver(ctx, seid))
+			return drop_with(ctx, UPF_DROP_CP_DELIVERY_FAILED);
+
+		ctx->statistics->packet_counters.tx++;
+
+		return CTX_ACT_SLOW_PATH;
+	}
+
 	if (far->outer_header_creation & OHC_GTP_U_UDP_IPv6) {
 		PROFILE_START(PROF_N6_GTP_MANIP);
 		__u32 encap_result =
@@ -86,6 +96,12 @@ send_to_gtp_tunnel(struct packet_context *ctx, const struct far_info *far,
 
 		ctx->statistics->packet_counters.tx++;
 
+		const int offered6 = frag_tx_offer(ctx, ctx->ip6);
+		if (offered6 == FRAG_TX_CAPTURED)
+			return CTX_ACT_SLOW_PATH;
+		if (offered6 != FRAG_TX_FITS)
+			return drop_with(ctx, frag_tx_drop_reason(offered6));
+
 		const __u32 key6 = 0;
 		struct route_stat *route_stat6 =
 			bpf_map_lookup_elem(&downlink_route_stats, &key6);
@@ -95,7 +111,8 @@ send_to_gtp_tunnel(struct packet_context *ctx, const struct far_info *far,
 		PROFILE_START(PROF_N6_FIB_ROUTING);
 		upf_printk("upf: send gtp pdu %pI6c -> %pI6c", &ctx->ip6->saddr,
 			   &ctx->ip6->daddr);
-		enum ctx_action fib_ret6 = route_ipv6(ctx, route_stat6, false);
+		enum ctx_action fib_ret6 =
+			route_ipv6(ctx, route_stat6, false, true);
 		PROFILE_END(PROF_N6_FIB_ROUTING);
 		return fib_ret6;
 	} else {
@@ -118,6 +135,12 @@ send_to_gtp_tunnel(struct packet_context *ctx, const struct far_info *far,
 
 		ctx->statistics->packet_counters.tx++;
 
+		const int offered4 = frag_tx_offer(ctx, ctx->ip4);
+		if (offered4 == FRAG_TX_CAPTURED)
+			return CTX_ACT_SLOW_PATH;
+		if (offered4 != FRAG_TX_FITS)
+			return drop_with(ctx, frag_tx_drop_reason(offered4));
+
 		const __u32 key4 = 0;
 		struct route_stat *route_stat4 =
 			bpf_map_lookup_elem(&downlink_route_stats, &key4);
@@ -127,7 +150,8 @@ send_to_gtp_tunnel(struct packet_context *ctx, const struct far_info *far,
 		PROFILE_START(PROF_N6_FIB_ROUTING);
 		upf_printk("upf: send gtp pdu %pI4 -> %pI4", &ctx->ip4->saddr,
 			   &ctx->ip4->daddr);
-		enum ctx_action fib_ret4 = route_ipv4(ctx, route_stat4, false);
+		enum ctx_action fib_ret4 =
+			route_ipv4(ctx, route_stat4, false, true);
 		PROFILE_END(PROF_N6_FIB_ROUTING);
 		return fib_ret4;
 	}
@@ -233,12 +257,14 @@ static __always_inline __u16 handle_n6_packet_ipv4(struct packet_context *ctx)
 		encap_size -=
 			GTP_PSC_EXT_SIZE; /* S1-U: no PDU session container */
 	}
-	ret = bpf_check_mtu(ctx->ctx_buff, n3_ifindex, &mtu_len, encap_size, 0);
+	if (!(sel->target.far.outer_header_creation & OHC_TO_CP))
+		ret = bpf_check_mtu(ctx->ctx_buff, n3_mtu_ifindex(), &mtu_len,
+				    encap_size, 0);
 	PROFILE_END(PROF_N6_MTU_CHECK);
 	if (ret < 0) {
 		return abort_with(ctx, UPF_DROP_INTERNAL_MTU_CHECK_FAILED);
 	}
-	if (ret > 0) {
+	if (ret > 0 && !downlink_fragments_outer_ipv4(ctx->ip4)) {
 		upf_printk("upf: n6 packet too large");
 		mtu_len -= encap_size;
 		/* The error must quote the packet as the sender sent it for the
@@ -353,7 +379,7 @@ static __always_inline __u16 handle_n6_packet_ipv4(struct packet_context *ctx)
 
 	/* Only if the frame leaves: encapsulation and routing can still fail. */
 	enum ctx_action tunnel_ret = send_to_gtp_tunnel(
-		ctx, &sel->target.far, tos, sel->target.qer.qfi);
+		ctx, &sel->target.far, tos, sel->target.qer.qfi, sel->seid);
 
 	if (ctx_action_forwards(tunnel_ret)) {
 		/* Exported throughput follows the verdict, as billing does. */
@@ -427,14 +453,17 @@ handle_n6_packet_ipv6(struct packet_context *ctx)
 			GTP_PSC_EXT_SIZE; /* S1-U: no PDU session container */
 	}
 	__u32 mtu_len = 0;
-	long ret = bpf_check_mtu(ctx->ctx_buff, n3_ifindex, &mtu_len,
-				 encap_size, 0);
+	long ret = 0;
+	if (!(sel->target.far.outer_header_creation & OHC_TO_CP))
+		ret = bpf_check_mtu(ctx->ctx_buff, n3_mtu_ifindex(), &mtu_len,
+				    encap_size, 0);
 	if (ret < 0) {
 		return abort_with(ctx, UPF_DROP_INTERNAL_MTU_CHECK_FAILED);
 	}
-	if (ret > 0) {
+	if (ret > 0 &&
+	    !downlink_fragments_outer_ipv6(ip6, mtu_len - encap_size)) {
 		upf_printk("upf: n6 ipv6 packet too large");
-		mtu_len -= encap_size;
+		mtu_len = ipv6_packet_too_big_mtu(mtu_len - encap_size);
 		traffic_class_settle(UPF_DROP_MTU_EXCEEDED);
 		return frag_needed(ctx, mtu_len);
 	}
@@ -531,7 +560,7 @@ handle_n6_packet_ipv6(struct packet_context *ctx)
 
 	/* As in the IPv4 path: billing follows the verdict. */
 	enum ctx_action tunnel_ret = send_to_gtp_tunnel(
-		ctx, &sel->target.far, tos, sel->target.qer.qfi);
+		ctx, &sel->target.far, tos, sel->target.qer.qfi, sel->seid);
 
 	if (ctx_action_forwards(tunnel_ret)) {
 		/* Exported throughput follows the verdict, as billing does. */

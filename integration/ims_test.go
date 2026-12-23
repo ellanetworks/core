@@ -77,8 +77,18 @@ func TestIntegrationIMS(t *testing.T) {
 		t.Fatalf("set Ella Core as the PCRF of Ella IMS: %v", err)
 	}
 
+	emergency := DetectIPFamily() == IPv4Only
+	if emergency {
+		setUpEmergencyCalls(ctx, t)
+	}
+
 	for _, name := range scenarios.List() {
 		if !strings.HasPrefix(name, imsScenarioPrefix) {
+			continue
+		}
+
+		if strings.HasSuffix(name, imsEmergencySuffix) && !emergency {
+			t.Run(name, func(t *testing.T) { t.Skip("Ella PSAP is reachable over IPv4 only") })
 			continue
 		}
 

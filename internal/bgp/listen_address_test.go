@@ -12,22 +12,14 @@ import (
 	"time"
 
 	"github.com/ellanetworks/core/internal/bgp"
+	"github.com/ellanetworks/core/internal/testport"
 	"go.uber.org/zap"
 )
 
-func freePort(t *testing.T) int32 {
+func holdPort(t *testing.T, addrs ...netip.Addr) int32 {
 	t.Helper()
 
-	var lc net.ListenConfig
-
-	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("could not reserve a port: %v", err)
-	}
-
-	defer func() { _ = l.Close() }()
-
-	return int32(l.Addr().(*net.TCPAddr).Port)
+	return int32(testport.TCP(t, addrs...))
 }
 
 // startListening starts a speaker with a real listener.
@@ -64,7 +56,7 @@ func canConnect(t *testing.T, host string, port int32) bool {
 }
 
 func TestListenAddressHostRestrictsTheListener(t *testing.T) {
-	port := freePort(t)
+	port := holdPort(t, netip.MustParseAddr("127.0.0.1"))
 	startListening(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))), port)
 
 	if !canConnect(t, "127.0.0.1", port) {
@@ -77,7 +69,7 @@ func TestListenAddressHostRestrictsTheListener(t *testing.T) {
 }
 
 func TestListenAddressWithoutHostAcceptsEveryAddress(t *testing.T) {
-	port := freePort(t)
+	port := holdPort(t, netip.IPv4Unspecified(), netip.IPv6Unspecified())
 	startListening(t, ":"+strconv.Itoa(int(port)), port)
 
 	for _, host := range []string{"127.0.0.1", "127.0.0.2"} {
@@ -88,7 +80,7 @@ func TestListenAddressWithoutHostAcceptsEveryAddress(t *testing.T) {
 }
 
 func TestListenAddressUnspecifiedHostAcceptsEveryAddress(t *testing.T) {
-	port := freePort(t)
+	port := holdPort(t, netip.IPv4Unspecified(), netip.IPv6Unspecified())
 	startListening(t, net.JoinHostPort("0.0.0.0", strconv.Itoa(int(port))), port)
 
 	for _, host := range []string{"127.0.0.1", "127.0.0.2"} {

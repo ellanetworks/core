@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import { describe, it, expect } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { setupApiServer } from "@/test/apiServer";
 import { listRoamersByRadio } from "@/queries/roamers";
@@ -49,14 +49,11 @@ describe("RoamersSection", () => {
     );
   });
 
-  it("stays hidden when there are no roamers", async () => {
+  it("shows the section with no roamers", async () => {
     api.get("/api/v1/roamers", () => ({ items: [], total_count: 0 }));
 
     renderSection();
 
-    await waitFor(() =>
-      expect(api.requests("/api/v1/roamers")).toHaveLength(1),
-    );
-    expect(screen.queryByText(/Connected Roamers/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Connected Roamers \(0\)/)).toBeVisible();
   });
 });

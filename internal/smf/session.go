@@ -49,6 +49,7 @@ type SessionRequest struct {
 
 	MaxPacketFilters uint16
 	BackoffAllowed   bool
+	ControlPlaneOnly bool
 }
 
 // ueAddresses is the address set allocated for a session; the IPv6 prefix is the
@@ -67,7 +68,7 @@ type ueAddresses struct {
 func (s *SMF) establishSession(ctx context.Context, req SessionRequest) (*SMContext, error) {
 	dn := req.DN
 
-	sc, err := s.NewSession(req.Supi, req.Access, req.Identity, req.Dnn, req.Snssai)
+	sc, err := s.newSession(req.Supi, req.Access, req.Identity, req.Dnn, req.Snssai, req.Policy != nil && req.Policy.Emergency)
 	if errors.Is(err, ErrDatapathCapacity) {
 		return nil, err
 	}
@@ -152,6 +153,7 @@ func (s *SMF) establishSession(ctx context.Context, req SessionRequest) (*SMCont
 		IPv4:         addrs.IPv4,
 		IPv6Prefix:   ipv6Prefix(addrs.IPv6Prefix),
 		IMS:          req.Policy.IMS,
+		Emergency:    req.Policy.Emergency,
 		Subscribed:   req.Subscribed,
 	})
 	if err != nil {
@@ -163,6 +165,7 @@ func (s *SMF) establishSession(ctx context.Context, req SessionRequest) (*SMCont
 	sc.subscribedQoS, sc.policyDecision = req.Subscribed, decision
 	sc.maxPacketFilters = req.MaxPacketFilters
 	sc.backoffAllowed = req.BackoffAllowed
+	sc.ControlPlaneOnly = req.ControlPlaneOnly
 
 	sc.Tunnel = &UPTunnel{dataPlane: dataPlane{
 		UEIPv4:      addrs.IPv4,
@@ -277,18 +280,19 @@ func (s *SMF) abortSession(ctx context.Context, sc *SMContext) {
 // eNB S1-U endpoint (4G, via the MME) or the gNB N3 endpoint (5G, from an N2
 // transfer). Exactly one of IPv4/IPv6 is set.
 type AnchorBinding struct {
-	TEID    uint32
-	IPv4    net.IP
-	IPv6    net.IP
-	RadioID string
+	TEID         uint32
+	IPv4         net.IP
+	IPv6         net.IP
+	RadioID      string
+	ControlPlane bool
 }
 
 func (a AnchorBinding) bound() bool {
-	return a.IPv4 != nil || a.IPv6 != nil
+	return a.IPv4 != nil || a.IPv6 != nil || a.ControlPlane
 }
 
 func (a AnchorBinding) equal(b AnchorBinding) bool {
-	return a.TEID == b.TEID && a.IPv4.Equal(b.IPv4) && a.IPv6.Equal(b.IPv6)
+	return a.TEID == b.TEID && a.IPv4.Equal(b.IPv4) && a.IPv6.Equal(b.IPv6) && a.ControlPlane == b.ControlPlane
 }
 
 func (a AnchorBinding) switchedFrom(prev AnchorBinding) bool {

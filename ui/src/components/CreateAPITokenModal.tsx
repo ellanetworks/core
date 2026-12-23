@@ -107,7 +107,6 @@ const CreateAPITokenModal: React.FC<CreateAPITokenModalProps> = ({
       errorPrefix="Failed to create API token"
       submitLabel="Create"
       submittingLabel="Creating..."
-      fullWidth={false}
     >
       <Stack spacing={2} sx={{ mt: 1 }}>
         <TextControl<FormValues>

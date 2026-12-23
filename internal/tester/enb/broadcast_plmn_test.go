@@ -26,7 +26,7 @@ func TestBuildNGSetupRequestBroadcastsAdditionalPLMNs(t *testing.T) {
 	}
 
 	bplmns := msg.SupportedTAList[0].BroadcastPLMNList
-	if len(bplmns) != 2 || bplmns[1].PLMNIdentity != (ngap.PLMNIdentity{0x13, 0x00, 0x62}) {
+	if len(bplmns) != 2 || bplmns[1].PLMNIdentity != (ngap.PLMNIdentity{0x13, 0x20, 0x06}) {
 		t.Fatalf("broadcast PLMNs = %+v, want primary then 310/260", bplmns)
 	}
 
@@ -50,7 +50,7 @@ func TestBuildInitialUEMessageCarriesSelectedPLMNInTAI(t *testing.T) {
 	}
 
 	uli := msg.UserLocationInformation.EUTRA
-	if uli == nil || uli.TAI.PLMNIdentity != (ngap.PLMNIdentity{0x13, 0x00, 0x62}) {
+	if uli == nil || uli.TAI.PLMNIdentity != (ngap.PLMNIdentity{0x13, 0x20, 0x06}) {
 		t.Fatalf("location = %+v, want an E-UTRA cell with TAI PLMN 310/260", msg.UserLocationInformation)
 	}
 

@@ -20,6 +20,17 @@ func TestEnumNames(t *testing.T) {
 		{"MsgRegistrationRequest", MsgRegistrationRequest.Name(), "REGISTRATION REQUEST"},
 		{"MessageType(0)", MessageType(0).Name(), ""},
 
+		{"PayloadContainerTypeCIoTUserData", PayloadContainerTypeCIoTUserData.Name(), "CIoT user data container"},
+		{"PayloadContainerType(0)", PayloadContainerType(0).Name(), ""},
+
+		{"ControlPlaneServiceTypeEmergencyServicesFallback", ControlPlaneServiceTypeEmergencyServicesFallback.Name(), "emergency services fallback"},
+		{"ControlPlaneServiceType(4)", ControlPlaneServiceType(4).Name(), ""},
+
+		{"CIoTSmallDataTypeLocationServices", CIoTSmallDataTypeLocationServices.Name(), "Location services message container"},
+		{"CIoTSmallDataType(3)", CIoTSmallDataType(3).Name(), ""},
+
+		{"DDXSingleDownlinkTransmission", DDXSingleDownlinkTransmission.Name(), "Only a single downlink data transmission and no further uplink data transmission subsequent to the uplink data transmission is expected"},
+
 		{"MsgPDUSessionReleaseCommand", MsgPDUSessionReleaseCommand.Name(), "PDU SESSION RELEASE COMMAND"},
 		{"GSMMessageType(0)", GSMMessageType(0).Name(), ""},
 

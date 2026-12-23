@@ -247,6 +247,10 @@ func ExtractForRestore(bundlePath, dbPath string) error {
 		return err
 	}
 
+	if err := forgetBundleMemberKeys(ctx, partialPath); err != nil {
+		return err
+	}
+
 	for _, suffix := range []string{"-wal", "-shm"} {
 		_ = os.Remove(partialPath + suffix)
 	}
@@ -410,7 +414,7 @@ func copyTableRowsTx(ctx context.Context, src *sql.DB, dest *sql.Tx, table strin
 
 	columns := slices.DeleteFunc(srcColumns, func(c string) bool { return !slices.Contains(destColumns, c) })
 
-	rows, err := src.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM %s", strings.Join(columns, ", "), table)) // #nosec: G201 -- table comes from the hardcoded localOnlyTables list; columns come from sqlite metadata
+	rows, err := src.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM %s", strings.Join(columns, ", "), table)) // #nosec: G201 -- table comes from the hardcoded localOnlyTables or encryptionTables list; columns come from sqlite metadata
 	if err != nil {
 		return fmt.Errorf("query rows for %s: %w", table, err)
 	}
@@ -422,7 +426,7 @@ func copyTableRowsTx(ctx context.Context, src *sql.DB, dest *sql.Tx, table strin
 		placeholders[i] = "?"
 	}
 
-	insertStmt := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", // #nosec: G201 -- table comes from the hardcoded localOnlyTables list; columns come from sqlite metadata
+	insertStmt := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", // #nosec: G201 -- table comes from the hardcoded localOnlyTables or encryptionTables list; columns come from sqlite metadata
 		table,
 		strings.Join(columns, ", "),
 		strings.Join(placeholders, ", "))
@@ -549,6 +553,27 @@ func (db *Database) Restore(ctx context.Context, backupFile *os.File) error {
 		return err
 	}
 
+	if err := db.migrateStagedDB(ctx, stagedDB); err != nil {
+		recordSpanError(span, err)
+
+		return err
+	}
+
+	restored, err := db.reencryptBackup(ctx, stagedDB)
+	if err != nil {
+		recordSpanError(span, err)
+
+		return err
+	}
+
+	defer db.pauseCommands()()
+
+	if err := db.keepEncryptionKeys(ctx, stagedDB, restored); err != nil {
+		recordSpanError(span, err)
+
+		return fmt.Errorf("keep this cluster's encryption keys: %w", err)
+	}
+
 	// Stream the validated SQLite file as an external snapshot into Raft.
 	// raft.Restore injects the snapshot, bumps the index past commitIndex,
 	// and triggers FSM.Restore on every node (which handles local-table
@@ -579,16 +604,34 @@ func (db *Database) Restore(ctx context.Context, backupFile *os.File) error {
 	return nil
 }
 
+func (db *Database) migrateStagedDB(ctx context.Context, path string) error {
+	return migrateStagedDBTo(ctx, path, db.migrationCeiling)
+}
+
+func migrateStagedDBTo(ctx context.Context, path string, version int) error {
+	conn, err := openSQLiteConnection(ctx, path)
+	if err != nil {
+		return fmt.Errorf("open staged database: %w", err)
+	}
+
+	defer func() { _ = conn.Close() }()
+
+	if err := runMigrations(ctx, conn, version); err != nil {
+		return fmt.Errorf("migrate staged database: %w", err)
+	}
+
+	return nil
+}
+
 // SelfRestore re-injects this node's current database state as a raft user
 // snapshot. It is used on the first leader transition of a node that booted
 // from a restore bundle.
 //
 // Background: when a node bootstraps from an ella.db extracted from a backup
 // bundle, raft starts with an empty log. Any log entries the new leader then
-// produces (PKI mint, join-token issue, etc.) are UPDATE changesets whose
-// pre-image assumes the restored DB state. A fresh joiner replaying those
-// entries from index 1 against a just-migrated empty DB hits conflict errors
-// because the pre-image rows don't exist yet.
+// produces (PKI mint, join-token issue, etc.) are commands that assume the
+// restored DB state. A fresh joiner replaying those entries from index 1
+// against a just-migrated empty DB would not reach the same state.
 //
 // raft.Restore fixes this by installing a user-provided snapshot as the
 // authoritative baseline: it bumps the log past the snapshot's index, removes
@@ -633,6 +676,8 @@ func (db *Database) SelfRestore(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("stat self-restore stage: %w", err)
 	}
+
+	defer db.pauseCommands()()
 
 	if err := db.raftManager.UserRestore(f, info.Size(), db.proposeTimeout); err != nil {
 		return fmt.Errorf("raft self-restore: %w", err)

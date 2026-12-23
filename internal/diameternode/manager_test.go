@@ -25,6 +25,7 @@ import (
 	"github.com/ellanetworks/core/diameter/sh"
 	"github.com/ellanetworks/core/diameter/tgpp"
 	"github.com/ellanetworks/core/internal/diameternode"
+	"github.com/ellanetworks/core/internal/testport"
 	"github.com/ellanetworks/core/sctp"
 	"go.uber.org/zap"
 )
@@ -350,7 +351,7 @@ func TestNodeDialsFromTheDiameterInterfaceAddress(t *testing.T) {
 	source := newSettingsSource()
 	source.setSMSC(smsc.addr)
 
-	link := diameternode.New(source.getNode, source.getPeers, diameternode.ListenConfig{Address: configured.String(), Port: freePort(t)}, zap.NewNop())
+	link := diameternode.New(source.getNode, source.getPeers, diameternode.ListenConfig{Address: configured.String(), Port: holdPort(t, configured)}, zap.NewNop())
 	link.SetLocalAddrForTest(func(netip.Addr) (netip.Addr, error) { return loopback, nil })
 
 	runManager(t, link)
@@ -416,7 +417,7 @@ func TestNodeDialsThroughTheDiameterVRF(t *testing.T) {
 	source := newSettingsSource()
 	source.setSMSC(smsc.addr)
 
-	link := diameternode.New(source.getNode, source.getPeers, diameternode.ListenConfig{Address: loopback.String(), Port: freePort(t)}, zap.NewNop())
+	link := diameternode.New(source.getNode, source.getPeers, diameternode.ListenConfig{Address: loopback.String(), Port: holdPort(t)}, zap.NewNop())
 	link.SetVRFDeviceForTest(func(string, string) (string, error) { return "lo", nil })
 
 	runManager(t, link)
@@ -431,7 +432,7 @@ func TestNodeDoesNotDialAroundTheDiameterVRF(t *testing.T) {
 	source := newSettingsSource()
 	source.setSMSC(smsc.addr)
 
-	link := diameternode.New(source.getNode, source.getPeers, diameternode.ListenConfig{Address: loopback.String(), Port: freePort(t)}, zap.NewNop())
+	link := diameternode.New(source.getNode, source.getPeers, diameternode.ListenConfig{Address: loopback.String(), Port: holdPort(t)}, zap.NewNop())
 	link.SetVRFDeviceForTest(func(string, string) (string, error) { return "ella-novrf0", nil })
 
 	runManager(t, link)
@@ -452,7 +453,7 @@ func TestNodeDoesNotStartWhenTheDiameterVRFCannotBeResolved(t *testing.T) {
 
 	resolved := make(chan struct{}, 1)
 
-	link := diameternode.New(source.getNode, source.getPeers, diameternode.ListenConfig{Address: loopback.String(), Port: freePort(t)}, zap.NewNop())
+	link := diameternode.New(source.getNode, source.getPeers, diameternode.ListenConfig{Address: loopback.String(), Port: holdPort(t)}, zap.NewNop())
 	link.SetVRFDeviceForTest(func(string, string) (string, error) {
 		poke(resolved)
 		return "", errors.New("lookup failed")
@@ -480,7 +481,7 @@ func TestNodeWithAnUnspecifiedDiameterAddressDialsFromTheRouteSource(t *testing.
 	source := newSettingsSource()
 	source.setSMSC(smsc.addr)
 
-	link := diameternode.New(source.getNode, source.getPeers, diameternode.ListenConfig{Address: "0.0.0.0", Port: freePort(t)}, zap.NewNop())
+	link := diameternode.New(source.getNode, source.getPeers, diameternode.ListenConfig{Address: "0.0.0.0", Port: holdPort(t, netip.IPv4Unspecified())}, zap.NewNop())
 	link.SetLocalAddrForTest(func(netip.Addr) (netip.Addr, error) { return routed, nil })
 
 	runManager(t, link)
@@ -680,18 +681,14 @@ var (
 	loopback2 = netip.MustParseAddr("127.0.0.2")
 )
 
-func freePort(t *testing.T) int {
+func holdPort(t *testing.T, addrs ...netip.Addr) int {
 	t.Helper()
 
-	ln, err := net.ListenTCP("tcp", &net.TCPAddr{IP: loopback.AsSlice()})
-	if err != nil {
-		t.Fatalf("listen: %v", err)
+	if len(addrs) == 0 {
+		addrs = []netip.Addr{loopback}
 	}
 
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-
-	return port
+	return testport.TCPAndSCTP(t, addrs...)
 }
 
 func newDialingNode(t *testing.T, host string, ip netip.Addr) *diameter.Node {
@@ -771,11 +768,11 @@ func openPeers(node *diameter.Node) int {
 func TestListenerAcceptsAnSMSCThatDialsIn(t *testing.T) {
 	requireSCTP(t)
 
-	port := freePort(t)
+	port := holdPort(t)
 	smsc := newDialingNode(t, smscHost, loopback)
 
 	source := newSettingsSource()
-	source.setSMSC(netip.AddrPortFrom(loopback, uint16(freePort(t))))
+	source.setSMSC(netip.AddrPortFrom(loopback, uint16(holdPort(t))))
 
 	link, _ := startListeningManager(t, source, diameternode.ListenConfig{Address: loopback.String(), Port: port})
 
@@ -819,7 +816,7 @@ func TestListenerAcceptsAnSMSCThatDialsIn(t *testing.T) {
 func TestListenerAndDialerResolveToOneConnection(t *testing.T) {
 	requireSCTP(t)
 
-	port := freePort(t)
+	port := holdPort(t)
 	smsc := startFakeSMSC(t, 0)
 
 	source := newSettingsSource()
@@ -845,10 +842,10 @@ func TestListenerAndDialerResolveToOneConnection(t *testing.T) {
 func TestListenerOffersSMSToUnknownPeers(t *testing.T) {
 	requireSCTP(t)
 
-	port := freePort(t)
+	port := holdPort(t)
 
 	source := newSettingsSource()
-	source.setSMSC(netip.AddrPortFrom(loopback, uint16(freePort(t))))
+	source.setSMSC(netip.AddrPortFrom(loopback, uint16(holdPort(t))))
 
 	startListeningManager(t, source, diameternode.ListenConfig{Address: loopback.String(), Port: port})
 
@@ -874,7 +871,7 @@ func TestListenerOffersSMSToUnknownPeers(t *testing.T) {
 func TestListenerRunsWithoutSMSC(t *testing.T) {
 	requireSCTP(t)
 
-	port := freePort(t)
+	port := holdPort(t)
 
 	link, _ := startListeningManager(t, newSettingsSource(), diameternode.ListenConfig{Address: loopback.String(), Port: port})
 
@@ -889,7 +886,7 @@ func TestListenerRunsWithoutSMSC(t *testing.T) {
 func TestSMSCChangesKeepTheIMSPeersConnected(t *testing.T) {
 	requireSCTP(t)
 
-	port := freePort(t)
+	port := holdPort(t)
 	source := newSettingsSource()
 	source.setSMSC(netip.MustParseAddrPort("[2001:db8::1]:3868"))
 
@@ -966,7 +963,7 @@ func TestListenerAcceptsUnknownIMSPeersForCxAndRx(t *testing.T) {
 
 	for _, transport := range []diameter.Transport{diameter.TransportSCTP, diameter.TransportTCP} {
 		t.Run(transport.String(), func(t *testing.T) {
-			port := freePort(t)
+			port := holdPort(t)
 
 			link, _ := startListeningManager(t, newSettingsSource(), diameternode.ListenConfig{Address: loopback.String(), Port: port})
 
@@ -1038,7 +1035,7 @@ func TestServedRealmsFollowTheIMSHomeDomain(t *testing.T) {
 
 	const homeDomain = "ims.example.com"
 
-	port := freePort(t)
+	port := holdPort(t)
 	source := newSettingsSource()
 
 	link, wakeup := startListeningManager(t, source, diameternode.ListenConfig{Address: loopback.String(), Port: port})

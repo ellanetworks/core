@@ -12,7 +12,6 @@ The Radio API provides endpoints to view information about radios and to forget 
 
 This path returns the list of radios in the inventory.
 
-
 | Method | Path             |
 | ------ | ---------------- |
 | GET    | `/api/v1/ran/radios` |
@@ -163,14 +162,6 @@ Requires the admin role.
 | ----- | ------ | ----------- |
 | `ref` | string | Radio identity, as returned in a radio's `ref` field: `{type}:{mcc}-{mnc}:{id}`, the id in lower-case hexadecimal and carrying `@{bitLength}` for a gNB. For example `gNB:001-01:00002a@24` or `eNB:001-01:MacroeNB-00008`. |
 
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `200` | The radio was forgotten. |
-| `404` | No offline radio carries that identifier. |
-| `409` | The radio is online. |
-
 ### Sample Response
 
 ```json
@@ -199,6 +190,7 @@ This path returns the list of radio events.
 | `direction`      | query | str  |         | inbound, outbound | Filter by log direction.                                                                        |
 | `radio`          | query | str  |         |                   | Filter by radio `ref`, e.g. `eNB:001-01:MacroeNB-00008`.                                         |
 | `message_type`   | query | str  |         |                   | Filter by message type.                                                                          |
+| `subscriber_id`  | query | str  |         |                   | Filter by subscriber IMSI.                                                                       |
 | `start`          | query | str  |         |                   | Inclusive lower bound, RFC3339 (e.g., 2006-01-02T15:04:05Z07:00). Unbounded when omitted.        |
 | `end`            | query | str  |         |                   | Exclusive upper bound, RFC3339. Unbounded when omitted.                                          |
 
@@ -213,11 +205,11 @@ This path returns the list of radio events.
                 "timestamp": "2025-08-12T16:58:00.810-0400",
                 "radio": "gnb1",
                 "radio_ref": "gNB:001-01:00002a@24",
+                "subscriber_id": "001010000000001",
                 "address": "10.1.107.203:9487",
                 "protocol": "NGAP",
                 "message_type": "PDU Session Establishment Accept",
                 "direction": "inbound",
-                "raw": "ABUAOQAABAAbAAkAAPEQMAASNFAAUkAMBIBnbmIwMDEyMzQ1AGYAEAAAAAABAADxEAAAEAgQIDAAFUABQA",
                 "details": "{\"pduSessionID\":1}"
             }
         ],
@@ -232,7 +224,9 @@ This path returns the list of radio events.
 
 ## Get Radio Event
 
-This path returns a specific radio event by its ID.
+This path returns a specific radio event by its ID, with its raw and decoded message.
+
+Requires the admin or network manager role.
 
 | Method | Path                         |
 | ------ | ---------------------------- |
@@ -301,7 +295,6 @@ This path returns a specific radio event by its ID.
 }
 ```
 
-
 ## Update Radio Event Retention Policy
 
 This path updates the radio event retention policy.
@@ -364,6 +357,50 @@ None
 {
     "result": {
         "days": 30
+    }
+}
+```
+
+## Get Radio Event Settings
+
+This path returns whether radio events are stored. Radio events are stored by default.
+
+| Method | Path                          |
+| ------ | ----------------------------- |
+| GET    | `/api/v1/ran/events/settings` |
+
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "enabled": true
+    }
+}
+```
+
+## Update Radio Event Settings
+
+This path turns storing radio events on or off. The setting applies to every node in a cluster. Turning it off does not delete radio events already stored.
+
+| Method | Path                          |
+| ------ | ----------------------------- |
+| PUT    | `/api/v1/ran/events/settings` |
+
+### Parameters
+
+- `enabled` (boolean): Whether radio events are stored.
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "Radio event settings updated successfully"
     }
 }
 ```

@@ -39,6 +39,18 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+func waitForT3592Abort(t *testing.T, s *smf.SMF, amfCb *fakeAMF, ref string) {
+	t.Helper()
+
+	waitFor(t, "AMF notified of the local release after T3592 expiry", func() bool {
+		return slices.ContainsFunc(amfCb.dropped(), func(c droppedCall) bool { return c.ref == ref })
+	})
+
+	if s.GetSession(ref) != nil {
+		t.Fatal("session still pooled after the AMF was notified of its release")
+	}
+}
+
 func reconcileAmbrChange(t *testing.T, s *smf.SMF, pcf *fakePCF, ref string) {
 	t.Helper()
 
@@ -185,10 +197,14 @@ func TestT3592RetransmitsThenReleasesLocally(t *testing.T) {
 		t.Fatalf("UpdateSmContextN1Msg failed: %v", err)
 	}
 
-	waitFor(t, "session local release after T3592 expiry", func() bool { return s.GetSession(ref) == nil })
+	waitForT3592Abort(t, s, amfCb, ref)
 
 	if got := releaseCallCount(amfCb); got != 5 {
 		t.Errorf("ReleaseSession calls = %d, want 5 (1 initial + 4 retransmissions)", got)
+	}
+
+	if calls := amfCb.dropped(); len(calls) != 1 || calls[0].ref != ref || calls[0].pduSessionID != smCtx.PDUSessionID {
+		t.Errorf("AMF release notifications = %+v, want one for %s", calls, ref)
 	}
 
 	// The user plane, held through the release window, is torn down on the T3592
@@ -252,7 +268,7 @@ func TestT3592StopsOnReleaseComplete(t *testing.T) {
 		t.Fatalf("release complete: %v", err)
 	}
 
-	if _, err := s.UpdateSmContextN2InfoPduResRelRsp(context.Background(), ref); err != nil {
+	if err := s.UpdateSmContextN2InfoPduResRelRsp(context.Background(), ref); err != nil {
 		t.Fatalf("N2 release response: %v", err)
 	}
 
@@ -375,7 +391,7 @@ func TestCollidingReleaseRequestDoesNotResetT3592(t *testing.T) {
 		t.Fatalf("second release request: %v", err)
 	}
 
-	waitFor(t, "session local release after T3592 expiry", func() bool { return s.GetSession(ref) == nil })
+	waitForT3592Abort(t, s, amfCb, ref)
 
 	if got := releaseCallCount(amfCb); got != 5 {
 		t.Errorf("ReleaseSession calls = %d, want 5 (1 initial + 4 retransmissions); the colliding request must not restart the budget", got)

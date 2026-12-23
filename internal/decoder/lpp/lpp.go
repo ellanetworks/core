@@ -10,7 +10,7 @@ package lpp
 import (
 	"encoding/hex"
 
-	"github.com/ellanetworks/core/internal/decoder/utils"
+	"github.com/ellanetworks/core/decoder/utils"
 	"github.com/ellanetworks/core/internal/lmf/lpp"
 	"github.com/ellanetworks/core/internal/lmf/lpp/lpptype"
 	lppmodels "github.com/ellanetworks/core/internal/lmf/lpp/models"

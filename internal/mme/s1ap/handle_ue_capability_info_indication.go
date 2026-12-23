@@ -32,15 +32,12 @@ func handleUECapabilityInfoIndication(ctx context.Context, m *mme.MME, radio *mm
 	ue.TouchLastSeen()
 
 	// TS 36.413 §10.3.5: an absent IE leaves the stored capability standing.
-	if msg.UERadioCapability != nil {
-		ue.RadioCapability = msg.UERadioCapability
-	}
+	ue.StoreRadioCapability(msg.UERadioCapability, msg.UERadioCapabilityForPaging)
 
-	if msg.UERadioCapabilityForPaging != nil {
-		ue.RadioCapabilityForPaging = msg.UERadioCapabilityForPaging
-	}
+	ue.SetLTEM(msg.LTEMIndication != nil)
 
 	ueConn.Log(ctx).Debug("stored UE Radio Capability",
-		logger.Bytes(uint64(len(ue.RadioCapability))),
-		zap.Int("paging_bytes", len(ue.RadioCapabilityForPaging)))
+		logger.Bytes(uint64(len(msg.UERadioCapability))),
+		zap.Int("paging_bytes", len(msg.UERadioCapabilityForPaging)),
+		zap.Bool("nb_iot", ue.NBIoT()))
 }

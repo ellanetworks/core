@@ -17,7 +17,7 @@ import (
 func newTestStreamLayer(t *testing.T, pki *testutil.PKI, nodeID string) (*raftStreamLayer, *listener.Listener, string) {
 	t.Helper()
 
-	port := freePort(t)
+	port := holdPort(t)
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 
 	ln := listener.New(listener.Config{
@@ -50,7 +50,7 @@ func TestRaftStreamLayer_Addr(t *testing.T) {
 func TestRaftStreamLayer_AddrPreservesFQDN(t *testing.T) {
 	pki := testutil.GenTestPKI(t, []string{"1"})
 
-	port := freePort(t)
+	port := holdPort(t)
 
 	ln := listener.New(listener.Config{
 		BindAddress:      fmt.Sprintf("127.0.0.1:%d", port),
@@ -89,7 +89,7 @@ func TestRaftStreamLayer_RejectsMalformedAdvertise(t *testing.T) {
 
 	for _, in := range cases {
 		t.Run(in, func(t *testing.T) {
-			port := freePort(t)
+			port := holdPort(t)
 
 			ln := listener.New(listener.Config{
 				BindAddress:      fmt.Sprintf("127.0.0.1:%d", port),

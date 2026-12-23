@@ -206,6 +206,17 @@ func (s *Service) pinsForToken(ctx context.Context) (string, []string, error) {
 	return leaderPin, all, nil
 }
 
+func (s *Service) VerifyJoinToken(ctx context.Context, tokenStr string) error {
+	hmacKey, err := s.store.GetClusterJoinHMACKey(ctx)
+	if err != nil {
+		return err
+	}
+
+	_, err = pki.VerifyJoinToken(hmacKey, time.Now(), tokenStr)
+
+	return err
+}
+
 func (s *Service) RedeemJoinToken(ctx context.Context, tokenStr string, nodeID string, certPEM []byte) (string, []db.ClusterNodeCert, error) {
 	hmacKey, err := s.store.GetClusterJoinHMACKey(ctx)
 	if err != nil {

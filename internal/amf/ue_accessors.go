@@ -18,6 +18,7 @@ import (
 type SmContextRef struct {
 	Ref          string
 	PduSessionID uint8
+	ControlPlane bool
 }
 
 // SmContextRefs returns a locked snapshot of the UE's PDU session SM context
@@ -32,7 +33,7 @@ func (ue *UeContext) SmContextRefs() []SmContextRef {
 
 	refs := make([]SmContextRef, 0, len(ue.SmContextList))
 	for id, sc := range ue.SmContextList {
-		refs = append(refs, SmContextRef{Ref: sc.Ref, PduSessionID: id})
+		refs = append(refs, SmContextRef{Ref: sc.Ref, PduSessionID: id, ControlPlane: sc.ControlPlane})
 	}
 
 	return refs
@@ -47,12 +48,35 @@ func (ue *UeContext) Suci() string {
 
 func (ue *UeContext) SetSUCI(suci *fgs.SUCI) {
 	ue.mu.Lock()
-	defer ue.mu.Unlock()
+	changed := ue.eventSupiLocked().IsIMSI()
+
+	if changed {
+		ue.claimed = etsi.SUPI{}
+		ue.identityPending = true
+	}
 
 	ue.suci = suci.String()
 	if suci.Format == fgs.SUPIFormatIMSI {
 		ue.plmnID = PlmnIDStringToModels(suci.PLMN.MCC + suci.PLMN.MNC)
 	}
+	ue.mu.Unlock()
+
+	if changed {
+		ue.Conn().identityChanged()
+	}
+}
+
+func (ue *UeContext) AuthenticationIdentity(conn *UeConn) string {
+	suci := ue.Suci()
+	if suci != "" && conn != nil && fgs.MobileIdentityType(conn.IdentityTypeUsedForRegistration) == fgs.IdentitySUCI {
+		return suci
+	}
+
+	if supi := ue.Supi(); supi.IsValid() {
+		return supi.String()
+	}
+
+	return suci
 }
 
 func (ue *UeContext) PlmnID() models.PlmnID {
@@ -101,6 +125,10 @@ func (ue *UeContext) RadioCapability() []byte {
 	ue.mu.Lock()
 	defer ue.mu.Unlock()
 
+	if ue.nbIoT.Load() {
+		return ue.nbIoTRadioCapability
+	}
+
 	return ue.radioCapability
 }
 
@@ -108,7 +136,14 @@ func (ue *UeContext) SetRadioCapability(capability []byte) {
 	ue.mu.Lock()
 	defer ue.mu.Unlock()
 
-	ue.radioCapability = capability
+	switch {
+	case capability == nil:
+		ue.radioCapability, ue.nbIoTRadioCapability = nil, nil
+	case ue.nbIoT.Load():
+		ue.nbIoTRadioCapability = capability
+	default:
+		ue.radioCapability = capability
+	}
 }
 
 func (ue *UeContext) SetAmbr(ambr *models.Ambr) {
@@ -239,21 +274,14 @@ func (ue *UeContext) NIA() nas.IntegrityAlgorithm {
 	return ue.integrityAlg
 }
 
-// Kgnb returns the AS root key handed to the transport layer for the gNB.
-func (ue *UeContext) Kgnb() []uint8 {
-	if ue == nil {
-		return nil
-	}
-
-	ue.mu.Lock()
-	defer ue.mu.Unlock()
-
-	return ue.kgnb
-}
-
 func (ue *UeContext) SetSupi(supi etsi.SUPI) {
 	ue.mu.Lock()
 	ue.supi = supi
+	ue.identityPending = false
+
+	if ue.claimed != supi {
+		ue.claimed = etsi.SUPI{}
+	}
 	ue.mu.Unlock()
 
 	ue.active.Load().bindSupi(supi)

@@ -70,6 +70,7 @@ func (ue *UeContext) clearKeyChainProc() {
 // bearer identity.
 type PdnConnection struct {
 	SessionRef    string
+	Emergency     bool
 	Ebi           uint8
 	Apn           string
 	PdnType       eps.PDNType
@@ -88,6 +89,8 @@ type PdnConnection struct {
 	SgwFTEID      models.FTEID // S-GW S1-U endpoint (anchor-assigned), sent to the eNB; Addr is the IPv4 N3
 	SgwN3IPv6     netip.Addr   // S-GW S1-U IPv6 N3 endpoint, when the N3 has one
 	EnbFTEID      models.FTEID // eNB S1-U endpoint, learned from the ICS Response
+
+	ControlPlaneOnly bool
 
 	// Deactivating is set while an EPS bearer deactivation (reactivation
 	// requested) is in flight, so a duplicate reconcile does not re-send it.
@@ -136,6 +139,7 @@ type UeContext struct {
 	networkDetach *models.SessionReleaseRequest
 
 	supi                     etsi.SUPI
+	eventKnown               bool
 	Imei                     etsi.IMEI // IMEI/IMEISV equipment identity (TS 24.301; 5G PEI, TS 23.501 §5.9.3)
 	registrationArea         []models.Tai
 	ueNetCap                 eps.UENetworkCapability
@@ -143,12 +147,16 @@ type UeContext struct {
 	DRXParameter             []byte
 	RadioCapability          []byte // UE Radio Capability (S1AP UE Capability Info Indication), replayed in Initial Context Setup (TS 23.401)
 	RadioCapabilityForPaging []byte
+	nbIoTRadioCapability     []byte
+	nbIoTRadioCapForPaging   []byte
 	kenbCount                uint32
 
 	CombinedAttach bool // UE requested combined EPS/IMSI attach (TS 24.301)
 
 	smsOnly atomic.Bool
 	imsVoPS atomic.Bool
+
+	emergencySupported atomic.Bool
 
 	lastSeen atomic.Int64
 
@@ -206,7 +214,16 @@ type UeContext struct {
 
 	mobileReachableTimer guard.Guard
 	implicitDetachTimer  guard.Guard
+	activeTimer          guard.Guard
 	idleGen              uint64
+
+	powerSaving PowerSaving
+	asleep      atomic.Bool
+	coverage    coverage
+
+	extendedNASTimers atomic.Bool
+	nbIoT             atomic.Bool
+	ciot              CIoT
 
 	paging pagingProc
 
@@ -221,6 +238,8 @@ type UeContext struct {
 	lppaBuf pagingBuffer[LPPaBuffered]
 
 	lppBuf pagingBuffer[LPPBuffered]
+
+	controlPlaneDownlink controlPlaneBuffer
 
 	trace tracing.UETrace
 }
@@ -257,16 +276,28 @@ func (m *MME) SetIMSI(ue *UeContext, imsi string) {
 	}
 
 	ue.mu.Lock()
+	changed := ue.supi.IsIMSI() && ue.supi != supi
+
+	if ue.supi != supi {
+		ue.eventKnown = false
+	}
+
 	ue.supi = supi
 	ue.mu.Unlock()
 
-	ue.active.Load().bindSupi(supi)
+	c := ue.active.Load()
+	c.bindSupi(supi)
+
+	if changed {
+		c.identityChanged()
+	}
 }
 
 // TS 24.301 §5.5.1.2.7 f
 func (m *MME) CommitUEIdentity(ctx context.Context, ue *UeContext, _ AuthProof) error {
 	ue.mu.Lock()
 	supi := ue.supi
+	ue.eventKnown = supi.IsIMSI()
 	ue.mu.Unlock()
 
 	if !supi.IsIMSI() {
@@ -340,6 +371,13 @@ func (ue *UeContext) MarkSecured(imei etsi.IMEI) bool {
 	ue.secured = true
 
 	return changed
+}
+
+func (ue *UeContext) Equipment() etsi.IMEI {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	return ue.Imei
 }
 
 // UESnapshot is a read-only, point-in-time copy of a UE's identity and NAS
@@ -493,7 +531,7 @@ func (ue *UeContext) publishPDNLocked(ebi uint8, apn string, bearer models.EPSBe
 		ue.Pdns = make(map[uint8]*PdnConnection)
 	}
 
-	p := &PdnConnection{Ebi: ebi}
+	p := &PdnConnection{Ebi: ebi, ControlPlaneOnly: bearer.ControlPlaneOnly}
 
 	fillBearerLocked(p, apn, bearer)
 
@@ -523,6 +561,45 @@ func (m *MME) AddPDN(ue *UeContext) *PdnConnection {
 	}
 
 	return ue.EnsurePDN(ebi)
+}
+
+func (m *MME) MarkEmergencyPDN(ue *UeContext, p *PdnConnection) {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	p.Emergency = true
+}
+
+func (ue *UeContext) EmergencyBearer(ebi uint8) bool {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	for _, p := range ue.Pdns {
+		if !p.Emergency {
+			continue
+		}
+
+		if _, ok := p.Dedicated[ebi]; ok || p.Ebi == ebi {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (ue *UeContext) EmergencyPDNs() (emergency, others []*PdnConnection) {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	for _, p := range ue.Pdns {
+		if p.Emergency {
+			emergency = append(emergency, p)
+		} else {
+			others = append(others, p)
+		}
+	}
+
+	return emergency, others
 }
 
 // LookupPDN returns the UE's PDN connection for an EPS bearer identity under the
@@ -703,6 +780,13 @@ func (m *MME) attachUeConnLocked(ue *UeContext, c *UeConn) (superseded *UeConn, 
 		ue.mu.Unlock()
 	}
 	c.locMu.Unlock()
+
+	if c.CEModeBReported {
+		ue.mu.Lock()
+		ue.setCEModeBSupportedLocked(c.CEModeBSupported)
+		ue.mu.Unlock()
+		ue.nbIoT.Store(c.NBIoT)
+	}
 
 	// Becoming connected is activity; refresh liveness at the bind point.
 	ue.TouchLastSeen()

@@ -25,6 +25,7 @@ func tableCases() []tableCase {
 		ieTable("AMFConfigurationUpdateAcknowledge", aMFConfigurationUpdateAcknowledgeIEs),
 		ieTable("AMFConfigurationUpdateFailure", aMFConfigurationUpdateFailureIEs),
 		ieTable("AMFStatusIndication", aMFStatusIndicationIEs),
+		ieTable("ConnectionEstablishmentIndication", connectionEstablishmentIndicationIEs),
 		ieTable("DownlinkNASTransport", downlinkNASTransportIEs),
 		ieTable("DownlinkUEAssociatedNRPPaTransport", downlinkUEAssociatedNRPPaTransportIEs),
 		ieTable("UplinkUEAssociatedNRPPaTransport", uplinkUEAssociatedNRPPaTransportIEs),

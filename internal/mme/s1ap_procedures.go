@@ -66,6 +66,7 @@ const (
 	S1APProcedureTraceStart                        S1APProcedure = "TraceStart"
 	S1APProcedureUplinkUEAssociatedLPPaTransport   S1APProcedure = "UplinkUEAssociatedLPPaTransport"
 	S1APProcedureLocationReport                    S1APProcedure = "LocationReport"
+	S1APProcedureConnectionEstablishmentIndication S1APProcedure = "ConnectionEstablishmentIndication"
 
 	S1APProcedureUnknown S1APProcedure = "UnknownMessage"
 )
@@ -96,6 +97,8 @@ func s1apInitiatingMessageType(code s1ap.ProcedureCode) S1APProcedure {
 		return S1APProcedureUplinkNASTransport
 	case s1ap.ProcDownlinkNASTransport:
 		return S1APProcedureDownlinkNASTransport
+	case s1ap.ProcConnectionEstablishmentIndication:
+		return S1APProcedureConnectionEstablishmentIndication
 	case s1ap.ProcNASNonDeliveryIndication:
 		return S1APProcedureNASNonDeliveryIndication
 	case s1ap.ProcInitialContextSetup:

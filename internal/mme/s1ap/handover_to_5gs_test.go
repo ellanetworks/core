@@ -510,20 +510,20 @@ func TestHandoverToFiveGSGuardCancelsAUEThatNeverArrives(t *testing.T) {
 
 	deadline := time.Now().Add(2 * time.Second)
 
-	for {
-		if _, held := m.RelocationToFiveGS(ue); !held {
-			break
-		}
-
+	for peer.cancels() == 0 {
 		if time.Now().After(deadline) {
-			t.Fatal("the handover outlived its guard")
+			t.Fatal("the guard never told the peer to cancel")
 		}
 
 		time.Sleep(time.Millisecond)
 	}
 
-	if peer.cancels() != 1 {
-		t.Errorf("the peer was told to cancel %d times, want 1", peer.cancels())
+	if _, held := m.RelocationToFiveGS(ue); held {
+		t.Error("the handover outlived its guard")
+	}
+
+	if n := peer.cancels(); n != 1 {
+		t.Errorf("the peer was told to cancel %d times, want 1", n)
 	}
 }
 

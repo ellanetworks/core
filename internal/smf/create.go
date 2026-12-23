@@ -135,7 +135,11 @@ func (s *SMF) CreateSmContext(ctx context.Context, supi etsi.SUPI, pduSessionID 
 
 	s.supersedeIdentityHolders(ctx, supi, SessionIdentity{PDUSessionID: pduSessionID, EBI: epsBearerIdentity}, Access5G)
 
-	inputs, err := s.prepareSession(ctx, supi, snssai, dnn)
+	if emergencyRequest(requestType) {
+		s.replaceEmergencySessions(ctx, supi, Access5G)
+	}
+
+	inputs, err := s.prepareSession(ctx, supi, snssai, dnn, sessionRequestOf(requestType))
 	if err != nil {
 		establishmentResult = metrics.ResultReject
 
@@ -226,6 +230,7 @@ func (s *SMF) CreateSmContext(ctx context.Context, supi etsi.SUPI, pduSessionID 
 
 		MaxPacketFilters: requestedMaxPacketFilters(req),
 		BackoffAllowed:   !emergencyRequest(requestType) && !highPriorityAccess(ctx),
+		ControlPlaneOnly: s.amf != nil && s.amf.ControlPlaneOnly(supi),
 	})
 	hplmnBound = hplmnSub != nil && sc != nil
 
@@ -289,11 +294,36 @@ func (s *SMF) CreateSmContext(ctx context.Context, supi etsi.SUPI, pduSessionID 
 	return sc.Ref, nil, nil
 }
 
+// TS 23.501 clause 5.16.4.9
+func (s *SMF) replaceEmergencySessions(ctx context.Context, supi etsi.SUPI, by AccessType) {
+	s.mu.RLock()
+
+	var held []*SMContext
+
+	for _, sc := range s.pool {
+		if sc.Supi == supi && sc.Emergency {
+			held = append(held, sc)
+		}
+	}
+
+	s.mu.RUnlock()
+
+	for _, sc := range held {
+		logger.From(ctx, logger.SmfLog).Info("new emergency session replaces the existing one",
+			logger.SUPI(supi.String()), logger.SMContextRef(sc.Ref))
+		s.replaceSessionContext(ctx, sc, by, true)
+	}
+}
+
 func (s *SMF) handlePduSessionContextReplacement(ctx context.Context, smCtxt *SMContext, by AccessType) {
+	s.replaceSessionContext(ctx, smCtxt, by, false)
+}
+
+func (s *SMF) replaceSessionContext(ctx context.Context, smCtxt *SMContext, by AccessType, clearResources bool) {
 	smCtxt.Mutex.Lock()
 
 	var dropped *droppedSource
-	if smCtxt.Access != by {
+	if smCtxt.Access != by || clearResources {
 		dropped = &droppedSource{
 			supi:     smCtxt.Supi,
 			access:   smCtxt.Access,
@@ -305,10 +335,17 @@ func (s *SMF) handlePduSessionContextReplacement(ctx context.Context, smCtxt *SM
 	// Stop the superseded context's outstanding procedure retransmission.
 	smCtxt.stopProcedureTimer()
 	smCtxt.abandonPendingLocked()
+
+	if dropped != nil && dropped.access == Access5G && s.amf != nil {
+		s.amf.SMContextStatusNotifyRelease(ctx, dropped.supi, dropped.id.PDUSessionID, smCtxt.Ref, sourceN2Release(ctx, dropped))
+	}
+
 	s.RemoveSession(ctx, smCtxt.Ref, models.ReleaseFor(models.ReleaseDuplicateSessionID))
 	smCtxt.Mutex.Unlock()
 
-	s.dropSourceRouting(ctx, smCtxt.Ref, dropped)
+	if dropped != nil && dropped.access == Access4G {
+		s.dropSourceRouting(ctx, smCtxt.Ref, dropped)
+	}
 }
 
 // establishmentRejectCause maps a session-policy lookup failure to the 5GSM
@@ -389,19 +426,37 @@ func (s *SMF) sendPduSessionEstablishmentAccept(
 
 	smContext.Mutex.Lock()
 	smContext.establishmentPTI = pti
-	smContext.establishmentOutstanding = true
+	smContext.establishmentOutstanding = !smContext.ControlPlaneOnly
 	smContext.Mutex.Unlock()
 
 	smContext.Mutex.Lock()
 	mapped := smContext.hplmnSnssaiLocked()
 	smContext.Mutex.Unlock()
 
-	n1Msg, err := smfNas.BuildGSMPDUSessionEstablishmentAccept(&policy.Ambr, &policy.QosData, smContext.PDUSessionID, pti, smContext.Snssai, mapped, smContext.Dnn, pco, policy.DNS, policy.PCSCF, policy.MTU, cause, addrs, alwaysOn, epsBearerIdentity)
+	n1Msg, err := smfNas.BuildGSMPDUSessionEstablishmentAccept(&policy.Ambr, &policy.QosData, smContext.PDUSessionID, pti, smContext.Snssai, mapped, smContext.Dnn, pco, policy.DNS, policy.PCSCF, policy.MTU, cause, addrs, alwaysOn, epsBearerIdentity, smContext.ControlPlaneOnly)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "failed to build PDU session establishment accept")
 
 		return fmt.Errorf("build GSM PDUSessionEstablishmentAccept failed: %v", err)
+	}
+
+	if smContext.ControlPlaneOnly {
+		if err := s.BindControlPlane(ctx, smContext.Ref); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "failed to bind the session to the control plane")
+
+			return fmt.Errorf("failed to bind the session to the control plane: %v", err)
+		}
+
+		if err := s.amf.TransferN1(ctx, smContext.Supi, n1Msg, smContext.PDUSessionID); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "failed to transfer N1 message")
+
+			return fmt.Errorf("failed to send the PDU session establishment accept: %v", err)
+		}
+
+		return nil
 	}
 
 	ngapPDUType := nasToNgapPDUSessionType(smContext.PDUSessionType)

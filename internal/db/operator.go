@@ -28,6 +28,7 @@ const (
 	updateOperatorAMFIdentitySQL        = "UPDATE " + OperatorTableName + " SET amfRegionID=?, amfSetID=? WHERE id=1"
 	updateOperatorClusterIDSQL          = "UPDATE " + OperatorTableName + " SET clusterID=? WHERE id=1"
 	initializeOperatorSQL               = "INSERT INTO " + OperatorTableName + " (mcc, mnc, operatorCode, supportedTACs, ciphering, integrity, clusterID) VALUES (?, ?, ?, ?, ?, ?, ?)"
+	initializeOperatorIfAbsentSQL       = "INSERT INTO " + OperatorTableName + " (id, mcc, mnc, operatorCode, supportedTACs, ciphering, integrity, clusterID) VALUES (1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING"
 )
 
 type Operator struct {
@@ -43,6 +44,11 @@ type Operator struct {
 	AmfRegionID   int
 	AmfSetID      int
 	ClusterID     string
+}
+
+type operatorPayload struct {
+	Operator
+	SealedOperatorCode []byte `json:"sealedOperatorCode,omitempty"`
 }
 
 const guamiRegionIDNodeType = 0x80
@@ -150,11 +156,20 @@ func (operator *Operator) SetSupportedTacs(supportedTACs []string) error {
 }
 
 func getOperator(ctx context.Context, q querier) (Operator, error) {
-	var op Operator
-
-	err := q.QueryRowContext(ctx, getOperatorSQL).Scan(&op.ID, &op.Mcc, &op.Mnc, &op.OperatorCode, &op.SupportedTACs, &op.Ciphering, &op.Integrity, &op.SpnFullName, &op.SpnShortName, &op.AmfRegionID, &op.AmfSetID, &op.ClusterID)
+	op, _, err := getOperatorRow(ctx, q)
 
 	return op, err
+}
+
+func getOperatorRow(ctx context.Context, q querier) (Operator, []byte, error) {
+	var (
+		op   Operator
+		code []byte
+	)
+
+	err := q.QueryRowContext(ctx, getOperatorSQL).Scan(&op.ID, &op.Mcc, &op.Mnc, &code, &op.SupportedTACs, &op.Ciphering, &op.Integrity, &op.SpnFullName, &op.SpnShortName, &op.AmfRegionID, &op.AmfSetID, &op.ClusterID)
+
+	return op, code, err
 }
 
 func (db *Database) IsOperatorInitialized(ctx context.Context) bool {
@@ -180,12 +195,24 @@ func (db *Database) InitializeOperator(ctx context.Context, initialOperator *Ope
 	ctx, finish := startDBQuery(ctx, OperatorTableName, "INSERT")
 	defer func() { finish(err) }()
 
-	_, err = opInitializeOperator.Invoke(ctx, db, initialOperator)
-	if err != nil {
-		return err
-	}
+	return db.withSealer(ctx, func(s sealer) error {
+		if !s.on {
+			_, err := opInitializeOperator.Invoke(ctx, db, initialOperator)
+			return err
+		}
 
-	return nil
+		p := &operatorPayload{Operator: *initialOperator}
+
+		var err error
+
+		if p.OperatorCode, p.SealedOperatorCode, err = s.sealText(initialOperator.OperatorCode, operatorCodeColumn.at("")); err != nil {
+			return err
+		}
+
+		_, err = opInitializeOperatorEncrypted.Invoke(ctx, db, p)
+
+		return err
+	})
 }
 
 // GetOperator retrieves the operator row.
@@ -246,12 +273,17 @@ func (db *Database) GetOperatorCode(ctx context.Context) (_ string, err error) {
 	ctx, finish := startDBQuery(ctx, OperatorTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	op, err := getOperator(ctx, db.reader())
+	_, code, err := getOperatorRow(ctx, db.reader())
 	if err != nil {
 		return "", fmt.Errorf("query failed: %w", err)
 	}
 
-	return op.OperatorCode, nil
+	plaintext, _, err := db.openText(ctx, code, operatorCodeColumn.at(""), requireSecret)
+	if err != nil {
+		return "", err
+	}
+
+	return plaintext, nil
 }
 
 // UpdateOperatorCode sets a new operatorCode.
@@ -259,14 +291,24 @@ func (db *Database) UpdateOperatorCode(ctx context.Context, operatorCode string)
 	ctx, finish := startDBQuery(ctx, OperatorTableName, "UPDATE")
 	defer func() { finish(err) }()
 
-	op := &Operator{OperatorCode: operatorCode}
+	return db.withSealer(ctx, func(s sealer) error {
+		if !s.on {
+			_, err := opUpdateOperatorCode.Invoke(ctx, db, &Operator{OperatorCode: operatorCode})
+			return err
+		}
 
-	_, err = opUpdateOperatorCode.Invoke(ctx, db, op)
-	if err != nil {
+		p := &operatorPayload{}
+
+		var err error
+
+		if p.OperatorCode, p.SealedOperatorCode, err = s.sealText(operatorCode, operatorCodeColumn.at("")); err != nil {
+			return err
+		}
+
+		_, err = opUpdateOperatorCodeEncrypted.Invoke(ctx, db, p)
+
 		return err
-	}
-
-	return nil
+	})
 }
 
 // UpdateOperatorSecurityAlgorithms updates the NAS security algorithm preference order.

@@ -223,3 +223,23 @@ func TestFarInfoFromMerge_S1UKeepsNoPSC(t *testing.T) {
 		t.Errorf("OuterHeaderCreation after modify: got %#x, want 0x11", merged.OuterHeaderCreation)
 	}
 }
+
+func TestFarInfoFromModel_ControlPlaneFunctionReplacesTheTunnel(t *testing.T) {
+	far := models.FAR{
+		FARID:                1,
+		ApplyAction:          models.ApplyAction{Forw: true},
+		ForwardingParameters: &models.ForwardingParameters{DestinationInterface: models.InterfaceCPFunction},
+	}
+
+	existing := farInfoFromMerge(buildFAR(models.OuterHeaderCreationGtpUUdpIpv4, 100, "192.168.0.10", ""), localIPv4, localIPv6, ebpf.FarInfo{})
+
+	info := farInfoFromMerge(far, localIPv4, localIPv6, existing)
+
+	if info.OuterHeaderCreation&ohcToCP == 0 {
+		t.Errorf("OuterHeaderCreation: got %#x, want the CP function bit", info.OuterHeaderCreation)
+	}
+
+	if info.TeID != 0 || info.RemoteIP != ([16]byte{}) || info.LocalIP != ([16]byte{}) {
+		t.Errorf("tunnel = TEID %d, local %v, remote %v; want it cleared", info.TeID, info.LocalIP, info.RemoteIP)
+	}
+}

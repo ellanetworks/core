@@ -16,6 +16,7 @@ import (
 type sqliteConnector struct {
 	dsn        string
 	driver     *sqlite3.SQLiteDriver
+	cacheSize  int
 	generation atomic.Uint64
 	opening    sync.RWMutex
 }
@@ -24,7 +25,11 @@ func newSQLiteConnector(dsn string) *sqliteConnector {
 	return &sqliteConnector{dsn: dsn, driver: &sqlite3.SQLiteDriver{}}
 }
 
-func (c *sqliteConnector) Connect(context.Context) (driver.Conn, error) {
+func newCachingSQLiteConnector(dsn string, cacheSize int) *sqliteConnector {
+	return &sqliteConnector{dsn: dsn, driver: &sqlite3.SQLiteDriver{}, cacheSize: cacheSize}
+}
+
+func (c *sqliteConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	c.opening.RLock()
 	defer c.opening.RUnlock()
 
@@ -41,7 +46,26 @@ func (c *sqliteConnector) Connect(context.Context) (driver.Conn, error) {
 		return nil, fmt.Errorf("unexpected sqlite driver conn type %T", conn)
 	}
 
-	return &generationConn{SQLiteConn: sqliteConn, generation: generation, connector: c}, nil
+	if _, err := sqliteConn.ExecContext(ctx, "PRAGMA temp_store = MEMORY", nil); err != nil {
+		_ = sqliteConn.Close()
+		return nil, fmt.Errorf("set temp_store: %w", err)
+	}
+
+	if _, err := sqliteConn.ExecContext(ctx, fmt.Sprintf("PRAGMA journal_size_limit = %d", walSizeLimit), nil); err != nil {
+		_ = sqliteConn.Close()
+		return nil, fmt.Errorf("set journal_size_limit: %w", err)
+	}
+
+	gc := &generationConn{SQLiteConn: sqliteConn, generation: generation, connector: c}
+
+	if c.cacheSize > 0 {
+		if err := gc.startStmtCache(ctx, c.cacheSize); err != nil {
+			_ = sqliteConn.Close()
+			return nil, err
+		}
+	}
+
+	return gc, nil
 }
 
 func (c *sqliteConnector) Driver() driver.Driver {
@@ -60,8 +84,11 @@ func (c *sqliteConnector) blockConnects() func() {
 
 type generationConn struct {
 	*sqlite3.SQLiteConn
-	generation uint64
-	connector  *sqliteConnector
+	generation  uint64
+	connector   *sqliteConnector
+	stmts       *stmtCache
+	foreignKeys bool
+	fkTouched   atomic.Bool
 }
 
 func (c *generationConn) IsValid() bool {
@@ -74,15 +101,4 @@ func (c *generationConn) ResetSession(context.Context) error {
 	}
 
 	return nil
-}
-
-func rawSQLiteConn(raw any) (*sqlite3.SQLiteConn, error) {
-	switch conn := raw.(type) {
-	case *generationConn:
-		return conn.SQLiteConn, nil
-	case *sqlite3.SQLiteConn:
-		return conn, nil
-	default:
-		return nil, fmt.Errorf("unexpected sqlite driver conn type %T", raw)
-	}
 }

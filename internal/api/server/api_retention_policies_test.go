@@ -107,13 +107,13 @@ func TestAPIRetentionPoliciesEndToEnd(t *testing.T) {
 }
 
 func TestUpdateRetentionPolicyInvalidInput(t *testing.T) {
-	const wantError = "retention days must be greater than 0"
+	const wantError = "retention days must be between 1 and 3650"
 
 	for _, rp := range retentionPolicies {
 		t.Run(rp.name, func(t *testing.T) {
 			env, client, token := newAuthedTestEnv(t)
 
-			for _, days := range []int{-1, 0} {
+			for _, days := range []int{-1, 0, 3651, 106752991171} {
 				statusCode, response, err := editRetentionPolicy(env.Server.URL, client, token, rp.path, days)
 				if err != nil {
 					t.Fatalf("couldn't edit retention policy: %s", err)

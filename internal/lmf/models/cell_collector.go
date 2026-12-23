@@ -7,7 +7,7 @@ import (
 	"fmt"
 
 	"github.com/ellanetworks/core/internal/models"
-	"github.com/ellanetworks/core/nas"
+	"github.com/ellanetworks/core/per/ap"
 )
 
 type cellKey struct {
@@ -87,12 +87,12 @@ func PlmnFromOctets(b []byte) (*models.PlmnID, error) {
 		return nil, fmt.Errorf("PLMN identity is %d octets, want 3", len(b))
 	}
 
-	p, err := nas.ParsePLMN([3]byte(b))
+	mcc, mnc, err := ap.DecodePLMNIdentity([3]byte(b))
 	if err != nil {
 		return nil, err
 	}
 
-	return &models.PlmnID{Mcc: p.MCC, Mnc: p.MNC}, nil
+	return &models.PlmnID{Mcc: mcc, Mnc: mnc}, nil
 }
 
 func NewNcgi(plmn *models.PlmnID, cellID uint64) *models.Ncgi {

@@ -6,9 +6,10 @@ version = 1
 [[annotations]]
 path = [
   "**/*.yaml", "**/*.yml", "**/*.json", "**/*.toml", "**/*.md", "**/*.txt",
-  "**/*.sh", "**/*.sql", "**/*.proto", "**/*.tmpl", "**/*.html", "**/*.css",
-  "go.mod", "go.sum", "**/go.mod", "**/go.sum", "**/Dockerfile", "Dockerfile",
+  "**/*.sh", "**/*.tf", "**/*.sql", "**/*.proto", "**/*.tmpl", "**/*.html", "**/*.css",
+  "go.mod", "go.sum", "**/go.mod", "**/go.sum", "**/Dockerfile", "Dockerfile", "Dockerfile.ubi",
   ".gitignore", ".dockerignore", "**/.gitignore", "**/.prettierignore",
+  "**/*.tpl", "**/.helmignore",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Ella Networks Inc."
@@ -86,10 +87,17 @@ path = [
   "integration/compose/pki/README", "integration/compose/pki/*.pem",
   "integration/compose/*/provision.js",
   "integration/network_test.py",
+  "perf/vm/bench.py",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Ella Networks Inc."
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "docs/images/certified-for-red-hat-openshift.svg"
+precedence = "override"
+SPDX-FileCopyrightText = "Red Hat, Inc."
+SPDX-License-Identifier = "LicenseRef-Red-Hat-Trademark"
 
 # Test fixtures and Go fuzz corpora (Ella-authored): captured byte vectors and
 # seed inputs that can't carry a comment header.

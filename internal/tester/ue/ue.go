@@ -25,7 +25,6 @@ import (
 	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/nas/eps"
 	"github.com/ellanetworks/core/nas/fgs"
-	"github.com/ellanetworks/core/ngap"
 	"go.uber.org/zap"
 )
 
@@ -78,11 +77,12 @@ type Amf struct {
 }
 
 type PDUSessionInfo struct {
-	PDUSessionID uint8
-	UEIPv4       string
-	UEIPv6       string
-	MTU          uint16
-	QFI          uint8
+	PDUSessionID     uint8
+	UEIPv4           string
+	UEIPv6           string
+	MTU              uint16
+	QFI              uint8
+	ControlPlaneOnly bool
 }
 
 type LPPRequest struct {
@@ -117,12 +117,19 @@ type UE struct {
 	requestedReactivation  bool
 	lastPTI                uint8
 	requestSMS             bool
+	powerSaving            PowerSavingRequest
 	SMS                    *smsue.Stack
 	smsAllowed             atomic.Bool
 	smsAvailable           atomic.Bool
 	smsMu                  sync.Mutex
 	lastAMFUENGAPID        atomic.Int64
 	lastRANUENGAPID        atomic.Int64
+	kgnbMu                 sync.Mutex
+	lastProtectedCount     nas.Count
+	kgnbCount              nas.Count
+	kgnbKnown              bool
+	controlPlaneCIoT       bool
+	downlinkData           []CIoTData
 }
 
 func (ue *UE) SetPDUSession(pduSession PDUSessionInfo) {
@@ -227,6 +234,8 @@ type UEOpts struct {
 	S1UENetworkCapability *eps.UENetworkCapability
 	RequestSMS            bool
 	NoS1Mode              bool
+	PowerSaving           PowerSavingRequest
+	ControlPlaneCIoT      bool
 }
 
 var DefaultS1UENetworkCapability = eps.UENetworkCapability{EEA: 0xf0, EIA: 0x70}
@@ -240,6 +249,8 @@ func NewUE(opts *UEOpts) (*UE, error) {
 	ue.PDUSessionType = opts.PDUSessionType
 	ue.NoAutoPDUSession = opts.NoAutoPDUSession
 	ue.requestSMS = opts.RequestSMS
+	ue.powerSaving = opts.PowerSaving
+	ue.controlPlaneCIoT = opts.ControlPlaneCIoT
 	ue.SMS = smsue.New(ue.sendSMS)
 
 	ue.UeSecurity.UeSecurityCapability = opts.UeSecurityCapability
@@ -890,6 +901,8 @@ func (ue *UE) sendRegistrationRequest(ranUENGAPID int64, regType uint8, uplinkDa
 		UESecurity:            ue.UeSecurity,
 		InitialNASMessage:     true,
 		RequestSMS:            ue.requestSMS,
+		PowerSaving:           ue.powerSaving,
+		ControlPlaneCIoT:      ue.controlPlaneCIoT,
 	})
 	if err != nil {
 		return fmt.Errorf("could not build Registration Request NAS PDU: %v", err)
@@ -915,7 +928,7 @@ func (ue *UE) sendRegistrationRequest(ranUENGAPID int64, regType uint8, uplinkDa
 		}
 	}
 
-	err = ue.Gnb.SendInitialUEMessage(nasPDU, ranUENGAPID, gutiIE, ngap.RRCCauseMOSignalling)
+	err = ue.Gnb.SendInitialUEMessage(nasPDU, ranUENGAPID, gutiIE, ue.rrcEstablishmentCause(registrationAccessCategory(fgs.RegistrationType(regType))))
 	if err != nil {
 		return fmt.Errorf("could not send UplinkNASTransport: %v", err)
 	}
@@ -951,15 +964,6 @@ func (ue *UE) SendServiceRequest(ranUENGAPID int64, pduSessionStatus [16]bool, s
 		return fmt.Errorf("error encoding %s IMSI UE  NAS Security Mode Complete message: %v", ue.UeSecurity.Supi, err)
 	}
 
-	establishmentCause := ngap.RRCCauseMOData
-
-	switch fgs.ServiceType(serviceType) {
-	case fgs.ServiceTypeMobileTerminatedServices:
-		establishmentCause = ngap.RRCCauseMTAccess
-	case fgs.ServiceTypeSignalling, fgs.ServiceTypeElevatedSignalling:
-		establishmentCause = ngap.RRCCauseMOSignalling
-	}
-
 	var gutiIE []byte
 	if ue.UeSecurity.Guti != nil {
 		if gutiIE, err = ue.UeSecurity.Guti.MarshalBinary(); err != nil {
@@ -967,7 +971,7 @@ func (ue *UE) SendServiceRequest(ranUENGAPID int64, pduSessionStatus [16]bool, s
 		}
 	}
 
-	err = ue.Gnb.SendInitialUEMessage(encodedPdu, ranUENGAPID, gutiIE, establishmentCause)
+	err = ue.Gnb.SendInitialUEMessage(encodedPdu, ranUENGAPID, gutiIE, ue.rrcEstablishmentCause(serviceRequestAccessCategory(fgs.ServiceType(serviceType))))
 	if err != nil {
 		return fmt.Errorf("could not send UplinkNASTransport: %v", err)
 	}
@@ -1029,7 +1033,7 @@ func (ue *UE) SendIdleDeregistrationRequest(ranUENGAPID int64) error {
 		}
 	}
 
-	if err := ue.Gnb.SendInitialUEMessage(encodedPdu, ranUENGAPID, gutiIE, ngap.RRCCauseMOSignalling); err != nil {
+	if err := ue.Gnb.SendInitialUEMessage(encodedPdu, ranUENGAPID, gutiIE, ue.rrcEstablishmentCause(accessCategoryMOSignalling)); err != nil {
 		return fmt.Errorf("could not send InitialUEMessage: %v", err)
 	}
 
@@ -1038,6 +1042,10 @@ func (ue *UE) SendIdleDeregistrationRequest(ranUENGAPID int64) error {
 
 func (ue *UE) SendPDUSessionEstablishmentRequest(amfUENGAPID int64, ranUENGAPID int64, pduSessionID uint8, dnn string, snssai models.Snssai) error {
 	return ue.sendPDUSessionRequest(amfUENGAPID, ranUENGAPID, pduSessionID, dnn, snssai, fgs.RequestTypeInitialRequest)
+}
+
+func (ue *UE) SendEmergencyPDUSessionRequest(amfUENGAPID int64, ranUENGAPID int64, pduSessionID uint8, _ string, _ models.Snssai) error {
+	return ue.sendPDUSessionRequest(amfUENGAPID, ranUENGAPID, pduSessionID, "", models.Snssai{}, fgs.RequestTypeInitialEmergencyRequest)
 }
 
 func (ue *UE) MovePDUSessionFromEPC(amfUENGAPID int64, ranUENGAPID int64, pduSessionID uint8, dnn string, snssai models.Snssai) error {

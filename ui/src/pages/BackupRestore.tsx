@@ -4,7 +4,6 @@
 import React, { useRef, useState } from "react";
 import PageTitle from "@/components/PageTitle";
 import {
-  Alert,
   Box,
   Typography,
   Button,
@@ -260,14 +259,11 @@ const BackupRestore = () => {
                   {(status) =>
                     status.cluster?.enabled ? (
                       <>
-                        <Alert severity="info">
-                          Online restore is disabled in HA mode. Clustered
-                          deployments recover by seeding a fresh node from the
-                          backup archive via the <code>restore.bundle</code>{" "}
-                          drop-in path.
-                        </Alert>
                         <Typography variant="body2" color="textSecondary">
-                          See the{" "}
+                          Online restore is disabled in HA mode. A cluster
+                          recovers by seeding a fresh node from the backup
+                          archive through the <code>restore.bundle</code>{" "}
+                          drop-in path. See the{" "}
                           <MuiLink
                             href={PRODUCT.backupRestoreDocsUrl}
                             target="_blank"
@@ -275,8 +271,8 @@ const BackupRestore = () => {
                             underline="hover"
                           >
                             backup and restore documentation
-                          </MuiLink>{" "}
-                          for the step-by-step disaster-recovery procedure.
+                          </MuiLink>
+                          .
                         </Typography>
                         <Box sx={{ flexGrow: 1 }} />
                       </>

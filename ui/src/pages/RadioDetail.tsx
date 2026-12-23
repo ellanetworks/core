@@ -64,6 +64,7 @@ const RadioDetail: React.FC = () => {
   const { ref } = useParams<{ ref: string }>();
   const navigate = useNavigate();
   const { accessToken, authReady, role } = useAuth();
+  const canViewEventDetails = role === "Admin" || role === "Network Manager";
   const { showSnackbar } = useSnackbar();
 
   const theme = useTheme();
@@ -241,7 +242,7 @@ const RadioDetail: React.FC = () => {
               }}
             >
               <Typography variant="body2">
-                {ts ? formatDateTime(ts, { seconds: true }) : ""}
+                {ts ? formatDateTime(ts, { seconds: true }) : "—"}
               </Typography>
             </Box>
           );
@@ -261,7 +262,7 @@ const RadioDetail: React.FC = () => {
         sortable: false,
         renderCell: (p) => {
           const val = p.row.direction;
-          if (!val) return null;
+          if (!val) return "—";
           const Icon = val === "outbound" ? EastIcon : WestIcon;
           const title =
             val === "inbound" ? "Receive (inbound)" : "Send (outbound)";
@@ -440,12 +441,12 @@ const RadioDetail: React.FC = () => {
                               : "—"}
                           </TableCell>
                         </TableRow>
-                        {tais.length > 0 && (
-                          <TableRow sx={{ "& td": { borderBottom: "none" } }}>
-                            <TableCell sx={labelCellSx}>
-                              Supported TAIs
-                            </TableCell>
-                            <TableCell sx={valueCellSx}>
+                        <TableRow sx={{ "& td": { borderBottom: "none" } }}>
+                          <TableCell sx={labelCellSx}>Supported TAIs</TableCell>
+                          <TableCell sx={valueCellSx}>
+                            {tais.length === 0 ? (
+                              "—"
+                            ) : (
                               <Table size="small" sx={{ m: -1 }}>
                                 <TableHead>
                                   <TableRow
@@ -522,9 +523,9 @@ const RadioDetail: React.FC = () => {
                                   ))}
                                 </TableBody>
                               </Table>
-                            </TableCell>
-                          </TableRow>
-                        )}
+                            )}
+                          </TableCell>
+                        </TableRow>
                       </TableBody>
                     </Table>
                   </TableContainer>
@@ -624,14 +625,20 @@ const RadioDetail: React.FC = () => {
                       getRowId={(row) => row.id}
                       hideFooter
                       defaultPageSize={100}
-                      onRowClick={(params) => {
-                        navigate(
-                          `/radios/events?radio=${encodeURIComponent(radio.ref)}&event=${params.row.id}`,
-                        );
-                      }}
+                      onRowClick={
+                        canViewEventDetails
+                          ? (params) => {
+                              navigate(
+                                `/radios/events?radio=${encodeURIComponent(radio.ref)}&event=${params.row.id}`,
+                              );
+                            }
+                          : undefined
+                      }
                       variant="embedded"
                       sx={{
-                        "& .MuiDataGrid-row": { cursor: "pointer" },
+                        "& .MuiDataGrid-row": {
+                          cursor: canViewEventDetails ? "pointer" : "default",
+                        },
                       }}
                     />
                   )}

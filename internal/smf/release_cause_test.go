@@ -63,7 +63,7 @@ func completeRelease(t *testing.T, s *smf.SMF, sc *smf.SMContext, pti uint8) {
 		t.Fatalf("release complete: %v", err)
 	}
 
-	if _, err := s.UpdateSmContextN2InfoPduResRelRsp(ctx, sc.Ref); err != nil {
+	if err := s.UpdateSmContextN2InfoPduResRelRsp(ctx, sc.Ref); err != nil {
 		t.Fatalf("N2 release response: %v", err)
 	}
 }
@@ -113,7 +113,7 @@ func TestReleaseOnUEUnresponsiveKeepsTheTriggeringCause(t *testing.T) {
 		t.Fatalf("release request: %v", err)
 	}
 
-	waitFor(t, "session local release after T3592 expiry", func() bool { return s.GetSession(ref) == nil })
+	waitForT3592Abort(t, s, amfCb, ref)
 
 	assertReleased(t, s, sc, models.ReleaseFor(models.ReleaseUERequested).WithSentCause(uint8(fgs.GSMCauseRegularDeactivation)))
 }
@@ -200,7 +200,7 @@ func TestDuplicatePDUSessionIDRelease(t *testing.T) {
 		t.Fatalf("UpdateSmContextCauseDuplicatePDUSessionID: %v", err)
 	}
 
-	if _, err := s.UpdateSmContextN2InfoPduResRelRsp(ctx, ref); err != nil {
+	if err := s.UpdateSmContextN2InfoPduResRelRsp(ctx, ref); err != nil {
 		t.Fatalf("N2 release response: %v", err)
 	}
 

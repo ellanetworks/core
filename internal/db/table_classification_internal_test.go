@@ -16,10 +16,14 @@ var (
 		"cluster_join_tokens",
 		"cluster_members",
 		"cluster_node_certs",
+		"cluster_removed_nodes",
 		"daily_usage",
 		"data_networks",
 		"slice_data_networks",
 		"diameter_peers",
+		"encryption_keyring",
+		"encryption_root_wraps",
+		"encryption_terms",
 		"home_network_keys",
 		"ims_application_servers",
 		"ims_initial_filter_criteria",
@@ -29,6 +33,9 @@ var (
 		"jwt_secret",
 		"network_rules",
 		"network_slices",
+		"oidc_group_roles",
+		"oidc_settings",
+		"oidc_used_states",
 		"operator",
 		"pcscf_addresses",
 		"ims_registrations",
@@ -39,6 +46,8 @@ var (
 		"ip_sm_gw_registrations",
 		"policies",
 		"profiles",
+		"radio_event_settings",
+		"subscriber_count",
 		"retention_policies",
 		"roaming_partner_plmns",
 		"roaming_partners",
@@ -54,6 +63,7 @@ var (
 		"subscriber_framed_routes",
 		"subscribers",
 		"ue_registrations",
+		"user_identities",
 		"users",
 		"visitors",
 	}
@@ -106,7 +116,7 @@ across a snapshot restore, and replaying a changeset captured while it
 was replicated then collides with rows the node already owns — the FSM
 treats the conflict as fatal and the node crash-loops on every restart.
 
-Removing a table from replicatedChangesetTables therefore also requires
+Removing a table from replicatedTables therefore also requires
 adding it to retiredReplicatedTables, so applyChangeset keeps filtering
 its rows out of entries written before the demotion, and a case in
 TestApplyChangeset_SkipsRetiredReplicatedTable.
@@ -152,7 +162,7 @@ func sortedKeys(set map[string]struct{}) []string {
 }
 
 func TestReplicatedTablesArePinned(t *testing.T) {
-	assertTableSetPinned(t, "replicatedChangesetTables", pinnedReplicatedTables, replicatedChangesetTables)
+	assertTableSetPinned(t, "replicatedTables", pinnedReplicatedTables, replicatedTables)
 }
 
 func TestLocalOnlyTablesArePinned(t *testing.T) {
@@ -200,7 +210,7 @@ func TestRetiredTablesAreLocalOnlyOrDropped(t *testing.T) {
 }
 
 func TestIsReplicatedTableMatchesCaptureSet(t *testing.T) {
-	for _, table := range replicatedChangesetTables {
+	for _, table := range replicatedTables {
 		if !isReplicatedTable(table) {
 			t.Errorf("%q is attached at capture but isReplicatedTable rejects it\n\n%s", table, tableClassificationRule)
 		}

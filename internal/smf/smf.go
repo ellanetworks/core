@@ -113,6 +113,7 @@ type UPFClient interface {
 	UpdateFilters(ctx context.Context, policyID string, direction models.Direction, rules []models.FilterRule) error
 	RegisterIPv6Session(ctx context.Context, reg *models.IPv6SessionRegistration) error
 	UnregisterIPv6Session(ctx context.Context, ulTEID uint32) error
+	InjectUplink(teid uint32, qfi uint8, s1u bool, packet []byte) error
 }
 
 // AMFCallback abstracts the SMF → AMF communication.
@@ -124,9 +125,14 @@ type AMFCallback interface {
 	ReleaseSession(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, n1Msg, n2Transfer []byte) error
 	ReleaseAccessResources(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, n2Transfer []byte) error
 	N2TransferOrPage(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, snssai *models.Snssai, n2Msg []byte, arp *models.Arp) (models.N1N2MessageTransferCause, error)
-	SessionDropped(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, ref string, n2Transfer []byte)
+	SMContextStatusNotifyRelease(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, ref string, n2Transfer []byte)
 	AssignEPSBearerIdentity(supi etsi.SUPI, pduSessionID uint8, ref string) (uint8, error)
 	ReleaseEPSBearerIdentities(supi etsi.SUPI, pduSessionID uint8, ref string, ebis []uint8)
+	ExtendedNASTimers(supi etsi.SUPI) bool
+	NBIoT(supi etsi.SUPI) bool
+	ControlPlaneOnly(supi etsi.SUPI) bool
+	PageForControlPlaneData(ctx context.Context, supi etsi.SUPI, pduSessionID uint8) error
+	DeliverDownlinkData(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, packet []byte) error
 }
 
 type MMECallback interface {
@@ -137,6 +143,7 @@ type MMECallback interface {
 	ActivateDedicatedBearer(ctx context.Context, imsi string, req models.DedicatedBearerRequest) error
 	ModifyDedicatedBearer(ctx context.Context, imsi string, ebi uint8, mod models.DedicatedBearerModification) error
 	DeactivateDedicatedBearer(ctx context.Context, imsi string, ebi uint8, sgwTEID uint32) error
+	DeliverDownlinkData(ctx context.Context, imsi string, ebi uint8, packet []byte) error
 }
 
 // Policy contains the QoS parameters and DNN configuration the SMF enforces for
@@ -148,6 +155,7 @@ type Policy struct {
 	RatingGroup      uint32
 	DNS              net.IP
 	IMS              bool
+	Emergency        bool
 	PCSCF            []netip.Addr
 	SliceDataNetwork string
 	NetworkInstance  string
@@ -194,6 +202,8 @@ type SMF struct {
 	usageDone      chan struct{}
 
 	replans sync.WaitGroup
+
+	emergencyInactivity time.Duration
 }
 
 // maxSMProcedureRetransmissions is the number of command retransmissions before
@@ -234,6 +244,7 @@ func New(pcf PCF, store SessionStore, upf UPFClient, amf AMFCallback, opts ...Op
 		usageFlush: make(chan struct{}, 1),
 
 		dedicatedAwaitLimit: 30 * time.Second,
+		emergencyInactivity: defaultEmergencyInactivity,
 	}
 	s.usageConsumers = []usageConsumer{s.recordSubscriberUsage, s.recordSessionTraffic}
 
@@ -265,6 +276,10 @@ func (s *SMF) AllocateSEID() uint64 {
 }
 
 func (s *SMF) NewSession(supi etsi.SUPI, access AccessType, id SessionIdentity, dnn string, snssai *models.Snssai) (*SMContext, error) {
+	return s.newSession(supi, access, id, dnn, snssai, false)
+}
+
+func (s *SMF) newSession(supi etsi.SUPI, access AccessType, id SessionIdentity, dnn string, snssai *models.Snssai, emergency bool) (*SMContext, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -290,6 +305,7 @@ func (s *SMF) NewSession(supi etsi.SUPI, access AccessType, id SessionIdentity, 
 		Access:          access,
 		Dnn:             dnn,
 		Snssai:          snssai,
+		Emergency:       emergency,
 		Ref:             fmt.Sprintf("%s#%d", canonicalName(supi, id.sessionKey()), s.refSeq),
 	}
 
@@ -391,6 +407,10 @@ func (s *SMF) dropFromPool(ctx context.Context, sc *SMContext, release models.Se
 
 	if h := sc.hplmnSubscription(); h != nil {
 		h.Close()
+	}
+
+	if s.amf != nil {
+		s.amf.SMContextStatusNotifyRelease(ctx, sc.Supi, sc.PDUSessionID, sc.Ref, nil)
 	}
 }
 

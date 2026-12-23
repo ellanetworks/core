@@ -253,7 +253,7 @@ In the Ella IMS UI, go to the **Cores** page:
 In the Ella Core UI, go to **Integrations › IMS**:
 
 - Click **Add Application Server**, enter `ip-sm-gw` as the **Name** and Ella IMS's **IP-SM-GW Name** as the **Server Name**, and click **Add**.
-- Click **Add Service Profile**, enter `sms-over-ip` as the **Name**. Under **Add from preset**, select the **SMS over IP** preset and the `ip-sm-gw` **Application Server**, click **Add Criteria**, and click **Add**.
+- Click **Add Service Profile**, enter `sms-over-ip` as the **Name**, select **SMS over IP** as the **Service** and `ip-sm-gw` as the **Application Server**, and click **Add**.
 
 ## 8. Route the `ims` data network to Ella IMS
 

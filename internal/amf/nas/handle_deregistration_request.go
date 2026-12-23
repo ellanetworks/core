@@ -44,7 +44,7 @@ func handleDeregistrationRequestUEOriginatingDeregistration(ctx context.Context,
 	}
 
 	// TS 23.502
-	if req.AccessType != fgs.AccessType3GPP {
+	if req.AccessType == fgs.AccessTypeNon3GPP {
 		return nasreply.Handled()
 	}
 

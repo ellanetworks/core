@@ -12,17 +12,24 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ellanetworks/core/decoder/ngap"
+	"github.com/ellanetworks/core/decoder/s1ap"
+	"github.com/ellanetworks/core/etsi"
 	"github.com/ellanetworks/core/internal/db"
 	"github.com/ellanetworks/core/internal/dbwriter"
-	"github.com/ellanetworks/core/internal/decoder/ngap"
-	"github.com/ellanetworks/core/internal/decoder/s1ap"
+	_ "github.com/ellanetworks/core/internal/decoder/lpp"
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/models"
 )
 
 const (
 	UpdateRadioEventRetentionPolicyAction = "update_network_log_retention_policy"
+	UpdateRadioEventSettingsAction        = "update_radio_event_settings"
 )
+
+type RadioEventSettings struct {
+	Enabled bool `json:"enabled"`
+}
 
 type GetRadioEventsRetentionPolicyResponse struct {
 	Days int `json:"days"`
@@ -33,16 +40,17 @@ type UpdateRadioEventsRetentionPolicyParams struct {
 }
 
 type RadioEvent struct {
-	ID          int    `json:"id"`
-	Timestamp   string `json:"timestamp"`
-	Protocol    string `json:"protocol"`
-	MessageType string `json:"message_type"`
-	Direction   string `json:"direction"`
-	Radio       string `json:"radio"`
-	RadioRef    string `json:"radio_ref"`
-	Address     string `json:"address"`
-	Raw         []byte `json:"raw"`
-	Details     string `json:"details"`
+	ID             int    `json:"id"`
+	Timestamp      string `json:"timestamp"`
+	Protocol       string `json:"protocol"`
+	MessageType    string `json:"message_type"`
+	Direction      string `json:"direction"`
+	Radio          string `json:"radio"`
+	RadioRef       string `json:"radio_ref"`
+	SubscriberID   string `json:"subscriber_id,omitempty"`
+	RoamingPartner string `json:"roaming_partner,omitempty"`
+	Address        string `json:"address"`
+	Details        string `json:"details"`
 }
 
 type ListRadioEventsResponse struct {
@@ -100,6 +108,14 @@ func parseRadioEventFilters(r *http.Request) (*db.RadioEventFilters, error) {
 		f.MessageType = &v
 	}
 
+	if v := strings.TrimSpace(q.Get("subscriber_id")); v != "" {
+		if _, err := etsi.NewSUPIFromIMSI(v); err != nil {
+			return f, fmt.Errorf("invalid subscriber_id: %w", err)
+		}
+
+		f.IMSI = &v
+	}
+
 	start, end, err := parseTimeRange(q, time.Time{}, time.Time{})
 	if err != nil {
 		return f, err
@@ -148,8 +164,8 @@ func UpdateRadioEventRetentionPolicy(dbInstance *db.Database) http.Handler {
 			return
 		}
 
-		if params.Days < 1 {
-			writeError(r.Context(), w, http.StatusBadRequest, "retention days must be greater than 0", nil, logger.APILog)
+		if !retentionDaysValid(params.Days) {
+			writeError(r.Context(), w, http.StatusBadRequest, errRetentionDaysOutOfRange, nil, logger.APILog)
 			return
 		}
 
@@ -198,19 +214,26 @@ func ListRadioEvents(dbInstance *db.Database) http.Handler {
 			return
 		}
 
+		partners, err := roamingPartnersOf(ctx, dbInstance, logs, func(l dbwriter.RadioEvent) string { return l.IMSI })
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to retrieve roamers", err, logger.APILog)
+			return
+		}
+
 		items := make([]RadioEvent, len(logs))
 		for i, log := range logs {
 			items[i] = RadioEvent{
-				ID:          log.ID,
-				Timestamp:   dbwriter.FormatEpochMillis(log.Timestamp),
-				Protocol:    log.Protocol,
-				MessageType: log.MessageType,
-				Direction:   log.Direction,
-				Radio:       log.RadioName,
-				RadioRef:    log.RadioRef,
-				Address:     log.RemoteAddress,
-				Raw:         log.Raw,
-				Details:     log.Details,
+				ID:             log.ID,
+				Timestamp:      dbwriter.FormatEpochMillis(log.Timestamp),
+				Protocol:       log.Protocol,
+				MessageType:    log.MessageType,
+				Direction:      log.Direction,
+				Radio:          log.RadioName,
+				RadioRef:       log.RadioRef,
+				SubscriberID:   log.IMSI,
+				RoamingPartner: partners[log.IMSI],
+				Address:        log.RemoteAddress,
+				Details:        log.Details,
 			}
 		}
 
@@ -261,6 +284,42 @@ func GetRadioEvent(dbInstance *db.Database) http.Handler {
 		}
 
 		writeResponse(r.Context(), w, response, http.StatusOK, logger.APILog)
+	})
+}
+
+func GetRadioEventSettings(dbInstance *db.Database) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		enabled, err := dbInstance.IsRadioEventsEnabled(r.Context())
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to retrieve radio event settings", err, logger.APILog)
+			return
+		}
+
+		writeResponse(r.Context(), w, RadioEventSettings{Enabled: enabled}, http.StatusOK, logger.APILog)
+	})
+}
+
+func UpdateRadioEventSettings(dbInstance *db.Database) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		email, ok := r.Context().Value(contextKeyEmail).(string)
+		if !ok {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to get email", errors.New("missing email in context"), logger.APILog)
+			return
+		}
+
+		var params RadioEventSettings
+		if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
+			writeError(r.Context(), w, http.StatusBadRequest, "Invalid request body", err, logger.APILog)
+			return
+		}
+
+		if err := dbInstance.UpdateRadioEventSettings(r.Context(), params.Enabled); err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to update radio event settings", err, logger.APILog)
+			return
+		}
+
+		writeResponse(r.Context(), w, SuccessResponse{Message: "Radio event settings updated successfully"}, http.StatusOK, logger.APILog)
+		logger.LogAuditEvent(r.Context(), UpdateRadioEventSettingsAction, email, getClientIP(r), fmt.Sprintf("User updated radio event settings: enabled=%t", params.Enabled))
 	})
 }
 

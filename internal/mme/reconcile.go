@@ -121,6 +121,13 @@ func (m *MME) ReactivateEPSBearer(ctx context.Context, imsi string, ebi uint8, r
 		return nil
 	}
 
+	if reason == models.ReleaseEmergencyInactivity {
+		ueConn.Log(ctx).Info("emergency PDN connection inactive; deactivating EPS bearer", zap.String("apn", p.Apn))
+		m.DeactivateBearer(ctx, ue, p, eps.ESMCauseRegularDeactivation, 0, false, models.ReleaseFor(reason))
+
+		return nil
+	}
+
 	ueConn.Log(ctx).Info("policy/data-network changed; reactivating EPS bearer", zap.String("apn", p.Apn))
 	m.reactivateBearer(ctx, ue, p, reason)
 

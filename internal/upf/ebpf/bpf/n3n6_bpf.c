@@ -45,8 +45,7 @@ handle_uplink_ip4(struct packet_context *ctx)
 		struct udphdr *udp = detect_udp_header(ctx, 0);
 		if (udp && bpf_ntohs(udp->dest) == GTP_UDP_PORT) {
 			if (ctx->is_fragment)
-				return drop_with(ctx,
-						 UPF_DROP_FRAGMENTED_TRANSPORT);
+				return fragmented_transport_to_stack(ctx);
 
 			parse_udp(ctx);
 			upf_printk(
@@ -300,6 +299,9 @@ int upf_uplink_func(struct __ctx_buff *ctx)
 	enum ctx_action ret = process_uplink(&context);
 	PROFILE_END(PROF_N3_TOTAL);
 
+	if (ret == CTX_ACT_OK && frame_is_reassembled(ctx))
+		ret = drop_with(&context, UPF_DROP_REINJECT_UNOWNED);
+
 	return record_action(&context, ret);
 }
 
@@ -438,7 +440,7 @@ int upf_entry_func(struct __ctx_buff *ctx)
 	const bool split_interfaces = n3_ifindex != 0 && n6_ifindex != 0 &&
 				      n3_ifindex != n6_ifindex;
 	const bool ingress_is_n3 =
-		ctx_ingress_ifindex(ctx) == (__u32)n3_ifindex;
+		datapath_ifindex(ctx) == (__u32)n3_ifindex;
 	const bool gtpu_allowed = !split_interfaces || ingress_is_n3;
 
 	if (l3_protocol == ETH_P_IP) {
@@ -461,7 +463,7 @@ int upf_entry_func(struct __ctx_buff *ctx)
 		return ctx_verdict(DEFAULT_CTX_ACTION);
 	}
 
-	const __u32 ingress_ifindex = ctx_ingress_ifindex(ctx);
+	const __u32 ingress_ifindex = datapath_ifindex(ctx);
 	if (network_instances_enabled) {
 		struct network_instance_key ni_key = {
 			.ifindex = ingress_ifindex,
@@ -510,18 +512,6 @@ int upf_entry_func(struct __ctx_buff *ctx)
 	return ctx_verdict(DEFAULT_CTX_ACTION);
 }
 
-struct veth_tunnel_info {
-	struct in6_addr ue_prefix;
-};
-
-struct {
-	__uint(type, BPF_MAP_TYPE_HASH);
-	__type(key, struct in6_addr);
-	__type(value, struct veth_tunnel_info);
-	__uint(max_entries, MAX_PDU_SESSIONS);
-	__uint(map_flags, BPF_F_NO_PREALLOC);
-} veth_tunnels SEC(".maps");
-
 /* veth_xdp_func: attached to the veth-xdp end of the pair the SMF injects
  * Router Advertisements on. */
 CTX_DP_SEC("veth_xdp")
@@ -544,42 +534,68 @@ int veth_xdp_func(struct __ctx_buff *ctx)
 		return ctx_verdict(CTX_ACT_DROP);
 	}
 
-	struct ipv6hdr *ip6 = (struct ipv6hdr *)(eth + 1);
-	if ((void *)(ip6 + 1) > data_end) {
+	const struct ipv6hdr *outer = (const struct ipv6hdr *)(eth + 1);
+	if ((const void *)(outer + 1) > data_end)
 		return ctx_verdict(CTX_ACT_DROP);
-	}
 
-	struct veth_tunnel_info *tun =
-		bpf_map_lookup_elem(&veth_tunnels, &ip6->daddr);
-	if (!tun) {
-		upf_printk("upf: veth XDP tunnel miss dst=%pI6c", &ip6->daddr);
+	if (outer->nexthdr != IPPROTO_IPV6)
 		return ctx_verdict(CTX_ACT_DROP);
-	}
+
+	struct in6_addr ue_prefix = outer->daddr;
+	__builtin_memset(((void *)&ue_prefix) + 8, 0, 8);
 
 	const struct pdr_info *pdr =
-		bpf_map_lookup_elem(&pdrs_downlink_ip6, &tun->ue_prefix);
+		bpf_map_lookup_elem(&pdrs_downlink_ip6, &ue_prefix);
 	if (!pdr) {
 		upf_printk("upf: veth XDP no downlink PDR for %pI6c",
-			   &tun->ue_prefix);
+			   &ue_prefix);
 		return ctx_verdict(CTX_ACT_DROP);
 	}
 
 	const struct far_info far = pdr->far;
+	const __u64 seid = pdr->local_seid;
 	const __u8 qfi = pdr->qer.qfi;
 	const __u8 tos = tlm_dscp(&far);
 
 	if (!(far.action & FAR_FORW))
 		return ctx_verdict(CTX_ACT_DROP);
 
+	struct ethhdr saved_eth;
+	__builtin_memcpy(&saved_eth, eth, sizeof(saved_eth));
+
+	if (ctx_decap(ctx, sizeof(struct ipv6hdr), 1))
+		return ctx_verdict(CTX_ACT_ABORTED);
+
+	data = ctx_data(ctx);
+	data_end = ctx_data_end(ctx);
+
+	eth = data;
+	if ((void *)(eth + 1) > data_end)
+		return ctx_verdict(CTX_ACT_ABORTED);
+	__builtin_memcpy(eth, &saved_eth, sizeof(*eth));
+
+	struct ipv6hdr *ip6 = (struct ipv6hdr *)(eth + 1);
+	if ((void *)(ip6 + 1) > data_end) {
+		return ctx_verdict(CTX_ACT_DROP);
+	}
+
 	upf_printk("upf: veth received RA for dest %pI6c", &ip6->daddr);
 
 	struct packet_context pkt_ctx = {
+		.data = data,
+		.data_end = data_end,
 		.ctx_buff = ctx,
 		.routing_ifindex = ctx_ingress_ifindex(ctx),
 		.interface = INTERFACE_N6,
 		.eth = eth,
 		.ip6 = ip6,
 	};
+
+	if (far.outer_header_creation & OHC_TO_CP) {
+		if (!cp_deliver(&pkt_ctx, seid))
+			upf_printk("upf: veth RA not delivered to the control plane");
+		return ctx_verdict(CTX_ACT_DROP);
+	}
 
 	int ret;
 	if (far.outer_header_creation & OHC_GTP_U_UDP_IPv4) {
@@ -602,7 +618,8 @@ int veth_xdp_func(struct __ctx_buff *ctx)
 		if (!route_stat4)
 			return ctx_verdict(CTX_ACT_ABORTED);
 
-		return ctx_verdict(route_ipv4(&pkt_ctx, route_stat4, true));
+		return ctx_verdict(
+			route_ipv4(&pkt_ctx, route_stat4, true, false));
 	}
 
 	if (far.outer_header_creation & OHC_GTP_U_UDP_IPv6) {
@@ -626,7 +643,8 @@ int veth_xdp_func(struct __ctx_buff *ctx)
 		if (!route_stat6)
 			return ctx_verdict(CTX_ACT_ABORTED);
 
-		return ctx_verdict(route_ipv6(&pkt_ctx, route_stat6, true));
+		return ctx_verdict(
+			route_ipv6(&pkt_ctx, route_stat6, true, false));
 	}
 
 	return ctx_verdict(CTX_ACT_DROP);

@@ -111,7 +111,7 @@ func seedReleaseFeatures(t *testing.T, ctx context.Context, c *client.Client) {
 		{"create IMS service profile", func() error {
 			_, err := c.CreateIMSServiceProfile(ctx, &client.CreateIMSServiceProfileOptions{
 				Name:                  "mcptt",
-				InitialFilterCriteria: []client.IMSInitialFilterCriterion{{ApplicationServerName: "mcptt"}},
+				InitialFilterCriteria: "<InitialFilterCriteria><ApplicationServer><ServerName>sip:mcptt.ims.example.org</ServerName></ApplicationServer></InitialFilterCriteria>",
 			})
 
 			return err

@@ -30,6 +30,8 @@ var tracer = otel.Tracer("ella-core/upf")
 // Container, as required on 4G S1-U.
 const ohcNoPSC uint8 = 0x10
 
+const ohcToCP uint8 = 0x20
+
 // EstablishSession creates a new UPF session from typed Go structs,
 // bypassing PFCP message encoding/decoding.
 func (conn *SessionEngine) EstablishSession(ctx context.Context, req *models.EstablishRequest) (*models.EstablishResponse, error) {
@@ -243,7 +245,7 @@ func (conn *SessionEngine) EstablishSession(ctx context.Context, req *models.Est
 		}
 
 		if req.PolicyID != "" {
-			spdrInfo.PdrInfo.FilterMapIndex = conn.resolveFilterIndexLocked(req.PolicyID, pdrDirection(spdrInfo))
+			spdrInfo.PdrInfo.FilterMapIndex = policyFilterIndex(req.PolicyID, spdrInfo, conn.resolveFilterIndexLocked(req.PolicyID, pdrDirection(spdrInfo)))
 		}
 
 		sess.PutPDR(spdrInfo.PdrID, spdrInfo)
@@ -373,7 +375,6 @@ const (
 	farForward
 	farBuffer
 	farNotifyCP
-	farDuplicate
 )
 
 // encodeApplyAction packs ApplyAction bools into the uint8 bit layout
@@ -394,10 +395,6 @@ func encodeApplyAction(a models.ApplyAction) uint8 {
 
 	if a.Nocp {
 		v |= farNotifyCP
-	}
-
-	if a.Dupl {
-		v |= farDuplicate
 	}
 
 	return v

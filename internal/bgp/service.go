@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -20,19 +21,21 @@ import (
 	"github.com/osrg/gobgp/v4/pkg/config/oc"
 	bgppacket "github.com/osrg/gobgp/v4/pkg/packet/bgp"
 	gobgp "github.com/osrg/gobgp/v4/pkg/server"
+	"github.com/vishvananda/netlink"
 	"go.uber.org/zap"
 )
 
 const defaultListenPort int32 = 179
 
-// bgpRouteMetric is the fixed kernel route metric for all BGP-learned routes.
-const bgpRouteMetric = 200
+const RouteMetric = 200
 
-// MaxLearnedRoutesPerPeer is the maximum number of routes that can be learned
-// from a single BGP peer. Routes beyond this limit are silently dropped.
+// MaxLearnedRoutesPerPeer is the maximum number of BGP-learned routes installed
+// in the kernel for a single peer, across both address families.
 // This prevents a misconfigured or malicious peer from flooding the kernel
 // routing table.
 const MaxLearnedRoutesPerPeer = 1000
+
+const maxReceivedPrefixesPerPeerFamily = 1000
 
 // ownedPath tracks an advertised prefix and its owner.
 type ownedPath struct {
@@ -47,6 +50,16 @@ type learnedRoute struct {
 	peer    string // peer address that advertised this route
 }
 
+type StaticRoute struct {
+	Prefix  netip.Prefix
+	Gateway netip.Addr
+	Metric  int
+}
+
+type StaticRouteStore interface {
+	ListN6StaticRoutes(ctx context.Context) ([]StaticRoute, error)
+}
+
 // BGPService manages the embedded BGP speaker.
 //
 // Lock hierarchy (acquire in this order to avoid deadlocks):
@@ -55,8 +68,8 @@ type learnedRoute struct {
 //	learnedMu   — protects learnedRoutes
 //
 // Never acquire mu while holding learnedMu. Code that needs both must acquire
-// mu first, then learnedMu. handleSinglePath snapshots mu-protected fields
-// under mu.RLock, releases it, then acquires learnedMu alone.
+// mu first, then learnedMu. syncRoutes snapshots mu-protected fields
+// under mu.TryRLock, releases it, then acquires learnedMu alone.
 type BGPService struct {
 	server      *gobgp.BgpServer
 	mu          sync.RWMutex
@@ -73,23 +86,33 @@ type BGPService struct {
 	listenPort  int32
 
 	// Route learning dependencies (optional — nil means route learning is disabled)
-	kernel      kernel.Kernel
-	importStore ImportPrefixStore
-	filter      *RouteFilter
+	kernel          kernel.BGPKernel
+	staticStore     StaticRouteStore
+	importStore     ImportPrefixStore
+	filter          *RouteFilter
+	baseFilter      *RouteFilter
+	n6SafetySubnets []netip.Prefix
+	blockImports    bool
 
 	// learnedMu protects learnedRoutes. Acquired after mu when both are needed.
-	learnedMu     sync.RWMutex
-	learnedRoutes map[string]learnedRoute // keyed by prefix string e.g. "0.0.0.0/0"
-	cancelPoller  context.CancelFunc
-	pollerDone    chan struct{}
+	learnedMu           sync.RWMutex
+	learnedRoutes       map[string]learnedRoute // keyed by prefix string e.g. "0.0.0.0/0"
+	staticBlocked       map[string]struct{}
+	staticPolicyVersion uint64
+	cancelPoller        context.CancelFunc
+	pollerDone          chan struct{}
 }
 
 // Option configures the BGP service.
 type Option func(*BGPService)
 
 // WithKernel sets the kernel interface for installing learned routes.
-func WithKernel(k kernel.Kernel) Option {
+func WithKernel(k kernel.BGPKernel) Option {
 	return func(b *BGPService) { b.kernel = k }
+}
+
+func WithStaticRouteStore(s StaticRouteStore) Option {
+	return func(b *BGPService) { b.staticStore = s }
 }
 
 // WithImportPrefixStore sets the store for loading per-peer import prefix lists.
@@ -99,7 +122,7 @@ func WithImportPrefixStore(s ImportPrefixStore) Option {
 
 // WithRouteFilter sets the safety rejection filter for learned routes.
 func WithRouteFilter(f *RouteFilter) Option {
-	return func(b *BGPService) { b.filter = f }
+	return func(b *BGPService) { b.filter, b.baseFilter = f, f }
 }
 
 func WithN6Interface(name string) Option {
@@ -113,7 +136,49 @@ func (b *BGPService) UpdateFilter(ctx context.Context, f *RouteFilter) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	b.filter = f
+	b.baseFilter = f
+	b.applyFilterLocked(ctx)
+}
+
+func (b *BGPService) ProtectN6Subnets(ctx context.Context, subnets []netip.Prefix) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.n6SafetySubnets = slices.Clone(subnets)
+	b.blockImports = false
+	b.applyFilterLocked(ctx)
+}
+
+func (b *BGPService) BlockRouteImports(ctx context.Context) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.blockImports = true
+	b.applyFilterLocked(ctx)
+}
+
+func (b *BGPService) applyFilterLocked(ctx context.Context) {
+	base := b.baseFilter
+	if base == nil {
+		base = b.filter
+	}
+
+	var prefixes []netip.Prefix
+	if base != nil {
+		prefixes = append(prefixes, base.RejectPrefixes...)
+	}
+
+	prefixes = append(prefixes, b.n6SafetySubnets...)
+	if b.blockImports {
+		prefixes = append(prefixes, netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0"))
+	}
+
+	if base == nil && len(prefixes) == 0 {
+		b.filter = nil
+		return
+	}
+
+	b.filter = &RouteFilter{RejectPrefixes: prefixes}
 
 	if !b.running || !b.routeLearningEnabled() {
 		return
@@ -127,11 +192,13 @@ func (b *BGPService) UpdateFilter(ctx context.Context, f *RouteFilter) {
 	for prefixStr, lr := range b.learnedRoutes {
 		dst := lr.prefix
 
-		if f.overlapsAny(dst) {
-			err := b.kernel.DeleteRoute(ctx, dst, lr.gateway, bgpRouteMetric, kernel.N6)
+		if b.filter.overlapsAny(dst) {
+			err := b.kernel.DeleteBGPRoute(ctx, dst, lr.gateway, RouteMetric, kernel.N6)
 			if err != nil {
 				b.logger.Warn("failed to remove route rejected by updated filter",
 					zap.String("prefix", prefixStr), zap.Error(err))
+
+				continue
 			}
 
 			delete(b.learnedRoutes, prefixStr)
@@ -155,6 +222,7 @@ func New(n6AddrV4 netip.Addr, n6AddrV6 netip.Addr, logger *zap.Logger, opts ...O
 		listenPort:    defaultListenPort,
 		paths:         make(map[string]ownedPath),
 		learnedRoutes: make(map[string]learnedRoute),
+		staticBlocked: make(map[string]struct{}),
 	}
 
 	for _, opt := range opts {
@@ -197,9 +265,36 @@ func (b *BGPService) Start(ctx context.Context, settings BGPSettings, peers []BG
 		return fmt.Errorf("BGP service is already running")
 	}
 
+	b.paths = make(map[string]ownedPath)
 	b.advertising = advertising
 
-	return b.startLocked(ctx, settings, peers)
+	return b.startLocked(ctx, settings, b.withAvailablePasswords(peers))
+}
+
+func (b *BGPService) withAvailablePasswords(desired []BGPPeer) []BGPPeer {
+	current := make(map[string]BGPPeer, len(b.peers))
+	for _, p := range b.peers {
+		current[p.Address] = p
+	}
+
+	out := make([]BGPPeer, 0, len(desired))
+
+	for _, p := range desired {
+		if !p.PasswordUnavailable {
+			out = append(out, p)
+			continue
+		}
+
+		if kept, ok := current[p.Address]; ok && kept.ID == p.ID && kept.RemoteAS == p.RemoteAS && kept.HoldTime == p.HoldTime &&
+			kept.Description == p.Description {
+			out = append(out, kept)
+			continue
+		}
+
+		b.logger.Warn("Not adding a BGP peer until this node can decrypt its password", zap.Int("id", p.ID), zap.String("address", p.Address))
+	}
+
+	return out
 }
 
 // resolveListenPort returns the TCP port for the BGP speaker.
@@ -250,40 +345,104 @@ func (b *BGPService) routeLearningEnabled() bool {
 	return b.kernel != nil && b.importStore != nil && b.filter != nil
 }
 
-func (b *BGPService) vrfContext(settings BGPSettings) string {
+func (b *BGPService) vrfContext(settings BGPSettings) (string, error) {
 	if settings.ListenAddress != "" {
-		if host, _, err := net.SplitHostPort(settings.ListenAddress); err == nil && host != "" {
-			if addr, err := netip.ParseAddr(host); err == nil && !addr.IsUnspecified() {
-				device, err := netutil.VRFDeviceForAddress(addr.String())
-				if err != nil {
-					b.logger.Warn("failed to resolve VRF device for BGP listen address, falling back to interface binding",
-						zap.String("address", addr.String()), zap.Error(err))
-				} else {
-					return device
-				}
+		host, _, err := net.SplitHostPort(settings.ListenAddress)
+		if err != nil {
+			return "", fmt.Errorf("parse BGP listen address: %w", err)
+		}
+
+		if host != "" {
+			addr, err := netip.ParseAddr(host)
+			if err != nil {
+				return "", fmt.Errorf("parse BGP listen host: %w", err)
+			}
+
+			if !addr.IsUnspecified() {
+				return vrfDeviceForLocalAddress(addr)
 			}
 		}
 	}
 
 	if b.n6Interface == "" {
-		return ""
+		return "", nil
 	}
 
 	device, err := netutil.VRFDeviceForInterface(b.n6Interface)
 	if err != nil {
-		b.logger.Warn("failed to resolve VRF device for BGP, running without VRF binding",
-			zap.String("interface", b.n6Interface), zap.Error(err))
-
-		return ""
+		return "", fmt.Errorf("resolve VRF for BGP interface %s: %w", b.n6Interface, err)
 	}
 
-	return device
+	return device, nil
+}
+
+func vrfDeviceForLocalAddress(addr netip.Addr) (string, error) {
+	if addr.IsLoopback() {
+		return "", nil
+	}
+
+	addrs, err := netutil.AddrList(nil, netlink.FAMILY_ALL)
+	if err != nil {
+		return "", fmt.Errorf("list addresses for BGP listen host %s: %w", addr, err)
+	}
+
+	for _, entry := range addrs {
+		if !entry.IP.Equal(net.IP(addr.AsSlice())) {
+			continue
+		}
+
+		link, err := netutil.LinkByIndex(entry.LinkIndex)
+		if err != nil {
+			return "", fmt.Errorf("resolve interface for BGP listen host %s: %w", addr, err)
+		}
+
+		master, err := netutil.VRFMasterOf(link)
+		if err != nil {
+			return "", err
+		}
+
+		if master == nil {
+			return "", nil
+		}
+
+		return master.Attrs().Name, nil
+	}
+
+	return "", fmt.Errorf("BGP listen host %s is not assigned to a local interface", addr)
+}
+
+func (b *BGPService) ReconcileVRF(ctx context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if !b.running {
+		return nil
+	}
+
+	device, resolveErr := b.vrfContext(b.settings)
+	if resolveErr == nil && device == b.bindDevice {
+		return nil
+	}
+
+	if err := b.stopLocked(ctx); err != nil {
+		return fmt.Errorf("stop BGP after routing domain change: %w", err)
+	}
+
+	if resolveErr != nil {
+		return fmt.Errorf("resolve active BGP routing domain: %w", resolveErr)
+	}
+
+	return fmt.Errorf("BGP routing domain changed to %q; stopped until it can restart with the new binding", device)
 }
 
 // startLocked starts the GoBGP server. Must be called with mu held.
 // The RIB starts empty (or replays the existing in-memory paths map on a
 // reconfigure-restart). Subscriber routes are populated by the Reconciler.
 func (b *BGPService) startLocked(ctx context.Context, settings BGPSettings, peers []BGPPeer) error {
+	if err := validatePeerPasswords(peers); err != nil {
+		return err
+	}
+
 	routerID := settings.RouterID
 	if routerID == "" {
 		return fmt.Errorf("no router ID configured")
@@ -292,9 +451,16 @@ func (b *BGPService) startLocked(ctx context.Context, settings BGPSettings, peer
 	listenPort := b.resolveListenPort(settings)
 	listenAddresses := resolveListenAddresses(settings)
 
+	bindDevice, err := b.vrfContext(settings)
+	if err != nil {
+		return fmt.Errorf("resolve BGP routing domain: %w", err)
+	}
+
 	// Clean stale BGP routes from a prior crash before starting the speaker.
 	if b.routeLearningEnabled() {
-		b.cleanStaleRoutes(ctx)
+		if err := b.cleanStaleRoutes(ctx); err != nil {
+			return fmt.Errorf("clean stale BGP routes: %w", err)
+		}
 	}
 
 	s := gobgp.NewBgpServer(gobgp.GrpcListenAddress(""))
@@ -307,9 +473,9 @@ func (b *BGPService) startLocked(ctx context.Context, settings BGPSettings, peer
 		uint32(oc.AfiSafiTypeToIntMap[oc.AFI_SAFI_TYPE_IPV6_UNICAST]),
 	}
 
-	b.bindDevice = b.vrfContext(settings)
+	b.bindDevice = bindDevice
 
-	err := s.StartBgp(ctx, &api.StartBgpRequest{
+	err = s.StartBgp(ctx, &api.StartBgpRequest{
 		Global: &api.Global{
 			Asn:             uint32(settings.LocalAS),
 			RouterId:        routerID,
@@ -325,22 +491,27 @@ func (b *BGPService) startLocked(ctx context.Context, settings BGPSettings, peer
 		return fmt.Errorf("failed to start BGP speaker: %w", err)
 	}
 
+	if err := configureExportPolicy(ctx, s); err != nil {
+		s.Stop()
+
+		return err
+	}
+
 	for _, peer := range peers {
 		if err := b.addPeer(ctx, s, peer); err != nil {
-			b.logger.Warn("failed to add BGP peer",
-				zap.String("address", peer.Address), zap.Error(err))
+			s.Stop()
+
+			return fmt.Errorf("failed to add BGP peer %s: %w", peer.Address, err)
 		}
 	}
 
 	if b.paths == nil {
-		// Fresh start: the reconciler will populate the RIB on its next tick.
 		b.paths = make(map[string]ownedPath)
+	}
 
-		if !b.advertising {
-			b.logger.Info("Route advertisement suppressed (NAT is enabled)")
-		}
-	} else if b.advertising {
-		// Replay from in-memory paths map (after reconfiguration restart).
+	if !b.advertising {
+		b.logger.Info("Route advertisement suppressed (NAT is enabled)")
+	} else {
 		for _, op := range b.paths {
 			if !b.nextHopValidFor(op.prefix) {
 				continue
@@ -356,7 +527,7 @@ func (b *BGPService) startLocked(ctx context.Context, settings BGPSettings, peer
 	b.server = s
 	b.running = true
 	b.settings = settings
-	b.peers = peers
+	b.peers = clonePeers(peers)
 
 	// Start RIB polling for route learning. This replaces the event-driven
 	// WatchEvent approach which has an unavoidable shutdown deadlock.
@@ -514,6 +685,12 @@ func (b *BGPService) Reconfigure(ctx context.Context, settings BGPSettings, peer
 		return nil
 	}
 
+	peers = b.withAvailablePasswords(peers)
+
+	if err := validatePeerPasswords(peers); err != nil {
+		return err
+	}
+
 	needsRestart := settings.LocalAS != b.settings.LocalAS ||
 		settings.RouterID != b.settings.RouterID ||
 		settings.ListenAddress != b.settings.ListenAddress
@@ -538,16 +715,18 @@ func (b *BGPService) Reconfigure(ctx context.Context, settings BGPSettings, peer
 			return fmt.Errorf("reconfigure failed, rolled back to previous config: %w", err)
 		}
 	} else {
-		// Hot reconfigure: add/remove peers as needed
-		b.reconcilePeers(ctx, peers)
-		b.settings = settings
-		b.peers = peers
+		err := b.reconcilePeers(ctx, peers)
 
-		// Re-evaluate learned routes against the (possibly changed) import prefix lists.
 		if b.routeLearningEnabled() {
-			b.reEvaluateLearnedRoutes(ctx, peers)
-			b.replayGlobalRIB(ctx, peers)
+			b.reEvaluateLearnedRoutes(ctx, b.peers)
+			b.replayGlobalRIB(ctx, b.peers)
 		}
+
+		if err != nil {
+			return err
+		}
+
+		b.settings = settings
 	}
 
 	return nil
@@ -805,6 +984,10 @@ func (b *BGPService) Paths() map[string]string {
 
 // addPeer adds a single peer to the GoBGP server.
 func (b *BGPService) addPeer(ctx context.Context, s *gobgp.BgpServer, peer BGPPeer) error {
+	if err := ValidatePassword(peer.Password); err != nil {
+		return err
+	}
+
 	var transport *api.Transport
 
 	if device := b.bindDevice; device != "" {
@@ -845,6 +1028,7 @@ func (b *BGPService) addPeer(ctx context.Context, s *gobgp.BgpServer, peer BGPPe
 				MpGracefulRestart: &api.MpGracefulRestart{
 					Config: &api.MpGracefulRestartConfig{Enabled: true},
 				},
+				PrefixLimits: &api.PrefixLimit{MaxPrefixes: maxReceivedPrefixesPerPeerFamily},
 			},
 			{
 				Config: &api.AfiSafiConfig{
@@ -857,6 +1041,7 @@ func (b *BGPService) addPeer(ctx context.Context, s *gobgp.BgpServer, peer BGPPe
 				MpGracefulRestart: &api.MpGracefulRestart{
 					Config: &api.MpGracefulRestartConfig{Enabled: true},
 				},
+				PrefixLimits: &api.PrefixLimit{MaxPrefixes: maxReceivedPrefixesPerPeerFamily},
 			},
 		},
 	}
@@ -931,15 +1116,18 @@ func (b *BGPService) announcePathPrefix(s *gobgp.BgpServer, prefix netip.Prefix)
 
 // withdrawPathPrefix removes a route with the given prefix from the GoBGP RIB.
 func (b *BGPService) withdrawPathPrefix(s *gobgp.BgpServer, prefix netip.Prefix) error {
-	path, err := b.buildPath(prefix)
-	if err != nil {
-		return err
+	family := bgppacket.RF_IPv4_UC
+	if prefix.Addr().Is6() {
+		family = bgppacket.RF_IPv6_UC
 	}
 
-	path.Withdrawal = true
+	nlri, err := bgppacket.NewIPAddrPrefix(prefix)
+	if err != nil {
+		return fmt.Errorf("failed to create NLRI: %w", err)
+	}
 
 	return s.DeletePath(apiutil.DeletePathRequest{
-		Paths: []*apiutil.Path{path},
+		Paths: []*apiutil.Path{{Family: family, Nlri: nlri, Withdrawal: true}},
 	})
 }
 
@@ -956,6 +1144,10 @@ func (b *BGPService) listPeerStatusesLocked(ctx context.Context) ([]BGPPeerStatu
 		state := peer.GetState()
 		if state != nil {
 			ps.State = sessionStateString(state.GetSessionState())
+
+			if state.GetAdminState() == api.PeerState_ADMIN_STATE_PFX_CT {
+				ps.State = "prefix-limit-exceeded"
+			}
 		}
 
 		timers := peer.GetTimers()
@@ -1055,8 +1247,7 @@ func peerPropertiesMatch(a, b BGPPeer) bool {
 		a.Description == b.Description
 }
 
-// reconcilePeers adds/removes/updates peers to match the desired set. Must be called with mu held.
-func (b *BGPService) reconcilePeers(ctx context.Context, desired []BGPPeer) {
+func (b *BGPService) reconcilePeers(ctx context.Context, desired []BGPPeer) error {
 	desiredMap := make(map[string]BGPPeer)
 	for _, p := range desired {
 		desiredMap[p.Address] = p
@@ -1067,41 +1258,58 @@ func (b *BGPService) reconcilePeers(ctx context.Context, desired []BGPPeer) {
 		currentMap[p.Address] = p
 	}
 
-	// Remove peers no longer in the desired set
-	for addr := range currentMap {
+	defer func() {
+		b.peers = make([]BGPPeer, 0, len(currentMap))
+		for _, peer := range currentMap {
+			b.peers = append(b.peers, peer)
+		}
+
+		sort.Slice(b.peers, func(i, j int) bool { return b.peers[i].Address < b.peers[j].Address })
+	}()
+
+	for _, peer := range b.peers {
+		addr := peer.Address
 		if _, ok := desiredMap[addr]; !ok {
 			err := b.server.DeletePeer(ctx, &api.DeletePeerRequest{
 				Address: addr,
 			})
 			if err != nil {
-				b.logger.Warn("failed to delete BGP peer", zap.String("address", addr), zap.Error(err))
+				return fmt.Errorf("failed to delete BGP peer %s: %w", addr, err)
 			}
 
+			delete(currentMap, addr)
 			b.removeLearnedRoutesForPeer(ctx, addr)
 		}
 	}
 
-	for addr, peer := range desiredMap {
+	for _, peer := range desired {
+		addr := peer.Address
 		current, exists := currentMap[addr]
-		if !exists {
-			// Add new peer
-			if err := b.addPeer(ctx, b.server, peer); err != nil {
-				b.logger.Warn("failed to add BGP peer", zap.String("address", addr), zap.Error(err))
-			}
-		} else if !peerPropertiesMatch(current, peer) {
-			// Properties changed: delete and re-add
+
+		if exists && peerPropertiesMatch(current, peer) {
+			currentMap[addr] = peer
+
+			continue
+		}
+
+		if exists {
 			err := b.server.DeletePeer(ctx, &api.DeletePeerRequest{Address: addr})
 			if err != nil {
-				b.logger.Warn("failed to delete BGP peer for update", zap.String("address", addr), zap.Error(err))
-
-				continue
+				return fmt.Errorf("failed to delete BGP peer %s for update: %w", addr, err)
 			}
 
-			if err := b.addPeer(ctx, b.server, peer); err != nil {
-				b.logger.Warn("failed to re-add BGP peer after update", zap.String("address", addr), zap.Error(err))
-			}
+			delete(currentMap, addr)
+			b.removeLearnedRoutesForPeer(ctx, addr)
 		}
+
+		if err := b.addPeer(ctx, b.server, peer); err != nil {
+			return fmt.Errorf("failed to add BGP peer %s: %w", addr, err)
+		}
+
+		currentMap[addr] = peer
 	}
+
+	return nil
 }
 
 func sessionStateString(state api.PeerState_SessionState) string {

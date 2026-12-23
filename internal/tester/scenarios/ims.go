@@ -1326,7 +1326,7 @@ const (
 	MCPTTSet RegistrationSet = "mcptt"
 )
 
-func provisionServiceProfile(ctx context.Context, cl *client.Client, profile string, set RegistrationSet, name string, ifcs []client.IMSInitialFilterCriterion) (func(), error) {
+func provisionServiceProfile(ctx context.Context, cl *client.Client, profile string, set RegistrationSet, name string, ifcs string) (func(), error) {
 	previous, err := cl.GetProfileIMSServiceProfiles(ctx, profile)
 	if err != nil {
 		return nil, fmt.Errorf("get the IMS service profiles of profile %s: %w", profile, err)
@@ -1356,27 +1356,49 @@ func provisionServiceProfile(ctx context.Context, cl *client.Client, profile str
 	return cleanup, nil
 }
 
-func MCPTTFilterCriteria() []client.IMSInitialFilterCriterion {
-	register, originating := "REGISTER", "ORIGINATING_REGISTERED"
-	header, content := "^P-Asserted-Service$", `^urn:urn-7:3gpp-service\.ims\.icsi\.mcptt$`
+func ThirdPartyRegistrationFilterCriterion(serverName string) string {
+	return `<InitialFilterCriteria>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT>
+      <Group>0</Group>
+      <Method>REGISTER</Method>
+    </SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>` + serverName + `</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+    <Extension>
+      <IncludeRegisterRequest/>
+      <IncludeRegisterResponse/>
+    </Extension>
+  </ApplicationServer>
+</InitialFilterCriteria>
+`
+}
 
-	return []client.IMSInitialFilterCriterion{
-		{
-			ApplicationServerName:   MCPTTApplicationServer,
-			Trigger:                 &client.IMSTrigger{ConditionsMatch: "all", Groups: []client.IMSConditionGroup{{Conditions: []client.IMSCondition{{Method: &register}}}}},
-			DefaultHandling:         new("SESSION_CONTINUED"),
-			IncludeRegisterRequest:  true,
-			IncludeRegisterResponse: true,
-		},
-		{
-			ApplicationServerName: MCPTTApplicationServer,
-			Trigger: &client.IMSTrigger{ConditionsMatch: "all", Groups: []client.IMSConditionGroup{{Conditions: []client.IMSCondition{
-				{SessionCase: &originating},
-				{SIPHeader: &client.IMSHeaderMatch{Header: header, Content: &content}},
-			}}}},
-			DefaultHandling: new("SESSION_TERMINATED"),
-		},
-	}
+func MCPTTFilterCriteria(serverName string) string {
+	return ThirdPartyRegistrationFilterCriterion(serverName) + `<InitialFilterCriteria>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT>
+      <Group>0</Group>
+      <SessionCase>0</SessionCase>
+    </SPT>
+    <SPT>
+      <Group>0</Group>
+      <SIPHeader>
+        <Header>^P-Asserted-Service$</Header>
+        <Content>^urn:urn-7:3gpp-service\.ims\.icsi\.mcptt$</Content>
+      </SIPHeader>
+    </SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>` + serverName + `</ServerName>
+    <DefaultHandling>1</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+`
 }
 
 func ProvisionMCPTTService(ctx context.Context, env Env, profile string, set RegistrationSet, serverName string) (func(), error) {
@@ -1393,7 +1415,7 @@ func ProvisionMCPTTService(ctx context.Context, env Env, profile string, set Reg
 		return nil, fmt.Errorf("create the MCPTT application server: %w", err)
 	}
 
-	unassign, err := provisionServiceProfile(ctx, cl, profile, set, MCPTTServiceProfile, MCPTTFilterCriteria())
+	unassign, err := provisionServiceProfile(ctx, cl, profile, set, MCPTTServiceProfile, MCPTTFilterCriteria(serverName))
 	if err != nil {
 		_ = cl.DeleteIMSApplicationServer(context.Background(), MCPTTApplicationServer)
 
@@ -1427,15 +1449,20 @@ func RequireIMSRegistrationAcrossProfilePushes(ctx context.Context, env Env, sub
 		return err
 	}
 
-	for _, ifcs := range [][]client.IMSInitialFilterCriterion{nil, MCPTTFilterCriteria()} {
+	as, err := cl.GetIMSApplicationServer(ctx, MCPTTApplicationServer)
+	if err != nil {
+		return fmt.Errorf("get the MCPTT application server: %w", err)
+	}
+
+	for _, ifcs := range []string{"", MCPTTFilterCriteria(as.ServerName)} {
 		if err := cl.UpdateIMSServiceProfile(ctx, MCPTTServiceProfile, &client.UpdateIMSServiceProfileOptions{InitialFilterCriteria: ifcs}); err != nil {
-			return fmt.Errorf("set the %d initial filter criteria of IMS service profile %s: %w", len(ifcs), MCPTTServiceProfile, err)
+			return fmt.Errorf("set the initial filter criteria of IMS service profile %s to %q: %w", MCPTTServiceProfile, ifcs, err)
 		}
 
 		time.Sleep(time.Second)
 
 		if !u.State().Registered {
-			return fmt.Errorf("%s lost its IMS registration after the profile push for %d initial filter criteria", sub.IMSI, len(ifcs))
+			return fmt.Errorf("%s lost its IMS registration after the profile push for initial filter criteria %q", sub.IMSI, ifcs)
 		}
 	}
 

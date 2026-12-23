@@ -72,6 +72,21 @@ Start Ella core with the `--config` flag to specify the path to the configuratio
     - `snapshot-interval` (duration string, optional): Minimum interval between automatic Raft snapshots.
     - `snapshot-threshold` (int, optional): Minimum number of applied log entries between automatic snapshots.
     - `trailing-logs` (int, optional): Number of Raft log entries retained after a snapshot, so a lagging follower can catch up by log replay instead of a full snapshot install. Defaults to the Raft library's default, currently `10240`.
+- `encryption` (object, optional): [Encryption at rest](../explanation/encryption_at_rest.md).
+    - `key` (object, optional): The encryption key. Default: a key file next to the database.
+        - `type` (string, optional): `file` or `pkcs11`. Default `file`.
+        - `file` (object, optional): With `type: file`.
+            - `path` (string, optional): The path to the key file: one line of base64, of at least 32 bytes. Created when absent. Default `encryption.key` in the database's directory.
+        - `pkcs11` (object): With `type: pkcs11`. The key is on an HSM. Not available on the snap. See [Use an HSM](../how_to/use_an_hsm.md).
+            - `library` (string): The absolute path to the HSM's PKCS#11 library.
+            - `token-label` (string): The label of the token. Either `token-label` or `slot` must be set.
+            - `slot` (int): The slot number. Either `token-label` or `slot` must be set.
+            - `pin-file` (string): The path to a file holding the user PIN, on one line.
+            - `key-label` (string): The label of the key.
+            - `mechanism` (string): `aes-gcm`, for an AES-256 key with a check value, or `rsa-oaep`, for an RSA key of 3072 bits or more, with SHA-256. See the [validated HSMs](system_reqs.md#hsms).
+    - `previous-key` (object, optional): The key being replaced, while [changing the encryption key](../how_to/change_the_encryption_key.md), or the key of a backup to restore. Same fields as `key`. Must differ from `key`.
+
+The key file, the `pin-file`, the `previous-key` file and the TLS keys must be mode `0600` or stricter when owned by the user running Ella Core, `0640` or stricter when owned by root. Ella Core refuses to start otherwise.
 
 !!! note
     When you use the Ella Core snap, the configuration file is located at `/var/snap/ella-core/common/core.yaml`. After modifying the configuration file, restart Ella Core with `sudo snap restart ella-core.cored` for the changes to take effect.

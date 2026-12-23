@@ -71,6 +71,13 @@ func handleAttachRequest(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueC
 		return nasreply.Handled()
 	}
 
+	if req.EPSAttachType == eps.AttachTypeEPSEmergency {
+		logger.From(ctx, logger.MmeLog).Info("Attach rejected [emergency attach not supported]")
+		rejectAttach(ctx, m, ue, ueConn, eps.EMMCauseNoSuitableCellsInTrackingArea)
+
+		return nasreply.Handled()
+	}
+
 	// An Attach without verified integrity is replayed to the UE as a HashMME in
 	// the SECURITY MODE COMMAND, so the UE can detect tampering (TS 24.301 §5.4.3.2).
 	ueConn.HashMMERequired = !integrityVerified
@@ -114,9 +121,19 @@ func handleAttachRequest(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueC
 func ingestAttachRequest(ctx context.Context, ue *mme.UeContext, ueConn *mme.UeConn, req *eps.AttachRequest) {
 	ue.SetUESecurityCapability(req.UENetworkCapability, req.MSNetworkCapability, mme.MintAuthProofForAttachRequest())
 	ue.CombinedAttach = req.EPSAttachType == eps.AttachTypeCombined
+	ueConn.SMSOnlyRequested = req.AdditionalUpdateType != nil && req.AdditionalUpdateType.AUTV
+	ue.SetCIoT(mme.DecideCIoT(req.UENetworkCapability, req.AdditionalUpdateType))
 	// The DRX parameter is not modelled by the codec, so it arrives among the
 	// message's preserved elements (TS 24.301 §8.2.4.5).
 	ue.DRXParameter = preservedValue(req.Unrecognized, ieiDRXParameter)
+	ueConn.PowerSavingRequest = mme.PowerSavingRequest{
+		PowerSavingRequest:    req.PowerSavingRequest,
+		ExtendedPeriodicTimer: req.MSNetworkFeatureSupport != nil && *req.MSNetworkFeatureSupport,
+	}
+
+	if req.VoiceDomainPreference != nil {
+		ue.SetUsageSetting(req.VoiceDomainPreference.UsageSetting)
+	}
 
 	// The requested PDN type, APN and transaction identity ride in the PDN
 	// Connectivity Request inside the ESM container; absent or unparsable, the PDN

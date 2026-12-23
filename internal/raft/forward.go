@@ -20,10 +20,7 @@ import (
 )
 
 // Follower-to-leader forwarding preserves write-path parity by sending typed
-// operation intent to the leader, which applies the command, captures the
-// resulting SQLite changeset, and proposes it through Raft. Followers never
-// capture changesets because row-level deltas depend on the exact base state
-// that produced them.
+// operation intent to the leader, which proposes it through Raft as a command.
 
 const (
 	// ProposeForwardPath is the cluster HTTP endpoint a follower POSTs
@@ -51,16 +48,12 @@ const (
 	maxForwardResponseBytes = 64 * 1024
 )
 
-var (
-	appliedIndexWaitMax      = 2 * time.Second
-	appliedIndexPollInterval = 5 * time.Millisecond
-)
+var appliedIndexWaitMax = 2 * time.Second
 
 // ProposeForwardRequest is the JSON envelope a follower sends to the
 // leader's /cluster/internal/propose endpoint. The leader dispatches
 // Operation through its registered op table, re-hydrates Payload into
-// the typed struct the apply function expects, and runs the apply +
-// capture + propose cycle against its own state.
+// the typed struct the apply function expects, and proposes it.
 type ProposeForwardRequest struct {
 	Operation string          `json:"operation"`
 	Payload   json.RawMessage `json:"payload"`
@@ -92,6 +85,32 @@ const (
 	ForwardCodeRoamerDereg     = "roamer_deregistering"
 	ForwardCodeInUse           = "in_use"
 	ForwardCodeSubscriberLimit = "subscriber_limit"
+	ForwardCodeLastPassAdmin   = "last_password_admin"
+	ForwardCodeNoPassword      = "no_password"
+	ForwardCodeUserLimit       = "user_limit"
+	ForwardCodeOIDCDisabled    = "oidc_disabled"
+	ForwardCodeOIDCChanged     = "oidc_changed"
+	ForwardCodeNotLinked       = "oidc_not_linked"
+	ForwardCodeNoUser          = "oidc_no_user"
+	ForwardCodeAmbiguousEmail  = "oidc_ambiguous_email"
+	ForwardCodeNoRole          = "oidc_no_role"
+	ForwardCodeLinkedElsewhere = "oidc_linked_elsewhere"
+	ForwardCodeStateUsed       = "oidc_state_used"
+	ForwardCodeLinkRequired    = "oidc_link_required"
+	ForwardCodeMSISDNInUse     = "msisdn_in_use"
+	ForwardCodePSIConflict     = "psi_conflict"
+	ForwardCodeIMSPeerConflict = "ims_peer_conflict"
+	ForwardCodeIdentityBound   = "node_identity_bound"
+	ForwardCodePoolExhausted   = "ip_pool_exhausted"
+	ForwardCodeNoRows          = "no_rows"
+	ForwardCodeInvalidCommand  = "invalid_command"
+	ForwardCodeRetiredOp       = "retired_operation"
+	ForwardCodeEncryptionInit  = "encryption_initialized"
+	ForwardCodeStaleDataKey    = "stale_data_key"
+	ForwardCodeKeysChanged     = "encryption_keys_changed"
+	ForwardCodeKeyChange       = "cluster_key_change"
+	ForwardCodeEncryptionMigr  = "encryption_migrating"
+	ForwardCodeEmergencyDN     = "emergency_data_network_exists"
 	ForwardCodeTokenConsumed   = "join_token_consumed"      // #nosec G101 -- response code, not a credential
 	ForwardCodeTokenExpired    = "join_token_expired"       // #nosec G101 -- response code, not a credential
 	ForwardCodeTokenNodeMism   = "join_token_node_mismatch" // #nosec G101 -- response code, not a credential
@@ -235,6 +254,8 @@ func (m *Manager) doForwardRequest(ctx context.Context, leaderAddr string, leade
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		m.checkRemovedAnswer(leaderID, resp.StatusCode, resp.Body)
+
 		return nil, resp.StatusCode, decodeForwardError(resp.Body, resp.StatusCode)
 	}
 
@@ -282,30 +303,19 @@ func (m *Manager) waitForLocalApply(ctx context.Context, target uint64) {
 	)
 	defer span.End()
 
-	deadline := time.Now().Add(appliedIndexWaitMax)
+	waitCtx, cancel := context.WithTimeout(ctx, appliedIndexWaitMax)
+	defer cancel()
 
-	for {
-		if m.AppliedIndex() >= target {
-			return
-		}
-
-		if !time.Now().Before(deadline) {
-			span.SetAttributes(attribute.Bool("ella.raft.catch_up_timed_out", true))
-			logger.RaftLog.Warn(
-				"forward operation: follower did not catch up to leader applied index before response",
-				zap.Uint64("target_idx", target),
-				zap.Uint64("local_idx", m.AppliedIndex()),
-			)
-
-			return
-		}
-
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(appliedIndexPollInterval):
-		}
+	if err := m.fsm.WaitApplied(waitCtx, target); err == nil || ctx.Err() != nil {
+		return
 	}
+
+	span.SetAttributes(attribute.Bool("ella.raft.catch_up_timed_out", true))
+	logger.RaftLog.Warn(
+		"forward operation: follower did not catch up to leader applied index before response",
+		zap.Uint64("target_idx", target),
+		zap.Uint64("local_idx", m.AppliedIndex()),
+	)
 }
 
 // classifyForwardDeadline keeps a caller-context expiry from erasing what
@@ -367,6 +377,8 @@ func (m *Manager) LeaderRequest(ctx context.Context, method, path string, body [
 	if err != nil {
 		return nil, err
 	}
+
+	m.checkRemovedAnswer(leaderID, resp.StatusCode, resp.Body)
 
 	return &LeaderResponse{StatusCode: resp.StatusCode, Body: resp.Body}, nil
 }

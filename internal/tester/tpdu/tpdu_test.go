@@ -130,3 +130,15 @@ func mustHex(t *testing.T, s string) []byte {
 
 	return b
 }
+
+func TestEncodeSubmitDialledKeepsTheNumberAsDialled(t *testing.T) {
+	got, err := EncodeSubmitDialled(2, "911", "hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want, _ := hex.DecodeString("0102038119f1000002e834")
+	if !bytes.Equal(got, want) {
+		t.Fatalf("SMS-SUBMIT = % x, want % x", got, want)
+	}
+}

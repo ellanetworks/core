@@ -32,6 +32,8 @@ const (
 	CmdMigrateShared CommandType = 220
 
 	CmdChangesetBatch CommandType = 230
+
+	CmdBatch CommandType = 250
 )
 
 var commandNames = map[CommandType]string{
@@ -45,6 +47,7 @@ var commandNames = map[CommandType]string{
 	CmdDeleteCellPosition:     "DeleteCellPosition",
 	CmdMigrateShared:          "MigrateShared",
 	CmdChangesetBatch:         "ChangesetBatch",
+	CmdBatch:                  "Batch",
 }
 
 func (c CommandType) String() string {
@@ -93,30 +96,16 @@ func NewCommand(cmdType CommandType, payload any) (*Command, error) {
 
 func (c *Command) Label() string {
 	name := c.Type.String()
-	if c.Type == CmdChangesetBatch {
+	if c.Type == CmdBatch {
 		var meta struct {
-			Entries []struct {
-				Operation string `json:"operation"`
-			} `json:"entries"`
+			Commands []struct {
+				Op string `json:"o"`
+			} `json:"c"`
 		}
 
 		if err := json.Unmarshal(c.Payload, &meta); err == nil {
-			return fmt.Sprintf("%s(%d)", name, len(meta.Entries))
+			return fmt.Sprintf("%s(%d)", name, len(meta.Commands))
 		}
-
-		return name
-	}
-
-	if c.Type != CmdChangeset || len(c.Payload) == 0 {
-		return name
-	}
-
-	var meta struct {
-		Operation string `json:"operation"`
-	}
-
-	if err := json.Unmarshal(c.Payload, &meta); err == nil && meta.Operation != "" {
-		return name + "(" + meta.Operation + ")"
 	}
 
 	return name

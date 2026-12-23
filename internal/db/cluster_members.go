@@ -21,35 +21,21 @@ const (
 	DrainStateDrained  = "drained"
 )
 
-const clusterMemberIdentitySchema = 20
-
-func (db *Database) requireIdentitySchemaFor(ctx context.Context, nodeID string) error {
-	if db.appliedSchemaAtLeast(ctx, clusterMemberIdentitySchema) {
-		return nil
-	}
-
-	if _, ok := pki.LegacyNodeID(nodeID); ok {
-		return nil
-	}
-
-	return ErrMigrationPending
-}
-
-const clusterMemberColumnsPreV20 = "nodeID, apiAddress, binaryVersion, drainState, drainUpdatedAt"
-
 const (
-	listClusterMembersSQL        = "SELECT nodeID, amfPointer, displayName, apiAddress, binaryVersion, drainState, drainUpdatedAt FROM " + ClusterMembersTableName + " ORDER BY nodeID ASC"
-	listClusterMembersPreV20SQL  = "SELECT " + clusterMemberColumnsPreV20 + " FROM " + ClusterMembersTableName + " ORDER BY nodeID ASC"
-	getClusterMemberSQL          = "SELECT nodeID, amfPointer, displayName, apiAddress, binaryVersion, drainState, drainUpdatedAt FROM " + ClusterMembersTableName + " WHERE nodeID==?"
-	getClusterMemberPreV20SQL    = "SELECT " + clusterMemberColumnsPreV20 + " FROM " + ClusterMembersTableName + " WHERE nodeID==?"
-	upsertClusterMemberSQL       = "INSERT INTO " + ClusterMembersTableName + " (nodeID, amfPointer, displayName, apiAddress, binaryVersion) VALUES (?, ?, ?, ?, ?) ON CONFLICT(nodeID) DO UPDATE SET amfPointer=excluded.amfPointer, apiAddress=?, binaryVersion=?"
-	upsertClusterMemberPreV20SQL = "INSERT INTO " + ClusterMembersTableName + " (nodeID, raftAddress, apiAddress, binaryVersion) VALUES (?, '', ?, ?) ON CONFLICT(nodeID) DO UPDATE SET apiAddress=?, binaryVersion=?"
-	deleteClusterMemberSQL       = "DELETE FROM " + ClusterMembersTableName + " WHERE nodeID==?"
-	countClusterMembersSQL       = "SELECT COUNT(*) FROM " + ClusterMembersTableName
-	getDrainStateSQL             = "SELECT drainState FROM " + ClusterMembersTableName + " WHERE nodeID==?"
-	setDrainStateSQL             = "UPDATE " + ClusterMembersTableName + " SET drainState=?, drainUpdatedAt=? WHERE nodeID==?"
-	setDisplayNameSQL            = "UPDATE " + ClusterMembersTableName + " SET displayName=? WHERE nodeID==?"
+	listClusterMembersSQL  = "SELECT nodeID, amfPointer, displayName, apiAddress, binaryVersion, drainState, drainUpdatedAt FROM " + ClusterMembersTableName + " ORDER BY nodeID ASC"
+	getClusterMemberSQL    = "SELECT nodeID, amfPointer, displayName, apiAddress, binaryVersion, drainState, drainUpdatedAt FROM " + ClusterMembersTableName + " WHERE nodeID==?"
+	upsertClusterMemberSQL = "INSERT INTO " + ClusterMembersTableName + " (nodeID, amfPointer, displayName, apiAddress, binaryVersion) VALUES (?, ?, ?, ?, ?) ON CONFLICT(nodeID) DO UPDATE SET amfPointer=excluded.amfPointer, apiAddress=?, binaryVersion=?"
+	deleteClusterMemberSQL = "DELETE FROM " + ClusterMembersTableName + " WHERE nodeID==?"
+	countClusterMembersSQL = "SELECT COUNT(*) FROM " + ClusterMembersTableName
+	getDrainStateSQL       = "SELECT drainState FROM " + ClusterMembersTableName + " WHERE nodeID==?"
+	setDrainStateSQL       = "UPDATE " + ClusterMembersTableName + " SET drainState=?, drainUpdatedAt=? WHERE nodeID==?"
+	setDisplayNameSQL      = "UPDATE " + ClusterMembersTableName + " SET displayName=? WHERE nodeID==?"
+
+	listMemberEncryptionKeysSQL = "SELECT nodeID, encryptionKey FROM " + ClusterMembersTableName
+	setMemberEncryptionKeySQL   = "UPDATE " + ClusterMembersTableName + " SET encryptionKey=? WHERE nodeID==?"
 )
+
+const maxEncryptionKeyLength = 255
 
 const (
 	DefaultAMFPointer = 1
@@ -79,12 +65,7 @@ func (db *Database) ListClusterMembers(ctx context.Context) (_ []ClusterMember, 
 	ctx, finish := startDBQuery(ctx, ClusterMembersTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	query, scan := listClusterMembersSQL, scanClusterMember
-	if !db.appliedSchemaAtLeast(ctx, clusterMemberIdentitySchema) {
-		query, scan = listClusterMembersPreV20SQL, scanClusterMemberPreV20
-	}
-
-	members, err := queryAll(ctx, db.reader(), query, scan)
+	members, err := queryAll(ctx, db.reader(), listClusterMembersSQL, scanClusterMember)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
@@ -96,12 +77,7 @@ func (db *Database) GetClusterMember(ctx context.Context, nodeID string) (_ *Clu
 	ctx, finish := startDBQuery(ctx, ClusterMembersTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	query, scan := getClusterMemberSQL, scanClusterMember
-	if !db.appliedSchemaAtLeast(ctx, clusterMemberIdentitySchema) {
-		query, scan = getClusterMemberPreV20SQL, scanClusterMemberPreV20
-	}
-
-	row, err := scan(db.reader().QueryRowContext(ctx, query, nodeID))
+	row, err := scanClusterMember(db.reader().QueryRowContext(ctx, getClusterMemberSQL, nodeID))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -111,6 +87,19 @@ func (db *Database) GetClusterMember(ctx context.Context, nodeID string) (_ *Clu
 	}
 
 	return &row, nil
+}
+
+func (db *Database) LocalNodeDrainEligible(ctx context.Context) (bool, error) {
+	if !db.ClusterEnabled() {
+		return true, nil
+	}
+
+	member, err := db.GetClusterMember(ctx, db.RaftID())
+	if err != nil {
+		return false, err
+	}
+
+	return member.DrainState == "" || member.DrainState == DrainStateActive, nil
 }
 
 func (db *Database) UpsertClusterMember(ctx context.Context, member *ClusterMember) (err error) {
@@ -129,7 +118,12 @@ func (db *Database) DeleteClusterMember(ctx context.Context, nodeID string) (err
 	ctx, finish := startDBQuery(ctx, ClusterMembersTableName, "DELETE")
 	defer func() { finish(err) }()
 
-	_, err = opDeleteClusterMember.Invoke(ctx, db, &nodeIDPayload{Value: pki.NodeID(nodeID)})
+	node, err := payloadNodeID(nodeID)
+	if err != nil {
+		return err
+	}
+
+	_, err = opDeleteClusterMember.Invoke(ctx, db, &nodeIDPayload{Value: node})
 	if err != nil {
 		return err
 	}
@@ -214,20 +208,84 @@ func (db *Database) SetDisplayName(ctx context.Context, nodeID string, name stri
 	return nil
 }
 
+type memberEncryptionKeyPayload struct {
+	NodeID        pki.NodeID `json:"nodeId"`
+	EncryptionKey string     `json:"encryptionKey"`
+}
+
+func (db *Database) ClusterMemberEncryptionKeys(ctx context.Context) (_ map[string]string, err error) {
+	if errors.Is(db.checkOpSchema(encryptionSchema), ErrMigrationPending) {
+		return map[string]string{}, nil
+	}
+
+	ctx, finish := startDBQuery(ctx, ClusterMembersTableName, "SELECT")
+	defer func() { finish(err) }()
+
+	type row struct{ nodeID, key string }
+
+	rows, err := queryAll(ctx, db.reader(), listMemberEncryptionKeysSQL, func(s scanner) (row, error) {
+		var r row
+
+		err := s.Scan(&r.nodeID, &r.key)
+
+		return r, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("query failed: %w", err)
+	}
+
+	keys := make(map[string]string, len(rows))
+	for _, r := range rows {
+		keys[r.nodeID] = r.key
+	}
+
+	return keys, nil
+}
+
+func (db *Database) SetClusterMemberEncryptionKey(ctx context.Context, nodeID string, key string) (err error) {
+	if len(key) > maxEncryptionKeyLength {
+		return fmt.Errorf("encryption key fingerprint is %d bytes, over the %d-byte limit", len(key), maxEncryptionKeyLength)
+	}
+
+	ctx, finish := startDBQuery(ctx, ClusterMembersTableName, "UPDATE")
+	defer func() { finish(err) }()
+
+	node, err := payloadNodeID(nodeID)
+	if err != nil {
+		return err
+	}
+
+	_, err = opSetMemberEncryptionKey.Invoke(ctx, db, &memberEncryptionKeyPayload{NodeID: node, EncryptionKey: key})
+
+	return err
+}
+
+func (db *Database) applySetMemberEncryptionKey(ctx context.Context, p *memberEncryptionKeyPayload) (any, error) {
+	if len(p.EncryptionKey) > maxEncryptionKeyLength {
+		return nil, invalidCommand(fmt.Errorf("encryption key fingerprint is %d bytes, over the %d-byte limit", len(p.EncryptionKey), maxEncryptionKeyLength))
+	}
+
+	res, err := db.runner(ctx).ExecContext(ctx, setMemberEncryptionKeySQL, p.EncryptionKey, string(p.NodeID))
+	if err != nil {
+		return nil, fmt.Errorf("query failed: %w", err)
+	}
+
+	rowsAffected, err := res.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("rows affected: %w", err)
+	}
+
+	if rowsAffected == 0 {
+		return nil, ErrNotFound
+	}
+
+	return nil, nil
+}
+
 func scanClusterMember(row scanner) (ClusterMember, error) {
 	var v ClusterMember
 
 	if err := row.Scan(&v.NodeID, &v.AMFPointer, &v.DisplayName, &v.APIAddress, &v.BinaryVersion, &v.DrainState, &v.DrainUpdatedAt); err != nil {
-		return ClusterMember{}, err
-	}
-
-	return v, nil
-}
-
-func scanClusterMemberPreV20(row scanner) (ClusterMember, error) {
-	var v ClusterMember
-
-	if err := row.Scan(&v.NodeID, &v.APIAddress, &v.BinaryVersion, &v.DrainState, &v.DrainUpdatedAt); err != nil {
 		return ClusterMember{}, err
 	}
 

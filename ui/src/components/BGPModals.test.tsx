@@ -227,11 +227,9 @@ describe("EditBGPPeerModal", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers no Clear button when the peer has no password", () => {
+  it("disables the Clear button when the peer has no password", () => {
     renderEdit({ hasPassword: false });
-    expect(
-      screen.queryByRole("button", { name: "Clear" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
     expect(field(/Password/)).toHaveAttribute("placeholder", "Optional");
   });
 

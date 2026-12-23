@@ -45,13 +45,47 @@ func (m *MME) NotifyDownlinkData(ctx context.Context, imsi string, ebi uint8, ca
 		return nil
 	}
 
+	if p := m.LookupPDN(ue, ebi); p != nil && p.ControlPlaneOnly {
+		if m.holdUntilReleased(ue, req, nil) {
+			return nil
+		}
+
+		if ue.Connected() {
+			m.BindControlPlaneSessions(ctx, ue)
+
+			return nil
+		}
+	}
+
 	arm := func() error { return ue.beginPaging(req) }
 
-	if err := m.page(ctx, ue, arm); err != nil && !errors.Is(err, errPagingSkipped) {
+	err := m.page(ctx, ue, arm)
+	if errors.Is(err, errUEUnreachable) {
+		m.reportUnreachable(ctx, ue, ebi)
+
+		return nil
+	}
+
+	if err != nil && !errors.Is(err, errPagingSkipped) {
 		return err
 	}
 
 	return nil
+}
+
+func (m *MME) reportUnreachable(ctx context.Context, ue *UeContext, ebi uint8) {
+	imsi := ue.imsiOrEmpty()
+
+	logger.From(ctx, logger.MmeLog).Info("not paging: the UE is in power saving mode", logger.SUPIFromIMSI(imsi))
+
+	if m.Session == nil {
+		return
+	}
+
+	if err := m.Session.HandleEPSPagingFailure(ctx, imsi, ebi, models.EPSPagingUENotResponding); err != nil {
+		logger.From(ctx, logger.MmeLog).Warn("failed to suppress downlink notification for a UE in power saving mode",
+			logger.SUPIFromIMSI(imsi), zap.Uint8("ebi", ebi), zap.Error(err))
+	}
 }
 
 func (m *MME) releaseForErrorIndication(ctx context.Context, ue *UeContext, req *MTRequest) {
@@ -72,6 +106,7 @@ func (m *MME) ResumeDeferredServiceRequest(ctx context.Context, ue *UeContext) {
 	arm := func() error { return ue.beginPaging(req) }
 
 	if err := m.page(ctx, ue, arm); err != nil && !errors.Is(err, errPagingSkipped) {
+		ue.controlPlaneDownlink.take()
 		logger.From(ctx, logger.MmeLog).Warn("could not page the UE after releasing S1 for a GTP-U Error Indication",
 			logger.SUPI(ue.Supi().String()), zap.Error(err))
 	}
@@ -79,6 +114,8 @@ func (m *MME) ResumeDeferredServiceRequest(ctx context.Context, ue *UeContext) {
 
 func (m *MME) DropDeferredServiceRequest(ctx context.Context, ue *UeContext) {
 	req := ue.takeDeferredServiceRequest()
+	ue.controlPlaneDownlink.take()
+
 	if req == nil || req.Ebi == 0 || m.Session == nil {
 		return
 	}
@@ -102,12 +139,17 @@ func (m *MME) sendPage(ctx context.Context, ue *UeContext, arm func() error, sup
 	m.mu.RLock()
 
 	skip := ue.Connected() || ue.paging.guard.Active()
+	asleep := ue.Asleep()
 	imsi := ue.imsiOrEmpty()
 
 	m.mu.RUnlock()
 
 	if skip {
 		return errPagingSkipped
+	}
+
+	if asleep {
+		return errUEUnreachable
 	}
 
 	paging, err := m.buildPaging(ctx, ue)
@@ -158,7 +200,7 @@ func (m *MME) armPaging(ctx context.Context, ue *UeContext, pdu []byte) {
 		return
 	}
 
-	ue.paging.guard.ArmWith(m.pagingCfg,
+	ue.paging.guard.ArmWith(m.pagingCfgFor(ue),
 		func(attempt int32) { m.retransmitPaging(link, ue, pdu, attempt) },
 		func() { m.abandonPaging(link, ue, pagingAttempt) })
 }
@@ -217,6 +259,8 @@ func (m *MME) abandonPaging(link trace.SpanContext, ue *UeContext, attempt uint6
 
 	logger.From(ctx, logger.MmeLog).Info("paging unanswered, abandoning procedure", logger.SUPIFromIMSI(imsi))
 
+	ue.controlPlaneDownlink.take()
+
 	if m.Session == nil {
 		return
 	}
@@ -253,15 +297,30 @@ func (m *MME) buildPaging(ctx context.Context, ue *UeContext) (*s1ap.Paging, err
 		mtmsi = ue.OldTmsi().Uint32()
 	}
 
-	return &s1ap.Paging{
-		UEIdentityIndexValue: s1ap.Ptr(ueIdentityIndex(ue.imsiOrEmpty())),
-		UEPagingID:           &s1ap.UEPagingID{STMSI: &s1ap.STMSI{MMEC: s1ap.MMECode(mmeCode), MTMSI: s1ap.MTMSI(mtmsi)}},
-		CNDomain:             s1ap.Ptr(s1ap.CNDomainPS),
-		TAIList:              taiList,
+	nbIoT := ue.NBIoT()
+	edrx := ue.pagingExtendedDRX()
+
+	paging := &s1ap.Paging{
+		UEIdentityIndexValue:         s1ap.Ptr(ueIdentityIndex(ue.imsiOrEmpty())),
+		UEPagingID:                   &s1ap.UEPagingID{STMSI: &s1ap.STMSI{MMEC: s1ap.MMECode(mmeCode), MTMSI: s1ap.MTMSI(mtmsi)}},
+		CNDomain:                     s1ap.Ptr(s1ap.CNDomainPS),
+		TAIList:                      taiList,
+		ExtendedUEIdentityIndexValue: s1ap.Ptr(extendedUEIdentityIndex(ue.imsiOrEmpty())),
 		// Replay the eNB-reported paging capability so it can apply paging
 		// optimisations (TS 36.413 §9.1.6.1); omitted when none was reported.
-		UERadioCapabilityForPaging: ue.RadioCapabilityForPaging,
-	}, nil
+		UERadioCapabilityForPaging: ue.currentRadioCapabilityForPaging(),
+		PagingeDRXInformation:      pagingEDRXInformation(edrx, nbIoT),
+		NBIoTPagingeDRXInformation: nbIoTPagingEDRXInformation(edrx, nbIoT),
+		NBIoTPagingDRX:             nbIoTPagingDRX(ue.PowerSaving().NBS1DRX, nbIoT),
+		AssistanceDataForPaging:    ue.pagingAssistance(),
+		CEModeBRestricted:          ue.CEModeBRestricted(),
+	}
+
+	if nbIoT {
+		paging.NBIoTUEIdentityIndexValue = s1ap.Ptr(nbIoTUEIdentityIndex(ue.imsiOrEmpty()))
+	}
+
+	return paging, nil
 }
 
 // ueIdentityIndex is the 10-bit UE Identity Index Value that selects the paging
@@ -277,6 +336,7 @@ func ueIdentityIndex(imsi string) uint16 {
 // are snapshotted under the lock so the blocking writes happen without holding it.
 func (m *MME) pageRadios(ctx context.Context, ue *UeContext, b []byte) {
 	area := ue.RegistrationArea()
+	ctx = withPagedUE(ctx, ue)
 
 	m.mu.RLock()
 	conns := make([]S1APWriter, 0, m.reg.CountConnected())
@@ -464,4 +524,10 @@ func (m *MME) CancelBufferedLPPa(supi etsi.SUPI, measID int64) {
 	}
 
 	ue.ClearLPPaBufferedIf(measID)
+}
+
+func extendedUEIdentityIndex(imsi string) s1ap.ExtendedUEIdentityIndexValue {
+	n, _ := strconv.ParseUint(imsi, 10, 64)
+
+	return s1ap.ExtendedUEIdentityIndexValue(n % 16384)
 }

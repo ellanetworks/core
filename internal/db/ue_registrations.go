@@ -12,8 +12,6 @@ import (
 
 const UERegistrationsTableName = "ue_registrations"
 
-const ueRegistrationsSchema = 21
-
 const (
 	UERegistrationTypeMME           = "mme"
 	UERegistrationTypeAMF3GPPAccess = "amf-3gpp-access"
@@ -139,10 +137,6 @@ func (db *Database) ListAllUERegistrations(ctx context.Context) (_ []UERegistrat
 	ctx, finish := startDBQuery(ctx, UERegistrationsTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	if !db.appliedSchemaAtLeast(ctx, ueRegistrationsSchema) {
-		return nil, nil
-	}
-
 	regs, err := queryAll(ctx, db.reader(), listAllUERegistrationsSQL, scanUERegistration)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
@@ -155,7 +149,7 @@ func (db *Database) ListActiveUERegistrations(ctx context.Context, imsis []strin
 	ctx, finish := startDBQuery(ctx, UERegistrationsTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	if len(imsis) == 0 || !db.appliedSchemaAtLeast(ctx, ueRegistrationsSchema) {
+	if len(imsis) == 0 {
 		return nil, nil
 	}
 
@@ -174,13 +168,7 @@ func (db *Database) nextUERegistrationVersion(ctx context.Context) (int64, error
 		return 0, fmt.Errorf("query failed: %w", err)
 	}
 
-	next := version + 1
-
-	if db.raftManager != nil {
-		next = max(next, int64(db.raftManager.AppliedIndex())+1)
-	}
-
-	return next, nil
+	return max(version+1, applyIndexFloor(ctx, db)), nil
 }
 
 func (db *Database) applyRegisterUE(ctx context.Context, p *registerUEPayload) (any, error) {
@@ -235,6 +223,41 @@ func (db *Database) applyRegisterUE(ctx context.Context, p *registerUEPayload) (
 	return version, nil
 }
 
+func (db *Database) registerUEUnchanged(ctx context.Context, p *registerUEPayload) (any, bool, error) {
+	tx, err := db.reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, false, err
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	existing, err := scanUERegistration(tx.QueryRowContext(ctx, getUERegistrationSQL, p.Imsi, p.Type))
+	if err != nil {
+		return nil, false, err
+	}
+
+	if existing.NodeID != p.NodeID || existing.Purged || existing.Version == 0 {
+		return nil, false, nil
+	}
+
+	if p.Cancel != "" {
+		other, err := scanUERegistration(tx.QueryRowContext(ctx, getUERegistrationSQL, p.Imsi, p.Cancel))
+		if err == nil && !other.Purged {
+			return nil, false, nil
+		}
+
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, false, err
+		}
+	}
+
+	if _, err := db.getOwnSubscriber(ctx, tx, p.Imsi); err != nil {
+		return nil, false, err
+	}
+
+	return existing.Version, true, nil
+}
+
 func (db *Database) applyPurgeUERegistration(ctx context.Context, p *purgeUERegistrationPayload) (any, error) {
 	next, err := db.nextUERegistrationVersion(ctx)
 	if err != nil {
@@ -247,18 +270,10 @@ func (db *Database) applyPurgeUERegistration(ctx context.Context, p *purgeUERegi
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
-	if !db.appliedSchemaAtLeast(ctx, roamingSchema) {
-		return nil, nil
-	}
-
 	return nil, db.deleteVisitorIfUnregistered(ctx, p.Imsi)
 }
 
 func (db *Database) purgeUERegistrationsByNode(ctx context.Context, nodeID string) error {
-	if !db.appliedSchemaAtLeast(ctx, ueRegistrationsSchema) {
-		return nil
-	}
-
 	next, err := db.nextUERegistrationVersion(ctx)
 	if err != nil {
 		return err

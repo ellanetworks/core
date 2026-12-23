@@ -76,10 +76,38 @@ func (p *PCF) AA(ctx context.Context, id diameter.Identity, req *diameter.Messag
 		return rx.NewAnswer(req, id, tgpp.Result{Code: diameter.ResultUnknownSessionID}, features)
 	}
 
+	ue := r.FramedIPAddress
+	if !ue.IsValid() {
+		ue = r.FramedIPv6Address
+	}
+
 	af := tgpp.ParseEnvelope(req).Origin
 	s := &rxSession{id: sessionID, host: af.OriginHost, realm: af.OriginRealm, actions: r.SpecificActions, components: make(map[uint32]rx.MediaComponent), rules: make(map[flowKey]smf.PCCRule)}
 
 	p.mu.Lock()
+
+	emergencyDN := false
+	a := p.boundIMSAssociationLocked(ue, r.CalledStationID)
+
+	if a != nil {
+		emergencyDN = a.context.Emergency
+	}
+
+	if a != nil && !emergencyDN && emergencyServiceURN(r.ServiceURN) {
+		p.mu.Unlock()
+		p.log.Info("Rx session refused: emergency session outside the emergency data network", zap.String("session", sessionID), zap.String("service_urn", r.ServiceURN))
+
+		return rx.NewAnswer(req, id, tgpp.Experimental(tgpp.ResultRequestedServiceNotAuthorized), features)
+	}
+
+	if emergencyDN && !emergencyServiceURN(r.ServiceURN) {
+		p.mu.Unlock()
+		p.log.Info("Rx session refused: not an emergency session on the emergency data network", zap.String("session", sessionID), zap.String("service_urn", r.ServiceURN))
+
+		return rx.NewAnswer(req, id, tgpp.Experimental(tgpp.ResultUnauthorizedNonEmergencySession), features)
+	}
+
+	s.service.emergency = emergencyDN
 	err = p.applyServiceInfoLocked(s, r)
 	p.mu.Unlock()
 
@@ -88,16 +116,22 @@ func (p *PCF) AA(ctx context.Context, id diameter.Identity, req *diameter.Messag
 		return rx.NewAnswer(req, id, tgpp.Experimental(tgpp.ResultFilterRestrictions), features)
 	}
 
-	ue := r.FramedIPAddress
-	if !ue.IsValid() {
-		ue = r.FramedIPv6Address
-	}
-
 	if !p.bindRx(s, ue, r.CalledStationID) {
 		return p.notHosted(ctx, req, id, ue, features)
 	}
 
 	p.log.Debug("Rx session opened", zap.String("session", sessionID), zap.Stringer("ue", ue), zap.String("af", af.OriginHost))
+
+	if s.service.emergency && r.AFRequestedData&rx.AFRequestedEPCLevelIdentities != 0 {
+		ids, equipment := p.identitiesOf(ctx, s)
+
+		ans, err := rx.NewAAAnswer(req, id, rx.AAAnswer{Result: tgpp.Result{Code: diameter.ResultSuccess}, Features: features, SubscriptionIDs: ids, UserEquipmentInfo: equipment})
+		if err != nil {
+			return rx.NewErrorAnswer(req, id, err, 0)
+		}
+
+		return ans
+	}
 
 	return p.aaAnswer(req, id, features)
 }

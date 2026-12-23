@@ -113,7 +113,7 @@ func (amf *AMF) TransferN1N2Message(ctx context.Context, supi etsi.SUPI, req mod
 		return "", fmt.Errorf("error getting operator info: %v", err)
 	}
 
-	kgnb, ueSecCap := ue.Kgnb(), ue.UESecCap()
+	ueSecCap := ue.UESecCap()
 
 	n2Setup := ueConn.N2Setup(N2SetupInitialContext)
 
@@ -142,7 +142,6 @@ func (amf *AMF) TransferN1N2Message(ctx context.Context, supi etsi.SUPI, req mod
 			ambr.Uplink,
 			ambr.Downlink,
 			ue.AllowedNssai(),
-			kgnb,
 			ue.RadioCapability(),
 			ue.RadioCapabilityForPaging,
 			ueSecCap,
@@ -201,10 +200,27 @@ func (amf *AMF) connOrPage(ctx context.Context, ue *UeContext, req models.N1N2Me
 // (HIGHER_PRIORITY_REQUEST_ONGOING, TS 29.518 §6.1.7.3).
 func (amf *AMF) storeN1N2AndPage(ctx context.Context, ue *UeContext, req models.N1N2MessageTransferRequest) (models.N1N2MessageTransferCause, error) {
 	if err := guardIdlePaging(ue); err != nil {
+		if errors.Is(err, errUEUnreachable) {
+			amf.reportUnreachable(ctx, ue, req)
+		}
+
 		return "", err
 	}
 
 	return amf.pageIdleUE(ctx, ue, &MTRequest{Req: req})
+}
+
+func (amf *AMF) reportUnreachable(ctx context.Context, ue *UeContext, req models.N1N2MessageTransferRequest) {
+	logger.From(ctx, logger.AmfLog).Info("not paging: the UE is in MICO mode", logger.SUPI(ue.Supi().String()))
+
+	if amf.Session == nil || req.PduSessionID == 0 {
+		return
+	}
+
+	if err := amf.Session.HandleN1N2TransferFailure(ctx, ue.Supi(), req.PduSessionID, models.N1N2UENotResponding); err != nil {
+		logger.From(ctx, logger.AmfLog).Warn("failed to suppress downlink notification for a UE in MICO mode",
+			logger.SUPI(ue.Supi().String()), logger.PDUSessionID(req.PduSessionID), zap.Error(err))
+	}
 }
 
 func (amf *AMF) pageForSessionSignalling(ctx context.Context, ue *UeContext, pduSessionID uint8) {
@@ -515,7 +531,6 @@ func (amf *AMF) N2MessageTransferOrPage(ctx context.Context, supi etsi.SUPI, req
 		ambr.Uplink,
 		ambr.Downlink,
 		ue.AllowedNssai(),
-		ue.kgnb,
 		ue.RadioCapability(),
 		ue.RadioCapabilityForPaging,
 		ue.ueSecurityCapability,
@@ -658,10 +673,10 @@ func (amf *AMF) nextLCSCorrelationID() []byte {
 	return id
 }
 
-func (amf *AMF) SessionDropped(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, ref string, n2Transfer []byte) {
+func (amf *AMF) SMContextStatusNotifyRelease(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, ref string, n2Transfer []byte) {
 	ctx, span := tracer.Start(
 		ctx,
-		"amf/session_dropped",
+		"amf/sm_context_status_notify_release",
 		trace.WithAttributes(
 			attrs.SUPI(supi.String()),
 			attrs.PDUSessionID(pduSessionID),
@@ -675,13 +690,13 @@ func (amf *AMF) SessionDropped(ctx context.Context, supi etsi.SUPI, pduSessionID
 	}
 
 	if !ue.DeleteSmContextRef(pduSessionID, ref) {
-		logger.From(ctx, logger.AmfLog).Debug("ignoring a transfer report for a session this AMF no longer routes",
+		logger.From(ctx, logger.AmfLog).Debug("ignoring an SM context release notification for an SM context this AMF no longer holds",
 			logger.SUPI(supi.String()), logger.PDUSessionID(pduSessionID), zap.String("ref", ref))
 
 		return
 	}
 
-	logger.From(ctx, logger.AmfLog).Info("PDU session moved to EPS; dropping the 5GS routing context",
+	logger.From(ctx, logger.AmfLog).Info("SM context released by the SMF; dropping it",
 		logger.SUPI(supi.String()), logger.PDUSessionID(pduSessionID))
 
 	if n2Transfer == nil {

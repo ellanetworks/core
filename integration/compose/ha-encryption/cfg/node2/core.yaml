@@ -1,0 +1,24 @@
+logging:
+  system:
+    level: "debug"
+    output: "stdout"
+  audit:
+    output: "stdout"
+db:
+  path: "/data/ella.db"
+interfaces:
+  n2:
+    address: "10.100.0.12"
+    port: 38412
+  n3:
+    name: "n3"
+  n6:
+    name: "n6"
+  api:
+    address: "10.100.0.12"
+    port: 5002
+datapath:
+  attach-mode: "xdp-generic"
+cluster:
+  bind-address: "10.100.0.12:7000"
+  peers:

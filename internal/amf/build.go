@@ -265,16 +265,22 @@ func BuildRegistrationAccept(
 
 	equivalentPLMNs := nas.PLMNList{{MCC: equivalentPlmnID.Mcc, MNC: equivalentPlmnID.Mnc}}
 
-	t3512, err := nas.GPRSTimer3FromDuration(amfInstance.T3512Value)
+	t3512, err := nas.GPRSTimer3FromDuration(amfInstance.periodicRegistrationTimer(ue))
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode T3512: %w", err)
 	}
 
+	grant := ue.powerSavingGrantSnapshot()
+
 	m := &fgs.RegistrationAccept{
-		RegistrationResult: fgs.RegistrationResult3GPP,
-		SMSAllowed:         ue.SMSOverNAS(),
-		EquivalentPLMNs:    equivalentPLMNs,
-		T3512:              &t3512,
+		RegistrationResult:    fgs.RegistrationResult3GPP,
+		SMSAllowed:            ue.SMSOverNAS(),
+		EquivalentPLMNs:       equivalentPLMNs,
+		T3512:                 &t3512,
+		MICOIndication:        grant.MICOIndication,
+		T3324:                 grant.T3324,
+		NegotiatedExtendedDRX: grant.ExtendedDRX,
+		NegotiatedNBN1DRX:     grant.NBN1DRX,
 	}
 
 	if guti != etsi.InvalidGUTI5G {
@@ -320,14 +326,20 @@ func BuildRegistrationAccept(
 	amfInstance.reregistrationFulfilled(ue)
 
 	if nfs := amfInstance.NetworkFeatureSupport(); nfs.Enable {
+		emc := nfs.Emc
+		if ue.EmergencySupported() {
+			emc = emcSupportedInNR
+		}
+
 		m.NetworkFeatureSupport = &fgs.NetworkFeatureSupport{
 			IMSVoPS3GPP: ue.IMSVoPS(),
-			EMC:         nfs.Emc,
+			EMC:         emc,
 			EMF:         nfs.Emf,
 			MPSI:        nfs.Mpsi != 0,
 			HasOctet4:   true,
 			EMCN3:       nfs.EmcN3 != 0,
 			MCSI:        nfs.Mcsi != 0,
+			CPCIoT5G:    ue.CIoT().ControlPlane,
 		}
 	}
 

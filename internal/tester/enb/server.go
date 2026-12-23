@@ -10,8 +10,10 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/ellanetworks/core/internal/tester/air"
 	"github.com/ellanetworks/core/internal/tester/gnb"
 	"github.com/ellanetworks/core/internal/tester/logger"
+	"github.com/ellanetworks/core/nas/fgs"
 	"github.com/ellanetworks/core/ngap"
 	"github.com/ellanetworks/core/sctp"
 	"go.uber.org/zap"
@@ -23,7 +25,9 @@ const n2DialTimeout = 2 * time.Second
 
 type NgeNB struct {
 	*gnb.GnodeB
-	EnbID string
+	EnbID   string
+	CEModeB bool
+	LTEM    bool
 }
 
 func Start(
@@ -38,6 +42,39 @@ func Start(
 	coreN2Address string,
 	enbN2Address string,
 	enbN3Address string,
+) (*NgeNB, error) {
+	return start(EnbID, MCC, MNC, SST, SD, DNN, TAC, Name, coreN2Address, enbN2Address, enbN3Address, false)
+}
+
+func StartNBIoT(
+	EnbID string,
+	MCC string,
+	MNC string,
+	SST int32,
+	SD string,
+	DNN string,
+	TAC string,
+	Name string,
+	coreN2Address string,
+	enbN2Address string,
+	enbN3Address string,
+) (*NgeNB, error) {
+	return start(EnbID, MCC, MNC, SST, SD, DNN, TAC, Name, coreN2Address, enbN2Address, enbN3Address, true)
+}
+
+func start(
+	EnbID string,
+	MCC string,
+	MNC string,
+	SST int32,
+	SD string,
+	DNN string,
+	TAC string,
+	Name string,
+	coreN2Address string,
+	enbN2Address string,
+	enbN3Address string,
+	nbIoT bool,
 ) (*NgeNB, error) {
 	rem, err := sctp.ResolveSCTPAddr("sctp", coreN2Address)
 	if err != nil {
@@ -79,6 +116,10 @@ func Start(
 			return nil, fmt.Errorf("could not listen on GTP-U UDP address %s: %v", enbN3Address, err)
 		}
 
+		if err := n3Conn.SetReadBuffer(gnb.N3ReadBufferBytes); err != nil {
+			return nil, fmt.Errorf("could not size the GTP-U receive buffer: %v", err)
+		}
+
 		enbN3IPAddress, err = netip.ParseAddr(enbN3Address)
 		if err != nil {
 			return nil, fmt.Errorf("could not parse eNB N3 IP address: %v", err)
@@ -115,6 +156,7 @@ func Start(
 		Sst:   ngeNB.SST,
 		Tac:   ngeNB.TAC,
 		Name:  ngeNB.Name,
+		NBIoT: nbIoT,
 	}
 
 	pdu, err := BuildNGSetupRequest(opts)
@@ -139,6 +181,10 @@ func Start(
 	return ngeNB, nil
 }
 
+func (n *NgeNB) RAT() air.RAT {
+	return air.RATEUTRA
+}
+
 func (n *NgeNB) SendInitialUEMessage(nasPDU []byte, ranUENGAPID int64, guti5G []byte, cause ngap.RRCEstablishmentCause) error {
 	selMcc, selMnc := n.SelectedPLMN(ranUENGAPID)
 
@@ -153,11 +199,20 @@ func (n *NgeNB) SendInitialUEMessage(nasPDU []byte, ranUENGAPID int64, guti5G []
 		NasPDU:                nasPDU,
 		Guti5g:                guti5G,
 		RRCEstablishmentCause: cause,
+		CEModeB:               n.CEModeB,
+		LTEM:                  n.LTEM,
+		NoUEContextRequest:    isControlPlaneServiceRequest(nasPDU),
 	}
 
 	pkt, err := BuildInitialUEMessage(opts)
 	if err != nil {
 		return fmt.Errorf("couldn't build InitialUEMessage: %v", err)
+	}
+
+	if u, err := n.LoadUE(ranUENGAPID); err == nil {
+		if k, ok := u.(air.ASKeyHolder); ok {
+			k.NoteInitialNAS(nasPDU)
+		}
 	}
 
 	err = n.SendToRan(pkt, gnb.NGAPProcedureInitialUEMessage)
@@ -212,4 +267,21 @@ func (n *NgeNB) sendUplinkNASTransport(opts *UplinkNasTransportOpts) error {
 	}
 
 	return n.SendMessage(pdu, gnb.NGAPProcedureUplinkNASTransport)
+}
+
+func isControlPlaneServiceRequest(nasPDU []byte) bool {
+	plain := nasPDU
+
+	if sht, err := fgs.PeekSecurityHeaderType(nasPDU); err == nil && sht != fgs.SHTPlain {
+		spm, err := fgs.ParseSecurityProtectedMessage(nasPDU)
+		if err != nil {
+			return false
+		}
+
+		plain = spm.UnverifiedPayload
+	}
+
+	mt, err := fgs.PeekMessageType(plain)
+
+	return err == nil && mt == fgs.MsgControlPlaneServiceRequest
 }

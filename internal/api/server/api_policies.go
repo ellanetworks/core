@@ -192,7 +192,7 @@ func validatePreemption(capability, vulnerability *string) error {
 
 func checkPreemptionPriority(p *db.Policy) error {
 	if p.Arp == noPriorityARP && (p.PreemptionCapability == models.PreemptionCapabilityMayPreempt || p.PreemptionVulnerability == models.PreemptionVulnerabilityPreemptable) {
-		return fmt.Errorf("arp %d means no priority on 4G, where pre-emption is ignored; use not_preempt and not_preemptable, or an arp between 1 and 14", noPriorityARP)
+		return fmt.Errorf("arp %d means no priority on 4G, where pre-emption is ignored; use not_preempt and not_preemptable, or an arp between 2 and 14", noPriorityARP)
 	}
 
 	return nil
@@ -241,7 +241,7 @@ func isValid5Qi(var5qi int32) bool {
 }
 
 func isValidArp(arp int32) bool {
-	return arp >= 1 && arp <= 15
+	return arp >= db.LowestPolicyARP && arp <= 15
 }
 
 func validateRemotePrefix(prefix *string) error {
@@ -671,6 +671,11 @@ func CreatePolicy(dbInstance *db.Database, imsProfiles IMSProfileNotifier) http.
 			return
 		}
 
+		if dataNetwork.Emergency {
+			writeError(r.Context(), w, http.StatusConflict, "Data network "+dataNetwork.Name+" serves emergency calls; policies cannot use it", nil, logger.APILog)
+			return
+		}
+
 		if err := checkIMSSignalling5QI(dataNetwork, createPolicyParams.Var5qi); err != nil {
 			writeError(r.Context(), w, http.StatusBadRequest, err.Error(), nil, logger.APILog)
 			return
@@ -813,6 +818,11 @@ func UpdatePolicy(dbInstance *db.Database, imsProfiles IMSProfileNotifier) http.
 			return
 		}
 
+		if dataNetwork.Emergency {
+			writeError(r.Context(), w, http.StatusConflict, "Data network "+dataNetwork.Name+" serves emergency calls; policies cannot use it", nil, logger.APILog)
+			return
+		}
+
 		if err := checkIMSSignalling5QI(dataNetwork, updatePolicyParams.Var5qi); err != nil {
 			writeError(r.Context(), w, http.StatusBadRequest, err.Error(), nil, logger.APILog)
 			return
@@ -892,7 +902,7 @@ func validatePolicyParams(p CreatePolicyParams) error {
 	case !isValid5Qi(p.Var5qi):
 		return errors.New("invalid Var5qi format - must be an integer associated with a non-GBR 5QI")
 	case !isValidArp(p.Arp):
-		return errors.New("invalid arp format - must be an integer between 1 and 15")
+		return errors.New("invalid arp format - must be an integer between 2 and 15; 1 is reserved for emergency sessions")
 	}
 
 	if err := validatePreemption(p.PreemptionCapability, p.PreemptionVulnerability); err != nil {
@@ -929,7 +939,7 @@ func validateUpdatePolicyParams(p UpdatePolicyParams) error {
 	case !isValid5Qi(p.Var5qi):
 		return errors.New("invalid Var5qi format - must be an integer associated with a non-GBR 5QI")
 	case !isValidArp(p.Arp):
-		return errors.New("invalid arp format - must be an integer between 1 and 15")
+		return errors.New("invalid arp format - must be an integer between 2 and 15; 1 is reserved for emergency sessions")
 	}
 
 	if err := validatePreemption(p.PreemptionCapability, p.PreemptionVulnerability); err != nil {

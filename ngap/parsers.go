@@ -26,6 +26,7 @@ var messageParsers = []messageParser{
 		_, err := ParseUplinkRANConfigurationTransfer(v)
 		return err
 	}},
+	{"ParseConnectionEstablishmentIndication", func(v []byte) error { _, err := ParseConnectionEstablishmentIndication(v); return err }},
 	{"ParseDownlinkNASTransport", func(v []byte) error { _, err := ParseDownlinkNASTransport(v); return err }},
 	{"ParseInitialUEMessage", func(v []byte) error { _, err := ParseInitialUEMessage(v); return err }},
 	{"ParseInitialContextSetupRequest", func(v []byte) error { _, err := ParseInitialContextSetupRequest(v); return err }},

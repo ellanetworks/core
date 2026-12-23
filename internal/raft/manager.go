@@ -23,7 +23,6 @@ import (
 	"github.com/hashicorp/raft"
 	autopilot "github.com/hashicorp/raft-autopilot"
 	raftboltdb "github.com/hashicorp/raft-boltdb/v2"
-	"go.etcd.io/bbolt"
 	bbolterrors "go.etcd.io/bbolt/errors"
 	"go.uber.org/zap"
 )
@@ -145,6 +144,10 @@ type Manager struct {
 	clusterTimeouts   raft.ReloadableConfig
 
 	leaderClient *leaderHTTPClient
+	probeClient  *leaderHTTPClient
+
+	removed     chan struct{}
+	removedOnce sync.Once
 
 	discoveryPending atomic.Bool
 
@@ -217,18 +220,14 @@ func NewManager(_ context.Context, cfg ClusterConfig, applier Applier, dataDir s
 	boltPath := filepath.Join(raftDir, "raft.db")
 
 	var (
-		boltStore     *raftboltdb.BoltStore
+		boltStore     *compactingStore
 		snapshotStore raft.SnapshotStore
 	)
 
 	err = osutil.WithTightUmask(func() error {
 		var bsErr error
 
-		boltStore, bsErr = raftboltdb.New(raftboltdb.Options{
-			Path:        boltPath,
-			NoSync:      false,
-			BoltOptions: &bbolt.Options{Timeout: boltOpenTimeout},
-		})
+		boltStore, bsErr = openCompactingStore(boltPath)
 		if bsErr != nil {
 			if errors.Is(bsErr, bbolterrors.ErrTimeout) {
 				return fmt.Errorf("create bolt store at %s: timed out after %s waiting for the file lock: %w", boltPath, boltOpenTimeout, bsErr)
@@ -375,6 +374,7 @@ func NewManager(_ context.Context, cfg ClusterConfig, applier Applier, dataDir s
 		leaderLoopDone: make(chan struct{}),
 		leaderChanged:  make(chan struct{}),
 		shutdownCh:     make(chan struct{}),
+		removed:        make(chan struct{}),
 		clusterTimeouts: raft.ReloadableConfig{
 			TrailingLogs:      raftConfig.TrailingLogs,
 			SnapshotInterval:  raftConfig.SnapshotInterval,
@@ -408,6 +408,8 @@ func NewManager(_ context.Context, cfg ClusterConfig, applier Applier, dataDir s
 
 	if singleServer {
 		warnOnMultiServerStandaloneState(r, raftID, raftDir)
+	} else {
+		go m.watchRemoval()
 	}
 
 	go m.monitorLeadership()
@@ -554,6 +556,23 @@ func (m *Manager) ApplyBytes(data []byte, timeout time.Duration) (*ProposeResult
 	return &ProposeResult{Value: resp, Index: future.Index()}, nil
 }
 
+func (m *Manager) StartApply(data []byte, timeout time.Duration) func() (*ProposeResult, error) {
+	future := m.raft.Apply(data, timeout)
+
+	return func() (*ProposeResult, error) {
+		if err := future.Error(); err != nil {
+			return nil, err
+		}
+
+		resp := future.Response()
+		if err, ok := resp.(error); ok {
+			return nil, err
+		}
+
+		return &ProposeResult{Value: resp, Index: future.Index()}, nil
+	}
+}
+
 // IsLeader returns true if this node is the current Raft leader.
 func (m *Manager) IsLeader() bool {
 	return m.raft.State() == raft.Leader
@@ -619,9 +638,12 @@ func (m *Manager) attachClusterListener(ln *listener.Listener) {
 		return
 	}
 
-	m.leaderClient = newLeaderHTTPClient(func(ctx context.Context, addr string, peerID string) (net.Conn, error) {
+	dial := func(ctx context.Context, addr string, peerID string) (net.Conn, error) {
 		return ln.Dial(ctx, addr, peerID, listener.ALPNHTTP, dialTimeout)
-	})
+	}
+
+	m.leaderClient = newLeaderHTTPClient(dial)
+	m.probeClient = newLeaderHTTPClient(dial)
 }
 
 // ProposeTimeout returns the configured maximum wait for a Raft commit, or
@@ -637,6 +659,10 @@ func (m *Manager) ProposeTimeout() time.Duration {
 // AppliedIndex returns the last applied Raft log index.
 func (m *Manager) AppliedIndex() uint64 {
 	return m.fsm.AppliedIndex()
+}
+
+func (m *Manager) WaitApplied(ctx context.Context, index uint64) error {
+	return m.fsm.WaitApplied(ctx, index)
 }
 
 // Barrier blocks until all preceding log entries are applied to the FSM,
@@ -921,6 +947,10 @@ func (m *Manager) Shutdown() error {
 
 	if m.leaderClient != nil {
 		m.leaderClient.close()
+	}
+
+	if m.probeClient != nil {
+		m.probeClient.close()
 	}
 
 	return nil

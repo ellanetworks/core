@@ -28,6 +28,17 @@ type RegistrationRequestOpts struct {
 	InitialNASMessage      bool
 	EPSBearerContextStatus *nas.EPSBearerContextStatus
 	RequestSMS             bool
+	PowerSaving            PowerSavingRequest
+	ControlPlaneCIoT       bool
+}
+
+type PowerSavingRequest struct {
+	MICO                 bool
+	T3324                *nas.GPRSTimer3
+	RequestedT3512       *nas.GPRSTimer3
+	RequestedExtendedDRX *nas.ExtendedDRXParameters
+	RequestedNBN1DRX     *fgs.NBN1DRXParameter
+	UsageSetting         *fgs.UsageSetting
 }
 
 func BuildRegistrationRequest(opts *RegistrationRequestOpts) ([]byte, error) {
@@ -72,7 +83,13 @@ func hasNonCleartextIEs(m *fgs.RegistrationRequest) bool {
 		m.RequestedNSSAI != nil ||
 		m.PDUSessionStatus != nil ||
 		m.UplinkDataStatus != nil ||
-		m.UpdateType5GS != nil
+		m.UpdateType5GS != nil ||
+		m.MICOIndication != nil ||
+		m.T3324 != nil ||
+		m.RequestedT3512 != nil ||
+		m.RequestedExtendedDRX != nil ||
+		m.RequestedNBN1DRX != nil ||
+		m.UEUsageSetting != nil
 }
 
 func registrationRequestMessage(opts *RegistrationRequestOpts) (*fgs.RegistrationRequest, error) {
@@ -110,6 +127,29 @@ func registrationRequestMessage(opts *RegistrationRequestOpts) (*fgs.Registratio
 	if opts.RequestSMS {
 		m.UpdateType5GS = &fgs.UpdateType5GS{SMSRequested: true}
 	}
+
+	if opts.ControlPlaneCIoT {
+		if m.GMMCapability != nil {
+			m.GMMCapability.CPCIoT = true
+			m.GMMCapability.N3Data = true
+		}
+
+		if m.UpdateType5GS == nil {
+			m.UpdateType5GS = &fgs.UpdateType5GS{}
+		}
+
+		m.UpdateType5GS.PNBCIoT5GS = fgs.CIoTControlPlane
+	}
+
+	if opts.PowerSaving.MICO {
+		m.MICOIndication = &fgs.MICOIndication{}
+	}
+
+	m.T3324 = opts.PowerSaving.T3324
+	m.RequestedT3512 = opts.PowerSaving.RequestedT3512
+	m.RequestedExtendedDRX = opts.PowerSaving.RequestedExtendedDRX
+	m.RequestedNBN1DRX = opts.PowerSaving.RequestedNBN1DRX
+	m.UEUsageSetting = opts.PowerSaving.UsageSetting
 
 	m.UESecurityCapability = &opts.UESecurity.UeSecurityCapability
 	m.S1UENetworkCapability = opts.S1UENetworkCapability

@@ -49,5 +49,9 @@ func HandleUEContextReleaseComplete(ctx context.Context, m *mme.MME, radio *mme.
 
 	captureUserLocation(ueConn, msg.UserLocationInformation)
 
+	if ue != nil {
+		ue.StoreCELevel(msg.CellIdentifierAndCELevelForCECapableUEs)
+	}
+
 	m.CompleteUEContextRelease(ctx, ue, ueConn)
 }

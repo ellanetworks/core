@@ -64,8 +64,9 @@ func localTimeZone(now time.Time) string {
 
 // Authenticator is the interface the AMF requires from the AUSF.
 type Authenticator interface {
-	Authenticate(ctx context.Context, suci string, plmn models.PlmnID, resync *ausf.ResyncInfo) (*ausf.AuthResult, error)
-	Confirm(ctx context.Context, resStar, suci string) (etsi.SUPI, []byte, error)
+	Authenticate(ctx context.Context, supiOrSuci string, plmn models.PlmnID, resync *ausf.ResynchronizationInfo) (*ausf.UEAuthenticationCtx, error)
+	Confirm(ctx context.Context, authCtxID, resStar string) (etsi.SUPI, []byte, error)
+	ReportAuthenticationFailure(ctx context.Context, authCtxID string)
 }
 
 const (
@@ -83,7 +84,7 @@ type SmfSbi interface {
 	UpdateSmContextN1Msg(ctx context.Context, smContextRef string, n1Msg []byte) (*smf.UpdateResult, error)
 	UpdateSmContextN2InfoPduResSetupRsp(ctx context.Context, smContextRef string, n2Data []byte) error
 	UpdateSmContextN2InfoPduResSetupFail(ctx context.Context, smContextRef string, n2Data []byte) error
-	UpdateSmContextN2InfoPduResRelRsp(ctx context.Context, smContextRef string) (bool, error)
+	UpdateSmContextN2InfoPduResRelRsp(ctx context.Context, smContextRef string) error
 	UpdateSmContextN2InfoPduResModifyRsp(ctx context.Context, smContextRef string, n2Data []byte) error
 	UpdateSmContextN2InfoPduResModifyFail(ctx context.Context, smContextRef string, n2Data []byte) error
 	UpdateSmContextN2InfoNotify(ctx context.Context, smContextRef string, n2Data []byte) error
@@ -103,6 +104,11 @@ type SmfSbi interface {
 	ReconcileSession(ctx context.Context, ref string) error
 	HandleN1N2TransferFailure(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, cause models.N1N2MessageTransferCause) error
 	ClearPagingSuppression(ctx context.Context, supi etsi.SUPI, pduSessionID uint8) error
+	RATChanged(smContextRef string)
+	BindControlPlane(ctx context.Context, smContextRef string) error
+	SendUplinkData(ctx context.Context, smContextRef string, packet []byte) error
+	SessionControlPlaneOnly(smContextRef string) bool
+	ReleaseForReactivation(ctx context.Context, smContextRef string) error
 }
 
 type NetworkFeatureSupport5GS struct {
@@ -186,6 +192,7 @@ type AMF struct {
 	LPPHandler               LPPHandler
 	SMS                      smsf.Handler
 	IMSVoice                 IMSVoice
+	Emergency                Emergency
 	EPS                      interworking.EPSPeer
 	HPLMN                    *roaming.AMFHPLMN
 	Roaming                  RoamingStore

@@ -44,7 +44,7 @@ type subscriptionDelta struct {
 	StaticIP     bool
 }
 
-func (s *SMF) Reconcile(ctx context.Context) {
+func (s *SMF) Reconcile(ctx context.Context) error {
 	s.mu.RLock()
 	refs := make([]string, 0, len(s.pool))
 
@@ -55,7 +55,7 @@ func (s *SMF) Reconcile(ctx context.Context) {
 	s.mu.RUnlock()
 
 	if len(refs) == 0 {
-		return
+		return nil
 	}
 
 	ctx, span := tracer.Start(ctx, "smf/reconcile_sessions",
@@ -64,11 +64,17 @@ func (s *SMF) Reconcile(ctx context.Context) {
 	)
 	defer span.End()
 
+	var errs []error
+
 	for _, ref := range refs {
 		if err := s.ReconcileSession(ctx, ref); err != nil {
 			logger.SmfLog.Warn("session reconcile failed", logger.SMContextRef(ref), zap.Error(err))
+
+			errs = append(errs, err)
 		}
 	}
+
+	return errors.Join(errs...)
 }
 
 // ReconcileSession applies an OAM-initiated policy change to an active session,
@@ -95,7 +101,7 @@ func (s *SMF) ReconcileSession(ctx context.Context, ref string) error {
 	smContext.reconcileMu.Lock()
 
 	smContext.Mutex.Lock()
-	supi, snssai, dnn := smContext.Supi, smContext.Snssai, smContext.Dnn
+	supi, snssai, dnn, emergency := smContext.Supi, smContext.Snssai, smContext.Dnn, smContext.Emergency
 	reported, authorized := smContext.subscribedQoS, smContext.policyDecision
 	home, withdrawn := smContext.hplmnRulesLocked(), smContext.apnWithdrawn
 	smContext.Mutex.Unlock()
@@ -105,7 +111,7 @@ func (s *SMF) ReconcileSession(ctx context.Context, ref string) error {
 		return nil
 	}
 
-	policy, decision, subscribed, err := s.reconcileTarget(ctx, ref, supi, snssai, dnn, home, withdrawn, reported, authorized)
+	policy, decision, subscribed, err := s.reconcileTarget(ctx, ref, supi, snssai, dnn, emergency, home, withdrawn, reported, authorized)
 	if errors.Is(err, udm.ErrSubscriberUnknown) {
 		smContext.reconcileMu.Unlock()
 		logger.SmfLog.Debug("subscriber deleted, leaving the session to the subscription withdrawal",
@@ -116,12 +122,10 @@ func (s *SMF) ReconcileSession(ctx context.Context, ref string) error {
 
 	if err != nil && !permanentPolicyFailure(err) {
 		smContext.reconcileMu.Unlock()
-		logger.SmfLog.Warn("transient error fetching session policy, skipping reconciliation",
-			logger.SMContextRef(ref), zap.Error(err))
 
 		s.replanBearers(ctx, ref)
 
-		return nil
+		return fmt.Errorf("transient error fetching session policy, skipping reconciliation: %w", err)
 	}
 
 	smContext.Mutex.Lock()
@@ -191,12 +195,17 @@ func permanentPolicyFailure(err error) bool {
 		errors.Is(err, ErrDNNNotInSlice)
 }
 
-func (s *SMF) reconcileTarget(ctx context.Context, ref string, supi etsi.SUPI, snssai *models.Snssai, dnn string, home *HPLMNRules, withdrawn bool, reported SubscribedQoS, authorized *PolicyDecision) (*Policy, *PolicyDecision, SubscribedQoS, error) {
+func (s *SMF) reconcileTarget(ctx context.Context, ref string, supi etsi.SUPI, snssai *models.Snssai, dnn string, emergency bool, home *HPLMNRules, withdrawn bool, reported SubscribedQoS, authorized *PolicyDecision) (*Policy, *PolicyDecision, SubscribedQoS, error) {
 	if withdrawn || home != nil && home.Withdrawn {
 		return nil, authorized, reported, fmt.Errorf("%w: %w: %q", ErrNoPolicyMatch, ErrHPLMNWithdrawn, dnn)
 	}
 
-	in, err := s.prepareSession(ctx, supi, snssai, dnn)
+	request := normalSession
+	if emergency {
+		request = emergencySession
+	}
+
+	in, err := s.prepareSession(ctx, supi, snssai, dnn, request)
 	if err != nil {
 		return nil, authorized, reported, err
 	}
@@ -233,6 +242,7 @@ func (s *SMF) UpdateNotify(ctx context.Context, ref string, d *PolicyDecision) e
 
 	if !stale {
 		sc.policyDecision = d
+		s.superviseEmergencyInactivityLocked(sc, d)
 	}
 
 	sc.Mutex.Unlock()
@@ -248,6 +258,33 @@ func (s *SMF) UpdateNotify(ctx context.Context, ref string, d *PolicyDecision) e
 
 		return nil
 	}
+}
+
+func (s *SMF) resumeDeferredReconcile(sc *SMContext) {
+	sc.Mutex.Lock()
+
+	resume := sc.reconcileDeferred && !sc.activating && !sc.establishmentOutstanding
+	if resume {
+		sc.reconcileDeferred = false
+	}
+
+	ref := sc.Ref
+
+	sc.Mutex.Unlock()
+
+	if !resume {
+		return
+	}
+
+	s.replans.Go(func() {
+		if err := s.ReconcileSession(context.Background(), ref); err != nil {
+			logger.SmfLog.Warn("deferred session reconcile failed", logger.SMContextRef(ref), zap.Error(err))
+		}
+	})
+}
+
+func (s *SMF) RATChanged(ref string) {
+	s.reconcileAfter(ref, 0)
 }
 
 func (s *SMF) replanBearers(ctx context.Context, ref string) {
@@ -278,7 +315,13 @@ func (s *SMF) discardPendingPolicyLocked(sc *SMContext) {
 }
 
 func (s *SMF) reconcileLocked(ctx context.Context, smContext *SMContext, policy *Policy) (reconcileDecision, error) {
-	if smContext.Tunnel == nil || smContext.PolicyData == nil || smContext.releasing || smContext.pending != nil || smContext.activating {
+	if smContext.Tunnel == nil || smContext.PolicyData == nil || smContext.releasing || smContext.pending != nil {
+		return reconcileDecision{}, nil
+	}
+
+	if smContext.activating || smContext.establishmentOutstanding {
+		smContext.reconcileDeferred = true
+
 		return reconcileDecision{}, nil
 	}
 

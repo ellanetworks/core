@@ -90,8 +90,15 @@ type ListBGPPeersResponse struct {
 	TotalCount int       `json:"total_count"`
 }
 
+type BGPAdvertisedRoute struct {
+	Subscriber     string `json:"subscriber"`
+	RoamingPartner string `json:"roamingPartner,omitempty"`
+	Prefix         string `json:"prefix"`
+	NextHop        string `json:"nextHop"`
+}
+
 type BGPAdvertisedRoutesResponse struct {
-	Routes []bgp.BGPRoute `json:"routes"`
+	Routes []BGPAdvertisedRoute `json:"routes"`
 }
 
 type BGPLearnedRoutesResponse struct {
@@ -274,16 +281,18 @@ func DBSettingsToBGPSettings(s *db.BGPSettings) bgp.BGPSettings {
 
 // DBPeersToBGPPeers converts database BGP peer records to BGP service peer configs.
 func DBPeersToBGPPeers(dbPeers []db.BGPPeer) []bgp.BGPPeer {
-	peers := make([]bgp.BGPPeer, len(dbPeers))
-	for i, p := range dbPeers {
-		peers[i] = bgp.BGPPeer{
-			ID:          p.ID,
-			Address:     p.Address,
-			RemoteAS:    p.RemoteAS,
-			HoldTime:    p.HoldTime,
-			Password:    p.Password,
-			Description: p.Description,
-		}
+	peers := make([]bgp.BGPPeer, 0, len(dbPeers))
+
+	for _, p := range dbPeers {
+		peers = append(peers, bgp.BGPPeer{
+			ID:                  p.ID,
+			Address:             p.Address,
+			RemoteAS:            p.RemoteAS,
+			HoldTime:            p.HoldTime,
+			Password:            p.Password,
+			Description:         p.Description,
+			PasswordUnavailable: p.PasswordUnavailable,
+		})
 	}
 
 	return peers
@@ -330,7 +339,7 @@ func dbPeerToAPIPeer(ctx context.Context, dbInstance *db.Database, dbPeer db.BGP
 		Address:        dbPeer.Address,
 		RemoteAS:       dbPeer.RemoteAS,
 		HoldTime:       dbPeer.HoldTime,
-		HasPassword:    dbPeer.Password != "",
+		HasPassword:    dbPeer.Password != "" || dbPeer.PasswordUnavailable,
 		Description:    dbPeer.Description,
 		ImportPrefixes: loadImportPrefixesForPeer(ctx, dbInstance, dbPeer.ID),
 	}
@@ -399,6 +408,10 @@ func validateImportPrefixes(prefixes []BGPImportPrefix) error {
 		prefix, err := netip.ParsePrefix(p.Prefix)
 		if err != nil {
 			return fmt.Errorf("invalid prefix %q: must be valid CIDR notation", p.Prefix)
+		}
+
+		if prefix.Addr().Is4In6() {
+			return fmt.Errorf("invalid prefix %q: IPv4-mapped IPv6 prefixes are not supported", p.Prefix)
 		}
 
 		prefixLen := prefix.Bits()
@@ -522,6 +535,11 @@ func CreateBGPPeer(dbInstance *db.Database, bgpService *bgp.BGPService) http.Han
 			return
 		}
 
+		if err := bgp.ValidatePassword(params.Password); err != nil {
+			writeError(r.Context(), w, http.StatusBadRequest, err.Error(), nil, logger.APILog)
+			return
+		}
+
 		numPeers, err := dbInstance.CountBGPPeers(r.Context())
 		if err != nil {
 			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to count BGP peers", err, logger.APILog)
@@ -615,9 +633,19 @@ func UpdateBGPPeer(dbInstance *db.Database, bgpService *bgp.BGPService) http.Han
 			return
 		}
 
+		if params.Password == nil && prevPeer.PasswordUnavailable {
+			writeError(r.Context(), w, http.StatusConflict, "The stored BGP password is unavailable on this node: provide the password", nil, logger.APILog)
+			return
+		}
+
 		password := prevPeer.Password
 		if params.Password != nil {
 			password = *params.Password
+		}
+
+		if err := bgp.ValidatePassword(password); err != nil {
+			writeError(r.Context(), w, http.StatusBadRequest, err.Error(), nil, logger.APILog)
+			return
 		}
 
 		dbPeer := &db.BGPPeer{
@@ -678,7 +706,7 @@ func DeleteBGPPeer(dbInstance *db.Database, bgpService *bgp.BGPService) http.Han
 			return
 		}
 
-		if _, err := dbInstance.GetBGPPeer(r.Context(), id); err != nil {
+		if err := dbInstance.BGPPeerExists(r.Context(), id); err != nil {
 			if errors.Is(err, db.ErrNotFound) {
 				writeError(r.Context(), w, http.StatusNotFound, "BGP peer not found", nil, logger.APILog)
 
@@ -710,10 +738,10 @@ func DeleteBGPPeer(dbInstance *db.Database, bgpService *bgp.BGPService) http.Han
 
 // BGP Routes handlers
 
-func GetBGPAdvertisedRoutes(bgpService *bgp.BGPService) http.Handler {
+func GetBGPAdvertisedRoutes(dbInstance *db.Database, bgpService *bgp.BGPService) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if bgpService == nil || !bgpService.IsRunning() {
-			writeResponse(r.Context(), w, BGPAdvertisedRoutesResponse{Routes: []bgp.BGPRoute{}}, http.StatusOK, logger.APILog)
+			writeResponse(r.Context(), w, BGPAdvertisedRoutesResponse{Routes: []BGPAdvertisedRoute{}}, http.StatusOK, logger.APILog)
 			return
 		}
 
@@ -723,11 +751,23 @@ func GetBGPAdvertisedRoutes(bgpService *bgp.BGPService) http.Handler {
 			return
 		}
 
-		if routes == nil {
-			routes = []bgp.BGPRoute{}
+		partners, err := roamingPartnersOf(r.Context(), dbInstance, routes, func(route bgp.BGPRoute) string { return route.Subscriber })
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to retrieve roamers", err, logger.APILog)
+			return
 		}
 
-		writeResponse(r.Context(), w, BGPAdvertisedRoutesResponse{Routes: routes}, http.StatusOK, logger.APILog)
+		response := make([]BGPAdvertisedRoute, len(routes))
+		for i, route := range routes {
+			response[i] = BGPAdvertisedRoute{
+				Subscriber:     route.Subscriber,
+				RoamingPartner: partners[route.Subscriber],
+				Prefix:         route.Prefix,
+				NextHop:        route.NextHop,
+			}
+		}
+
+		writeResponse(r.Context(), w, BGPAdvertisedRoutesResponse{Routes: response}, http.StatusOK, logger.APILog)
 	})
 }
 
@@ -749,6 +789,20 @@ func GetBGPLearnedRoutes(bgpService *bgp.BGPService) http.Handler {
 
 // buildRejectedPrefixes constructs the list of safety rejection prefixes
 // from builtins, data networks, and interface configuration.
+func BuildBGPRouteFilter(ctx context.Context, dbInstance *db.Database, n3Addr netip.Addr, n6IfName string) (*bgp.RouteFilter, error) {
+	pools, err := CollectUEPools(ctx, dbInstance)
+	if err != nil {
+		return nil, err
+	}
+
+	framed, err := CollectFramedRoutes(ctx, dbInstance)
+	if err != nil {
+		return nil, err
+	}
+
+	return bgp.BuildRouteFilter(append(pools, framed...), n3Addr, n6IfName)
+}
+
 func buildRejectedPrefixes(ctx context.Context, dbInstance *db.Database, cfg config.Config) []RejectedPrefix {
 	var filters []RejectedPrefix
 

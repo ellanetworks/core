@@ -172,6 +172,10 @@ func (g *GnodeB) EstablishPDUSession(u *ue.UE, ranUENGAPID int64, pduSessionID u
 	return g.openPDUSession(u, ranUENGAPID, pduSessionID, dnn, snssai, timeout, u.SendPDUSessionEstablishmentRequest)
 }
 
+func (g *GnodeB) EstablishEmergencyPDUSession(u *ue.UE, ranUENGAPID int64, pduSessionID uint8, timeout time.Duration) (*PDUSessionResult, error) {
+	return g.openPDUSession(u, ranUENGAPID, pduSessionID, "", models.Snssai{}, timeout, u.SendEmergencyPDUSessionRequest)
+}
+
 // ReleasePDUSession drives a UE-requested PDU session release (TS 23.502
 // §4.3.4.2). The network runs it as a network-requested release carrying the
 // UE's own PTI (TS 24.501 §6.4.3.3): the SMF answers with a PDU SESSION RELEASE
@@ -361,6 +365,14 @@ func (g *GnodeB) ServiceRequest(u *ue.UE, ranUENGAPID int64, pduSessionID uint8,
 }
 
 func (g *GnodeB) ServiceRequestSignalling(u *ue.UE, ranUENGAPID int64, timeout time.Duration) error {
+	return g.serviceRequestWithoutUserPlane(u, ranUENGAPID, fgs.ServiceTypeSignalling, timeout)
+}
+
+func (g *GnodeB) ServiceRequestForEmergencyServices(u *ue.UE, ranUENGAPID int64, timeout time.Duration) error {
+	return g.serviceRequestWithoutUserPlane(u, ranUENGAPID, fgs.ServiceTypeEmergencyServices, timeout)
+}
+
+func (g *GnodeB) serviceRequestWithoutUserPlane(u *ue.UE, ranUENGAPID int64, serviceType fgs.ServiceType, timeout time.Duration) error {
 	var status [16]bool
 
 	for _, id := range u.ActivePDUSessionIDs() {
@@ -369,8 +381,8 @@ func (g *GnodeB) ServiceRequestSignalling(u *ue.UE, ranUENGAPID int64, timeout t
 		}
 	}
 
-	if err := u.SendServiceRequest(ranUENGAPID, status, uint8(fgs.ServiceTypeSignalling)); err != nil {
-		return fmt.Errorf("send signalling Service Request: %w", err)
+	if err := u.SendServiceRequest(ranUENGAPID, status, uint8(serviceType)); err != nil {
+		return fmt.Errorf("send %s Service Request: %w", serviceType, err)
 	}
 
 	if _, err := u.WaitForNASGMMMessage(uint8(fgs.MsgServiceAccept), timeout); err != nil {

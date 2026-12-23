@@ -10,6 +10,17 @@ import (
 	"strconv"
 )
 
+const (
+	minRetentionDays = 1
+	maxRetentionDays = 3650
+)
+
+var errRetentionDaysOutOfRange = fmt.Sprintf("retention days must be between %d and %d", minRetentionDays, maxRetentionDays)
+
+func retentionDaysValid(days int) bool {
+	return days >= minRetentionDays && days <= maxRetentionDays
+}
+
 func getEmailFromContext(r *http.Request) string {
 	if email, ok := r.Context().Value(contextKeyEmail).(string); ok {
 		return email

@@ -30,7 +30,7 @@ Copy the following file into this directory:
 ```yaml title="docker-compose.yaml"
 services:
   ella-core:
-    image: ghcr.io/ellanetworks/ella-core:v1.22.0
+    image: ghcr.io/ellanetworks/ella-core:latest
     restart: unless-stopped
     entrypoint: /bin/core --config /core.yaml
     privileged: true
@@ -45,7 +45,7 @@ services:
               com.docker.network.endpoint.ifname: n3
         ipv4_address: 10.3.0.2
   ueransim:
-    image: ghcr.io/ellanetworks/ueransim:3.2.7
+    image: ghcr.io/ellanetworks/ueransim:3.4.0
     restart: unless-stopped
     privileged: true
     networks:
@@ -107,7 +107,7 @@ Create a subscriber with the following parameters:
 - IMSI: `001019756139935`
 - Key: `0eefb0893e6f1c2855a3a244c6db1277`
 - Sequence Number: Keep the default value.
-- OPC: Select "Provide custom OPC" and set the value to `98da19bbc55e2a5b53857d10557b1d26`.
+- OPC: `98da19bbc55e2a5b53857d10557b1d26`.
 - Profile: Keep the default value.
 
 ## 4. Connect the 5G Radio Simulator
@@ -123,7 +123,7 @@ docker compose exec -ti ueransim bin/nr-gnb --config /gnb.yaml
 You should see the following output:
 
 ```shell
-UERANSIM v3.2.7
+UERANSIM v3.4.0
 [2025-10-24 17:46:43.402] [sctp] [info] Trying to establish SCTP connection... (10.3.0.2:38412)
 [2025-10-24 17:46:43.404] [sctp] [info] SCTP connection established (10.3.0.2:38412)
 [2025-10-24 17:46:43.404] [sctp] [debug] SCTP association setup ascId[281]
@@ -151,7 +151,7 @@ docker compose exec -ti ueransim bin/nr-ue --config /ue.yaml
 You should see the following output:
 
 ```shell
-UERANSIM v3.2.7
+UERANSIM v3.4.0
 [2025-10-24 17:51:25.972] [nas] [info] UE switches to state [MM-DEREGISTERED/PLMN-SEARCH]
 [2025-10-24 17:51:25.973] [rrc] [debug] New signal detected for cell[1], total [1] cells in coverage
 [2025-10-24 17:51:25.973] [nas] [info] Selected plmn[001/01]

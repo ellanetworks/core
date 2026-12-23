@@ -69,6 +69,8 @@ type UE struct {
 	sentNetCap                eps.UENetworkCapability
 	sentMSNetCap              *eps.MSNetworkCapability
 	smsOnly                   bool
+	powerSaving               eps.PowerSavingRequest
+	extendedPeriodicTimer     bool
 	SMS                       *smsue.Stack
 	enb                       *ENB
 	nasMu                     sync.Mutex
@@ -78,11 +80,13 @@ type UE struct {
 	resyncs                   int
 	resyncPending             bool
 	selectedPLMN              *s1ap.PLMNIdentity
+	emergencyBearer           uint8
+	controlPlaneCIoT          bool
 }
 
 func (e *ENB) NewUE(imsi string, k, opc [16]byte) *UE {
 	ue := &UE{
-		IMSI: imsi, K: k, OPc: opc, plmn: append([]byte(nil), e.plmn[:]...),
+		IMSI: imsi, K: k, OPc: opc, plmn: append([]byte(nil), e.snID[:]...),
 		netCapEEA: 0xf0, netCapEIA: 0x70, pdnType: eps.PDNTypeIPv4, pti: 1,
 		netCapUEA: 0xc0, netCapUIA: 0x40,
 		msNetCap:   &eps.MSNetworkCapability{GEAExtended: 0x18, Rest: []byte{0x65, 0xb1, 0x3e}},
@@ -123,6 +127,11 @@ func (ue *UE) protectUplink(plain []byte) ([]byte, error) {
 // RequestPDNType sets the PDN type the UE requests in its Attach Request
 // (eps.PDNTypeIPv4 / IPv6 / IPv4v6).
 func (ue *UE) RequestPDNType(t uint8) { ue.pdnType = eps.PDNType(t) }
+
+func (ue *UE) RequestPowerSaving(req eps.PowerSavingRequest, extendedPeriodicTimer bool) {
+	ue.powerSaving = req
+	ue.extendedPeriodicTimer = extendedPeriodicTimer
+}
 
 func (ue *UE) TrackSequenceNumber(sqn [6]byte) { ue.sqn = append([]byte(nil), sqn[:]...) }
 
@@ -207,6 +216,8 @@ func (ue *UE) buildProtectedGUTIAttachRequest(guti *eps.EPSMobileIdentity) ([]by
 }
 
 func (ue *UE) attachRequest() (*eps.AttachRequest, error) {
+	ue.emergencyBearer = 0
+
 	pc := &eps.PDNConnectivityRequest{PTI: 1, RequestType: ue.requestType, PDNType: ue.pdnType}
 
 	if ue.deferESMInfo {
@@ -262,6 +273,20 @@ func (ue *UE) attachRequest() (*eps.AttachRequest, error) {
 
 	if ue.smsOnly {
 		attach.AdditionalUpdateType = &eps.AdditionalUpdateType{AUTV: true}
+	}
+
+	if ue.controlPlaneCIoT {
+		if attach.AdditionalUpdateType == nil {
+			attach.AdditionalUpdateType = &eps.AdditionalUpdateType{}
+		}
+
+		attach.AdditionalUpdateType.PNBCIoT = eps.CIoTControlPlane
+	}
+
+	attach.PowerSavingRequest = ue.powerSaving
+
+	if ue.extendedPeriodicTimer {
+		attach.MSNetworkFeatureSupport = new(true)
 	}
 
 	return attach, nil
@@ -725,6 +750,16 @@ func (ue *UE) ueNetworkCapability() eps.UENetworkCapability {
 	if ue.n1Mode {
 		c.HasUMTS = true
 		c.Rest = []byte{0x00, 0x00, 0x20}
+	}
+
+	if ue.controlPlaneCIoT {
+		c.HasUMTS = true
+
+		if len(c.Rest) < 2 {
+			c.Rest = append(c.Rest, make([]byte, 2-len(c.Rest))...)
+		}
+
+		c.Rest[1] |= ciotCapabilityBits
 	}
 
 	return c

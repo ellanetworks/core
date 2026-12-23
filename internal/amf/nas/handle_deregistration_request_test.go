@@ -204,6 +204,29 @@ func TestHandleDeregistrationRequest_Non3GPP_DeregistrationAccept(t *testing.T) 
 	}
 }
 
+func TestHandleDeregistrationRequest_BothAccesses_ReleasesUEContext(t *testing.T) {
+	ue, ngapSender, err := buildUeAndRadio()
+	if err != nil {
+		t.Fatalf("could not build test ue: %v", err)
+	}
+
+	ue.ForceStateForTest(amf.Registered)
+
+	m := buildDeregRequestUEOrig(fgs.AccessTypeBoth, false)
+
+	handleDeregistrationRequestUEOriginatingDeregistration(t.Context(), ue, m, true)
+
+	if len(ngapSender.SentDownlinkNASTransport) != 1 {
+		t.Fatal("should have sent a downlink NAS transport message")
+	}
+
+	assertPlainGmm(t, ngapSender.SentDownlinkNASTransport[0].NASPDU, uint8(fgs.MsgDeregistrationAcceptUEOrig))
+
+	if len(ngapSender.SentUEContextReleaseCommand) != 1 {
+		t.Fatalf("expected a UE Context Release Command, got %d", len(ngapSender.SentUEContextReleaseCommand))
+	}
+}
+
 func buildTestDeregistrationRequestUEOriginatingDeregistration() *fgs.DeregistrationRequestUEOriginating {
 	return buildDeregRequestUEOrig(fgs.AccessType3GPP, false)
 }

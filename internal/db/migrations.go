@@ -6,9 +6,11 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/ellanetworks/core/internal/logger"
+	hraft "github.com/hashicorp/raft"
 	"go.uber.org/zap"
 )
 
@@ -50,6 +52,13 @@ var migrations = []migration{
 	{26, "index daily_usage by imsi and ue_registrations by version, so deleting a subscriber and allocating the next registration version do not scan every row; group SMSC peers into SMSCs with several nodes; add slice data networks, carrying NAT (per node) and local switching from the node-wide settings", migrateV26},
 	{27, "add local-breakout roaming: roaming_partners and their roaming_partner_plmns, visitors (inbound roamers, apart from subscribers), roaming diameter peers, ue_registrations, ip_leases and flow_reports keyed by IMSI without a subscriber FK, daily_usage keyed by IMSI with its home PLMN (no subscriber FK, so no idx_daily_usage_imsi), sepp_ca and per-node sepp_identities; add ims_settings (configurable IMS home domain) and ims_peers (allowlist of inbound IMS Diameter peers)", migrateV27},
 	{28, "add radio_ref column to network_logs: radio events keyed by the Global eNB / RAN Node ID, not the optional, mutable name", migrateV28},
+	{29, "add single sign-on: user_identities (accounts at the identity provider), sessions.method and identity_id, oidc_settings, oidc_group_roles and oidc_used_states", migrateV29},
+	{30, "add radio_event_settings: whether radio events are stored", migrateV30},
+	{31, "replicate commands instead of changesets: log replicated rows that break a foreign key, since every node now applies writes with foreign keys on; add subscriber_count, the number of subscribers and visitors, kept by the writes that add or remove them; index ip_leases by pool and creation for the next free address search", migrateV31},
+	{32, "add encryption at rest: encryption_root_wraps, encryption_keyring and encryption_terms, cluster_members.encryptionKey (the cluster key each member unlocked with), bgp_peers.cipherID; let subscribers.permanentKey and opc hold ciphertext", migrateV32},
+	{33, "add emergency calls: data_networks.emergency, on at most one data network; reserve ARP 1 for emergency sessions, moving policies with ARP 1 to 2", migrateV33},
+	{34, "add cluster_removed_nodes: the nodes removed from the cluster, so peers can tell a removed node it was removed", migrateV34},
+	{35, "add imsi and ran_ue_id columns to network_logs: radio events tagged with the subscriber, backfilled per UE connection", migrateV35},
 }
 
 // baselineVersion is the highest migration that runs locally during
@@ -57,7 +66,7 @@ var migrations = []migration{
 // Anything touched before the cluster exists must sit at or below it: the
 // pin table the mTLS listener verifies against, the member row written
 // while forming, and the leader's Initialize() seed.
-const baselineVersion = 17
+const baselineVersion = commandSchema
 
 // SchemaVersion returns the highest migration version this binary understands.
 // Used during cluster join to reject version-skewed nodes.
@@ -178,4 +187,75 @@ func applyLocalMigration(ctx context.Context, sqlConn *sql.DB, m migration) erro
 	)
 
 	return nil
+}
+
+var ErrUpgradeFromBeforeCommands = errors.New("this cluster member last ran a version before Ella Core v1.23; upgrade every cluster member to v1.23 before upgrading to this version")
+
+func checkClusterUpgradePath(ctx context.Context, conn *sql.DB) error {
+	schema, err := readIfTableExists(ctx, conn, "schema_version", "SELECT version FROM schema_version WHERE id = 1")
+	if err != nil || schema == 0 || schema >= commandSchema {
+		return err
+	}
+
+	lastApplied, err := readIfTableExists(ctx, conn, FsmStateTableName, "SELECT lastApplied FROM "+FsmStateTableName+" WHERE id = 1")
+	if err != nil || lastApplied == 0 {
+		return err
+	}
+
+	servers, err := storedRaftServers(ctx, conn)
+	if err != nil || servers <= 1 {
+		return err
+	}
+
+	return fmt.Errorf("%w (database schema %d, want %d or later)", ErrUpgradeFromBeforeCommands, schema, commandSchema)
+}
+
+func storedRaftServers(ctx context.Context, conn *sql.DB) (n int, err error) {
+	var hasColumn bool
+	if err := conn.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM pragma_table_info('"+FsmStateTableName+"') WHERE name = 'configuration')").Scan(&hasColumn); err != nil {
+		return 0, fmt.Errorf("look up %s.configuration: %w", FsmStateTableName, err)
+	}
+
+	if !hasColumn {
+		return 0, nil
+	}
+
+	var blob []byte
+	if err := conn.QueryRowContext(ctx, "SELECT configuration FROM "+FsmStateTableName+" WHERE id = 1").Scan(&blob); err != nil {
+		return 0, fmt.Errorf("read %s.configuration: %w", FsmStateTableName, err)
+	}
+
+	if len(blob) == 0 {
+		return 0, nil
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			n, err = 0, fmt.Errorf("decode %s.configuration: %v", FsmStateTableName, r)
+		}
+	}()
+
+	return len(hraft.DecodeConfiguration(blob).Servers), nil
+}
+
+func readIfTableExists(ctx context.Context, conn *sql.DB, table, query string) (int64, error) {
+	var exists bool
+	if err := conn.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)", table).Scan(&exists); err != nil {
+		return 0, fmt.Errorf("look up table %s: %w", table, err)
+	}
+
+	if !exists {
+		return 0, nil
+	}
+
+	var v int64
+	if err := conn.QueryRowContext(ctx, query).Scan(&v); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, nil
+		}
+
+		return 0, fmt.Errorf("read %s: %w", table, err)
+	}
+
+	return v, nil
 }

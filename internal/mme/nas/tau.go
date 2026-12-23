@@ -78,7 +78,20 @@ func handleTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 		ue.SetUESecurityCapability(ueNetCap, msNetCap, mme.MintAuthProofForTrackingAreaUpdate())
 	}
 
+	ueConn.PowerSavingRequest = mme.PowerSavingRequest{
+		PowerSavingRequest:    req.PowerSavingRequest,
+		ExtendedPeriodicTimer: req.MSNetworkFeatureSupport != nil && *req.MSNetworkFeatureSupport,
+	}
+
+	if req.VoiceDomainPreference != nil {
+		ue.SetUsageSetting(req.VoiceDomainPreference.UsageSetting)
+	}
+
 	adoptIdlePDNsFrom5GS(ctx, m, ue, ueConn)
+
+	if req.EPSUpdateType != eps.EPSUpdateTypePeriodic {
+		ue.UpdateCIoT(req.AdditionalUpdateType)
+	}
 
 	if req.EPSBearerContextStatus != nil {
 		reconcileBearerContextStatus(ctx, m, ue, *req.EPSBearerContextStatus)
@@ -105,7 +118,9 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 	}
 
 	accept, err := buildTrackingAreaUpdateAccept(ctx, m, ue, operator, tauAcceptOptions{
-		updateType: req.EPSUpdateType,
+		powerSaving: ueConn.PowerSavingRequest,
+		updateType:  req.EPSUpdateType,
+		smsOnly:     req.AdditionalUpdateType != nil && req.AdditionalUpdateType.AUTV,
 		bearerStatus: (req.EPSBearerContextStatus != nil || ue.LocalBearerDeactivationPending()) &&
 			len(m.SnapshotPDNs(ue)) > 0,
 	})
@@ -114,7 +129,8 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 		return nasreply.Handled()
 	}
 
-	reestablish := ueConn.ICS() != mme.ICSCompleted && req.ActiveFlag
+	reestablish := ueConn.ICS() != mme.ICSCompleted && req.ActiveFlag && hasUserPlanePDN(m, ue)
+	keepSignalling := ue.CIoT().ControlPlane && (req.ActiveFlag || req.AdditionalUpdateType != nil && req.AdditionalUpdateType.SAF)
 
 	var ueAmbr models.Ambr
 
@@ -135,7 +151,7 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 	}
 
 	write := func(wire []byte) error {
-		ueConn.SendDownlinkNASTransport(ctx, wire)
+		ueConn.SendTAUAcceptTransport(ctx, wire)
 
 		return nil
 	}
@@ -156,6 +172,8 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 		}
 
 		logger.From(ctx, logger.MmeLog).Info("Tracking Area Update accepted (bearer re-established)")
+	case keepSignalling:
+		logger.From(ctx, logger.MmeLog).Info("Tracking Area Update accepted (signalling connection kept)")
 	default:
 		releaseOnComplete = true
 
@@ -179,6 +197,11 @@ func acceptTrackingAreaUpdate(ctx context.Context, m *mme.MME, ue *mme.UeContext
 
 	if releaseOnComplete {
 		ueConn.TauReleaseOnComplete = true
+	}
+
+	if keepSignalling {
+		m.BindControlPlaneSessions(ctx, ue)
+		m.DeliverBufferedControlPlaneData(ctx, ue, ueConn)
 	}
 
 	ueConn.ArmNASGuard(ctx, "Tracking Area Update Accept", acceptPlain, eps.SHTIntegrityProtectedCiphered)
@@ -256,8 +279,10 @@ func isCombinedUpdate(updateType uint8) bool {
 }
 
 type tauAcceptOptions struct {
+	powerSaving  mme.PowerSavingRequest
 	updateType   eps.EPSUpdateType
 	bearerStatus bool
+	smsOnly      bool
 }
 
 // trackingAreaUpdateAccept builds a TRACKING AREA UPDATE ACCEPT with the operator's
@@ -277,7 +302,7 @@ func buildTrackingAreaUpdateAccept(ctx context.Context, m *mme.MME, ue *mme.UeCo
 		return nil, err
 	}
 
-	ue.AllocateRegistrationArea(served)
+	ue.AllocateRegistrationArea(m.RegistrationAreaFor(ue, served))
 
 	taiList, err := registrationAreaTAIList(ue.RegistrationArea())
 	if err != nil {
@@ -291,16 +316,28 @@ func buildTrackingAreaUpdateAccept(ctx context.Context, m *mme.MME, ue *mme.UeCo
 		return nil, err
 	}
 
+	t3412, err := nas.GPRSTimer2FromDuration(mme.T3412PeriodicTAU)
+	if err != nil {
+		return nil, fmt.Errorf("encode T3412: %w", err)
+	}
+
+	powerSaving, grant := mme.DecidePowerSaving(opts.powerSaving, ue.PowerSaving().NBS1DRX, hasEmergencyPDN(m, ue), ue.NBIoT())
+	ue.SetPowerSaving(powerSaving)
+
 	accept := &eps.TrackingAreaUpdateAccept{
 		EPSUpdateResult:       eps.EPSUpdateResultTA,
+		T3412:                 &t3412,
 		GUTI:                  &guti,
 		TAIList:               &taiList,
-		NetworkFeatureSupport: m.NetworkFeatureSupport(ue.UeNetCap(), m.DecideIMSVoPS(ctx, ue)),
+		NetworkFeatureSupport: m.NetworkFeatureSupport(ue.UeNetCap(), ue.CIoT(), m.DecideIMSVoPS(ctx, ue), m.DecideEmergencySupport(ctx, ue)),
+		PowerSavingGrant:      grant,
 	}
 
 	switch {
 	case isCombinedUpdate(uint8(opts.updateType)):
 		accept.EPSUpdateResult, accept.NonEPSServices, accept.Cause = combinedResult(ctx, m, ue, plmn, eps.EPSUpdateResultCombined, eps.EPSUpdateResultTA)
+	case ue.NBIoT() && (opts.smsOnly || opts.updateType == eps.EPSUpdateTypePeriodic && ue.SMSOnly()):
+		accept.NonEPSServices = nbIoTSMSOnlyResult(ctx, m, ue)
 	case opts.updateType == eps.EPSUpdateTypePeriodic && ue.SMSOnly():
 		accept.EPSUpdateResult, accept.NonEPSServices = eps.EPSUpdateResultCombined, smsOnlyServices(plmn)
 	case opts.updateType != eps.EPSUpdateTypePeriodic:
@@ -365,6 +402,19 @@ func bearerContextStatus(m *mme.MME, ue *mme.UeContext) nas.EPSBearerContextStat
 	return status
 }
 
+func nbIoTSMSOnlyResult(ctx context.Context, m *mme.MME, ue *mme.UeContext) eps.NonEPSServices {
+	switch decision := m.DecideSMS(ctx, ue, true); {
+	case decision == mme.SMSGranted:
+		return eps.NonEPSServices{AdditionalUpdateResult: new(eps.AdditionalUpdateResultSMSOnly)}
+	case decision == mme.SMSUnavailable:
+		return eps.NonEPSServices{SMSServicesStatus: new(eps.SMSServicesNetworkFailure)}
+	case m.SMS == nil || ue.IsVisitor():
+		return eps.NonEPSServices{SMSServicesStatus: new(eps.SMSServicesNotAvailableInPLMN)}
+	default:
+		return eps.NonEPSServices{SMSServicesStatus: new(eps.SMSServicesNotAvailable)}
+	}
+}
+
 func smsOnlyServices(plmn models.PlmnID) eps.NonEPSServices {
 	result := eps.AdditionalUpdateResultSMSOnly
 	return eps.NonEPSServices{LAI: mme.SMSOnlyLAI(plmn), AdditionalUpdateResult: &result}
@@ -379,4 +429,24 @@ func combinedResult[R ~uint8](ctx context.Context, m *mme.MME, ue *mme.UeContext
 	default:
 		return epsOnly, eps.NonEPSServices{}, new(eps.EMMCauseCSDomainNotAvailable)
 	}
+}
+
+func hasEmergencyPDN(m *mme.MME, ue *mme.UeContext) bool {
+	for _, p := range m.SnapshotPDNs(ue) {
+		if p.Emergency {
+			return true
+		}
+	}
+
+	return false
+}
+
+func hasUserPlanePDN(m *mme.MME, ue *mme.UeContext) bool {
+	for _, p := range m.SnapshotPDNs(ue) {
+		if !p.ControlPlaneOnly {
+			return true
+		}
+	}
+
+	return false
 }

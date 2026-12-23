@@ -15,7 +15,6 @@ import (
 
 	"github.com/ellanetworks/core/internal/osutil"
 	"github.com/hashicorp/raft"
-	raftboltdb "github.com/hashicorp/raft-boltdb/v2"
 )
 
 func FastTestConfig() ClusterConfig {
@@ -64,14 +63,14 @@ func NewTestManager(t testing.TB, applier Applier) (*Manager, func()) {
 	boltPath := filepath.Join(raftDir, "raft.db")
 
 	var (
-		boltStore *raftboltdb.BoltStore
+		boltStore *compactingStore
 		snapshots raft.SnapshotStore
 	)
 
 	if err := osutil.WithTightUmask(func() error {
 		var bsErr error
 
-		boltStore, bsErr = raftboltdb.NewBoltStore(boltPath)
+		boltStore, bsErr = openCompactingStore(boltPath)
 		if bsErr != nil {
 			return fmt.Errorf("create bolt store: %w", bsErr)
 		}

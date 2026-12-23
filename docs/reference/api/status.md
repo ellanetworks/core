@@ -25,31 +25,42 @@ When clustering is enabled, the response includes an `X-Ella-Role` header with t
 ```json
 {
     "result": {
-        "version": "v1.22.0",
+        "version": "v1.23.0",
         "revision": "388ce92244a0b304e9f6c15e3f896acee6fe7b1a",
         "initialized": true,
         "ready": true,
         "schemaVersion": 9,
         "datapathAttachMode": "xdp-native",
+        "datapathRevision": 42,
+        "encryptionKey": "file",
         "cluster": {
             "enabled": false,
-            "nodeId": "0199c4f1-2a7e-7b31-9c5d-1f2e3a4b5c6d"
+            "nodeId": "0199c4f1-2a7e-7b31-9c5d-1f2e3a4b5c6d",
+            "appliedIndex": 42
         }
     }
 }
 ```
+
+| Field | Description |
+| ----- | ----------- |
+| `cluster.appliedIndex` | Index of the last change this node applied to its database. |
+| `datapathRevision` | Index of the last change this node's datapath and sessions enforce. `0` until the node has started them. Lower than `cluster.appliedIndex` while the node applies a change, or while applying it fails. Never decreases while the node runs. |
+| `encryptionKey` | Where this node's [encryption key](../../explanation/encryption_at_rest.md#the-encryption-key) is: `file`, a key file, or `pkcs11`, an HSM. The `encryption.key.type` of its [configuration file](../config_file.md). |
 
 When clustering is enabled, the response includes a `cluster` object:
 
 ```json
 {
     "result": {
-        "version": "v1.22.0",
+        "version": "v1.23.0",
         "revision": "388ce92244a0b304e9f6c15e3f896acee6fe7b1a",
         "initialized": true,
         "ready": true,
         "schemaVersion": 9,
         "datapathAttachMode": "xdp-native",
+        "datapathRevision": 42,
+        "encryptionKey": "file",
         "cluster": {
             "enabled": true,
             "role": "Leader",
@@ -98,6 +109,7 @@ This path returns whether the node is ready to receive traffic, and the result o
 | `drain`       | Clustering is disabled, or the node is not draining or drained. |
 | `database`    | The database answers. |
 | `leader`      | The node leads, or heard from the leader within twice the election timeout. |
+| `encryption`  | The node unlocked its [encryption keys](../../explanation/encryption_at_rest.md#locked-nodes). |
 | `cluster`     | Clustering is disabled, or the node leads and the cluster is healthy. Only with `cluster=true`. |
 
 ### Response Fields
@@ -109,14 +121,6 @@ This path returns whether the node is ready to receive traffic, and the result o
 | `checks[].name`   | string  | Name of the check. |
 | `checks[].ok`     | boolean | Whether it passes. |
 | `checks[].detail` | string  | Why it fails. Empty when it passes. |
-
-### Response Codes
-
-| Code  | Description |
-| ----- | ----------- |
-| `200` | Every check passes. |
-| `400` | `cluster` is not `true` or `false`. |
-| `503` | A check fails. |
 
 ### Sample Response
 

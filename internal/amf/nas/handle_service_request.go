@@ -9,6 +9,8 @@ package nas
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/ellanetworks/core/internal/amf"
 	"github.com/ellanetworks/core/internal/guard"
@@ -82,12 +84,6 @@ func sendServiceAccept(
 	supportedGUAMI *models.Guami,
 	pending *pendingN1,
 ) error {
-	if initialContextSetup {
-		if err := ue.UpdateSecurityContext(); err != nil {
-			return fmt.Errorf("error updating security context: %v", err)
-		}
-	}
-
 	sht := uint8(fgs.SHTIntegrityProtectedCiphered)
 
 	plain, err := amf.BuildServiceAccept(pDUSessionStatus, reactivationResult, errPduSessionID, errCause)
@@ -95,7 +91,7 @@ func sendServiceAccept(
 		return fmt.Errorf("error building service accept message: %v", err)
 	}
 
-	kgnb, ueSecCap := ue.Kgnb(), ue.UESecCap()
+	ueSecCap := ue.UESecCap()
 
 	var acceptWire []byte
 
@@ -129,7 +125,6 @@ func sendServiceAccept(
 			ambr.Uplink,
 			ambr.Downlink,
 			ue.AllowedNssai(),
-			kgnb,
 			ue.RadioCapability(),
 			ue.RadioCapabilityForPaging,
 			ueSecCap,
@@ -332,15 +327,15 @@ func handleServiceRequest(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeC
 	)
 
 	switch serviceType {
-	case fgs.ServiceTypeEmergencyServices, fgs.ServiceTypeEmergencyServicesFallback:
-		// Ella does not provide emergency services; the request cannot be accepted, so
+	case fgs.ServiceTypeEmergencyServicesFallback:
+		// Ella does not provide emergency services fallback; the request cannot be accepted, so
 		// answer SERVICE REJECT #7 "5GS services not allowed" rather than silently dropping
 		// it (TS 24.501 §5.6.1.5).
-		logger.From(ctx, logger.AmfLog).Warn("emergency service is not supported; rejecting service request")
+		logger.From(ctx, logger.AmfLog).Warn("emergency services fallback is not supported; rejecting service request")
 		rejectService(ctx, ueConn, fgs.GMMCauseServicesNotAllowed)
 
 		return nasreply.Handled()
-	case fgs.ServiceTypeSignalling, fgs.ServiceTypeElevatedSignalling,
+	case fgs.ServiceTypeSignalling, fgs.ServiceTypeElevatedSignalling, fgs.ServiceTypeEmergencyServices,
 		fgs.ServiceTypeData, fgs.ServiceTypeHighPriorityAccess,
 		fgs.ServiceTypeMobileTerminatedServices:
 	default:
@@ -440,6 +435,34 @@ func handleServiceRequest(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeC
 			}
 
 			activate[pduSessionID] = true
+		}
+	}
+
+	if limit, ok := ue.UserPlaneResourceLimit(); ok {
+		used := 0
+		if buffered.stage != nil {
+			used = 1
+		}
+
+		ids := slices.Sorted(maps.Keys(activate))
+		if i := slices.Index(ids, buffered.pduSessionID); i > 0 && buffered.present {
+			ids = append([]uint8{buffered.pduSessionID}, slices.Delete(ids, i, i+1)...)
+		}
+
+		for _, pduSessionID := range ids {
+			if used < limit {
+				used++
+				continue
+			}
+
+			delete(activate, pduSessionID)
+
+			if reactivationResult != nil {
+				reactivationResult[pduSessionID] = true
+			}
+
+			errPduSessionID = append(errPduSessionID, pduSessionID)
+			errCause = append(errCause, uint8(fgs.GMMCauseInsufficientUserPlaneResources))
 		}
 	}
 

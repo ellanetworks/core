@@ -38,6 +38,7 @@ import (
 	"github.com/ellanetworks/core/internal/db"
 	"github.com/ellanetworks/core/internal/dbwriter"
 	"github.com/ellanetworks/core/internal/diameternode"
+	"github.com/ellanetworks/core/internal/encryption/keymanager"
 	"github.com/ellanetworks/core/internal/hss"
 	"github.com/ellanetworks/core/internal/hss/psi"
 	"github.com/ellanetworks/core/internal/jobs"
@@ -156,17 +157,16 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 
 	ellaraft.RegisterMetrics()
 
-	apiScheme := "http"
-	if cfg.Interfaces.API.TLS.Cert != "" && cfg.Interfaces.API.TLS.Key != "" {
-		apiScheme = "https"
-	}
-
-	apiAddress := fmt.Sprintf("%s://%s:%d", apiScheme, cfg.Interfaces.API.Address, cfg.Interfaces.API.Port)
+	apiAddress := advertisedAPIAddress(cfg)
 
 	dataDir := filepath.Dir(cfg.DB.Path)
 
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return fmt.Errorf("couldn't create data directory %s: %w", dataDir, err)
+	}
+
+	if err := ellaraft.CheckNotRemoved(dataDir); err != nil {
+		return err
 	}
 
 	raftID, err := ellaraft.ResolveRaftID(dataDir)
@@ -220,23 +220,8 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		// SPIFFE URI.
 		pki = newPKIState(raftID, "", dataDir, cfg.Cluster.BindAddress)
 
-		// Join-token path runs before the listener comes up so raft
-		// can mTLS-handshake as soon as it forms.
-		if !pki.agent.HaveLeafOnDisk() {
-			if err := runJoinFlow(ctx, pki.agent, cfg.Cluster.Peers, cfg.Cluster.JoinToken); err != nil {
-				return fmt.Errorf("join flow: %w", err)
-			}
-		}
-
-		if pki.agent.HaveLeafOnDisk() {
-			if err := pki.agent.Load(); err != nil {
-				return fmt.Errorf("load leaf: %w", err)
-			}
-
-			// Seed the in-memory pin map with at least our own
-			// fingerprint, so the listener can answer handshakes
-			// before raft replication of cluster_node_certs lands.
-			pki.SeedPinsFromAgentDisk()
+		if err := pki.loadLeaf(); err != nil {
+			return err
 		}
 
 		clusterLn = listener.New(listener.Config{
@@ -249,9 +234,48 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		raftOpts = append(raftOpts, ellaraft.WithClusterListener(clusterLn))
 	}
 
-	dbInstance, err := db.NewDatabase(ctx, cfg.DB.Path, raftCfg, raftOpts...)
+	keyManager := keymanager.New(cfg.Encryption, filepath.Join(dataDir, "raft"))
+
+	dbInstance, err := db.NewDatabase(ctx, cfg.DB.Path, raftCfg, db.WithRaftOptions(raftOpts...), db.WithClusterKeys(keyManager))
 	if err != nil {
 		return fmt.Errorf("couldn't initialize database: %w", err)
+	}
+
+	ctx, stopOnRemoval := context.WithCancelCause(ctx)
+	defer stopOnRemoval(nil)
+
+	go func() {
+		select {
+		case <-dbInstance.Removed():
+			stopOnRemoval(ellaraft.ErrRemoved)
+		case <-ctx.Done():
+		}
+	}()
+
+	encryptionWakeup, stopEncryptionWakeup := dbInstance.Changefeed().Wakeup(db.TopicEncryption, db.TopicClusterMembers)
+	defer stopEncryptionWakeup()
+
+	keyManager.Attach(dbInstance, encryptionWakeup)
+	keyManager.OnKeysChanged(func() { dbInstance.Changefeed().Publish(db.TopicEncryptionKeys, 0) })
+	keymanager.RegisterMetrics(keyManager)
+	server.SetClusterKeys(keyManager)
+
+	_ = keyManager.Unlock(ctx)
+
+	if pki != nil {
+		pki.agent.Keys = keyManager
+
+		// Join-token path runs before the listener comes up so raft
+		// can mTLS-handshake as soon as it forms.
+		if !pki.agent.HaveLeafOnDisk() {
+			if err := runJoinFlow(ctx, pki.agent, cfg.Cluster.Peers, cfg.Cluster.JoinToken); err != nil {
+				return fmt.Errorf("join flow: %w", err)
+			}
+
+			if err := pki.loadLeaf(); err != nil {
+				return err
+			}
+		}
 	}
 
 	bufferedWriter := startRadioEventWriter(dbInstance)
@@ -269,7 +293,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	// --- Phase A: start the HTTP server with discovery-only routes so
 	// peers can probe /api/v1/status and POST /api/v1/cluster/members
 	// during Raft cluster formation. ---
-	apiServer, err := api.StartDiscovery(ctx, dbInstance, cfg, rc.EmbedFS)
+	apiServer, err := api.StartDiscovery(ctx, dbInstance, cfg, rc.EmbedFS, keyManager)
 	if err != nil {
 		return fmt.Errorf("couldn't start API (discovery): %w", err)
 	}
@@ -295,7 +319,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 			if ctx.Err() != nil {
 				logger.EllaLog.Info("Shutdown signal received, exiting.")
 
-				return nil
+				return removalCause(ctx)
 			}
 
 			return fmt.Errorf("await cluster join: %w", err)
@@ -306,7 +330,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		if ctx.Err() != nil {
 			logger.EllaLog.Info("Shutdown signal received, exiting.")
 
-			return nil
+			return removalCause(ctx)
 		}
 
 		return fmt.Errorf("couldn't form the cluster: %w", err)
@@ -319,6 +343,24 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	})
 
 	dbInstance.OnLeadership(server.LeadershipAudit(dbInstance.RaftID()))
+	dbInstance.OnLeadership(keyManager.Lead)
+	dbInstance.OnLeadership(keyManager.Maintain)
+	dbInstance.OnLeadership(keyManager.Upgrade)
+
+	wg.Go(func() {
+		keyManager.Run(ctx)
+	})
+
+	purgeWakeup, stopPurgeWakeup := dbInstance.Changefeed().Wakeup(db.TopicEncryption, db.TopicEncryptionKeys)
+	defer stopPurgeWakeup()
+
+	wg.Go(func() {
+		keyManager.Purge(ctx, purgeWakeup)
+	})
+
+	wg.Go(func() {
+		keyManager.Probe(ctx)
+	})
 
 	if pki != nil {
 		dbInstance.OnLeadership(newPKILeader(pki, dbInstance, raftID, ver.Version, restoredFromBundle).run)
@@ -356,6 +398,10 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		runAMFPointerSubscriber(ctx, dbInstance)
 	})
 
+	wg.Go(func() {
+		runRadioEventSettingsSubscriber(ctx, dbInstance)
+	})
+
 	forwarding, err := dbInstance.ListSliceDataNetworkForwarding(ctx)
 	if err != nil {
 		return fmt.Errorf("couldn't determine which data networks use NAT: %w", err)
@@ -381,14 +427,19 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 
 	realKernel := kernel.NewRealKernel(cfg.Interfaces.N3.Name, cfg.Interfaces.N6.Name)
 
-	uePools := collectUEPools(ctx, dbInstance)
 	n3Addr, _ := netip.ParseAddr(cfg.Interfaces.N3.Address)
-	routeFilter := bgp.BuildRouteFilter(uePools, n3Addr, cfg.Interfaces.N6.Name)
+
+	routeFilter, filterErr := server.BuildBGPRouteFilter(ctx, dbInstance, n3Addr, cfg.Interfaces.N6.Name)
+	if filterErr != nil {
+		logger.EllaLog.Warn("BGP will not start until the route safety filter is available", zap.Error(filterErr))
+	}
+
 	importStore := &bgpImportPrefixAdapter{db: dbInstance}
 
 	bgpService := bgp.New(n6AddrV4, n6AddrV6, logger.EllaLog,
 		bgp.WithKernel(realKernel),
 		bgp.WithImportPrefixStore(importStore),
+		bgp.WithStaticRouteStore(&bgpStaticRouteAdapter{db: dbInstance}),
 		bgp.WithRouteFilter(routeFilter),
 		bgp.WithN6Interface(cfg.Interfaces.N6.Name),
 	)
@@ -398,7 +449,15 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		return fmt.Errorf("couldn't get BGP settings: %w", err)
 	}
 
+	bgpEligible := false
 	if bgpSettings.Enabled {
+		bgpEligible, err = dbInstance.LocalNodeDrainEligible(ctx)
+		if err != nil {
+			logger.EllaLog.Warn("BGP will not start until local drain eligibility can be determined", zap.Error(err))
+		}
+	}
+
+	if bgpEligible && routeFilter != nil {
 		bgpPeers, err := dbInstance.ListAllBGPPeers(ctx)
 		if err != nil {
 			return fmt.Errorf("couldn't list BGP peers: %w", err)
@@ -437,14 +496,31 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	// interface.
 	n6WatchCtx, stopN6Watch := context.WithCancel(ctx)
 	n6WatchDone := make(chan struct{})
+	bgpSettingsN6Wakeup := make(chan struct{}, 1)
 
 	defer stopN6Watch()
 
 	go func() {
 		defer close(n6WatchDone)
 
+		refreshFilter := func(refreshCtx context.Context) error {
+			filter, err := server.BuildBGPRouteFilter(refreshCtx, dbInstance, n3Addr, cfg.Interfaces.N6.Name)
+			if err != nil {
+				return err
+			}
+
+			bgpService.UpdateFilter(refreshCtx, filter)
+
+			return nil
+		}
+
 		watchN6Addresses(n6WatchCtx, cfg.Interfaces.N6.Name, bgpService, func(v4 netip.Addr) {
 			adoptRouterIDWhenMissing(n6WatchCtx, dbInstance, v4)
+		}, refreshFilter, func() {
+			select {
+			case bgpSettingsN6Wakeup <- struct{}{}:
+			default:
+			}
 		})
 	}()
 
@@ -564,6 +640,9 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 
 	amfInstance.IMSVoice = imsVoiceSetting{db: dbInstance}
 	mmeInstance.IMSVoice = imsVoiceSetting{db: dbInstance}
+	amfInstance.Emergency = dbInstance
+	mmeInstance.Emergency = dbInstance
+	pcfInstance.SetIdentities(emergencyIdentities{db: dbInstance, amf: amfInstance, mme: mmeInstance})
 
 	pcfInstance.Attach(diameterNode, &rxOwners{db: dbInstance, directory: &diameterDirectory{db: dbInstance, node: diameterNode}, port: diameterPort(cfg)})
 
@@ -608,17 +687,17 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	// Session reconciler: watches the session_reconcile changefeed topic
 	// and reconciles every local session, 5G and EPS, against the current DB
 	// policy. Triggered by profile, subscriber, and policy writes.
-	sessionReconciler := reconciler.New(func() <-chan struct{} {
-		wakeup, stop := dbInstance.Changefeed().Wakeup(db.TopicSessionReconcile)
+	sessionFeed := dbInstance.Changefeed().Track(db.TopicSessionReconcile)
 
-		go func() {
-			<-ctx.Done()
-			stop()
-		}()
+	go func() {
+		<-ctx.Done()
+		sessionFeed.Stop()
+	}()
 
-		return wakeup
-	}(), smfInstance.Reconcile, mmeInstance.ReconcileUEAMBR, amfInstance.ReconcileUEAMBR)
+	sessionReconciler := reconciler.New(sessionFeed, smfInstance.Reconcile, mmeInstance.ReconcileUEAMBR, amfInstance.ReconcileUEAMBR)
 	sessionReconciler.Start()
+
+	dbInstance.Changefeed().Arm()
 
 	// --- Phase B: upgrade the API server to serve all routes once the
 	// replicated initial settings are visible on this node. ---
@@ -642,7 +721,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 	drainWakeup, stopDrainWakeup := dbInstance.Changefeed().Wakeup(db.TopicClusterMembers)
 	defer stopDrainWakeup()
 
-	drainReconciler := drain.New(dbInstance, bgpService, drainWakeup, mmeInstance, amfInstance)
+	drainReconciler := drain.New(dbInstance, drainWakeup, mmeInstance, amfInstance)
 	drainReconciler.Start()
 
 	defer drainReconciler.Stop()
@@ -654,7 +733,7 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		interfaceName = cfg.Interfaces.N2.Name
 	}
 
-	ngapListener, err := sctplisten.Listen(ctx, logger.AmfLog, cfg.Interfaces.N2.Address, cfg.Interfaces.N2.Port, interfaceName)
+	ngapListener, err := sctplisten.Listen(ctx, logger.AmfLog, cfg.Interfaces.N2.Address, cfg.Interfaces.N2.NGAPPort, interfaceName)
 	if err != nil {
 		return fmt.Errorf("couldn't start AMF: %w", err)
 	}
@@ -681,6 +760,8 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 		HSS:                 hssInstance,
 		IMSProfiles:         imsProfiles,
 		BGP:                 bgpService,
+		BGPLeaseReconcile:   bgpReconciler.Trigger,
+		BGPSettingsWakeup:   bgpSettingsN6Wakeup,
 		LMF:                 lmfInstance,
 		Diameter:            diameterNode,
 		SEPP:                seppManager,
@@ -860,6 +941,14 @@ func Start(ctx context.Context, rc RuntimeConfig) error {
 
 	<-ctx.Done()
 	logger.EllaLog.Info("Shutdown signal received, exiting.")
+
+	return removalCause(ctx)
+}
+
+func removalCause(ctx context.Context) error {
+	if errors.Is(context.Cause(ctx), ellaraft.ErrRemoved) {
+		return ellaraft.ErrRemoved
+	}
 
 	return nil
 }
@@ -1303,6 +1392,38 @@ type bgpImportPrefixAdapter struct {
 	db *db.Database
 }
 
+type bgpStaticRouteAdapter struct {
+	db *db.Database
+}
+
+func (a *bgpStaticRouteAdapter) ListN6StaticRoutes(ctx context.Context) ([]bgp.StaticRoute, error) {
+	routes, err := a.db.ListAllRoutes(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]bgp.StaticRoute, 0, len(routes))
+	for _, route := range routes {
+		if route.Interface != db.N6 {
+			continue
+		}
+
+		prefix, err := netip.ParsePrefix(route.Destination)
+		if err != nil {
+			return nil, fmt.Errorf("parse N6 static route %d destination: %w", route.ID, err)
+		}
+
+		gateway, err := netip.ParseAddr(route.Gateway)
+		if err != nil {
+			return nil, fmt.Errorf("parse N6 static route %d gateway: %w", route.ID, err)
+		}
+
+		out = append(out, bgp.StaticRoute{Prefix: kernel.UnmapPrefix(prefix).Masked(), Gateway: gateway.Unmap(), Metric: route.Metric})
+	}
+
+	return out, nil
+}
+
 func (a *bgpImportPrefixAdapter) ListImportPrefixes(ctx context.Context, peerID int) ([]bgp.ImportPrefixEntry, error) {
 	dbPrefixes, err := a.db.ListImportPrefixesByPeer(ctx, peerID)
 	if err != nil {
@@ -1492,32 +1613,6 @@ func resolveN3Addresses(n3Interface config.N3Interface) (n3IPv4, n3IPv6 netip.Ad
 	}
 
 	return n3IPv4, n3IPv6
-}
-
-// collectUEPools returns the UE IP pool CIDRs from all data networks.
-func collectUEPools(ctx context.Context, dbInstance *db.Database) []netip.Prefix {
-	dataNetworks, err := dbInstance.ListAllDataNetworks(ctx)
-	if err != nil {
-		logger.EllaLog.Warn("failed to list data networks for BGP filter", zap.Error(err))
-
-		return nil
-	}
-
-	var pools []netip.Prefix
-
-	for _, dn := range dataNetworks {
-		if prefix, err := netip.ParsePrefix(dn.IPv4Pool); err == nil {
-			pools = append(pools, prefix)
-		}
-
-		if dn.IPv6Pool != "" {
-			if prefix, err := netip.ParsePrefix(dn.IPv6Pool); err == nil {
-				pools = append(pools, prefix)
-			}
-		}
-	}
-
-	return pools
 }
 
 func sctpLogger(log *zap.Logger, name string) *slog.Logger {
@@ -1859,6 +1954,32 @@ func startRadioEventWriter(dbInstance *db.Database) *dbwriter.BufferedDBWriter {
 	logger.SetDb(writer)
 
 	return writer
+}
+
+func runRadioEventSettingsSubscriber(ctx context.Context, dbInstance *db.Database) {
+	wakeup, stop := dbInstance.Changefeed().Wakeup(db.TopicRadioEventSettings)
+	defer stop()
+
+	refresh := func() {
+		enabled, err := dbInstance.IsRadioEventsEnabled(ctx)
+		if err != nil {
+			logger.EllaLog.Warn("couldn't load the radio event settings", zap.Error(err))
+			return
+		}
+
+		logger.SetRadioEventsEnabled(enabled)
+	}
+
+	refresh()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-wakeup:
+			refresh()
+		}
+	}
 }
 
 func connectedS6aPartners(dbInstance *db.Database, node *diameternode.Manager) func() int {

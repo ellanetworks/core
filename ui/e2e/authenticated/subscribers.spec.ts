@@ -31,7 +31,10 @@ test("an operator can create, open and delete a subscriber", async ({
 }) => {
   await test.step("the subscribers page is reachable from the nav", async () => {
     await page.goto("/dashboard");
-    await page.getByRole("link", { name: "Subscribers" }).click();
+    await page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Subscribers" })
+      .click();
 
     await expect(page).toHaveURL(/\/subscribers$/);
     await expect(page.getByRole("button", { name: "Create" })).toBeVisible();

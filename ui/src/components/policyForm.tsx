@@ -20,15 +20,15 @@ import { IMS_DATA_NETWORK_5QIS, IMS_SIGNALLING_5QI } from "@/utils/voice";
 const PER_PAGE = 100;
 
 export const NON_GBR_5QI_OPTIONS: { value: number; label: string }[] = [
-  { value: 5, label: "5 — IMS signalling" },
-  { value: 6, label: "6 — Buffered streaming, web browsing" },
-  { value: 7, label: "7 — Voice, live video, interactive gaming" },
-  { value: 8, label: "8 — Buffered streaming" },
-  { value: 9, label: "9 — Best effort (default)" },
-  { value: 69, label: "69 — Mission critical signalling" },
-  { value: 70, label: "70 — Mission critical data" },
-  { value: 79, label: "79 — V2X messages" },
-  { value: 80, label: "80 — Low latency eMBB" },
+  { value: 5, label: "5 · IMS signalling" },
+  { value: 6, label: "6 · Buffered streaming, web browsing" },
+  { value: 7, label: "7 · Voice, live video, interactive gaming" },
+  { value: 8, label: "8 · Buffered streaming" },
+  { value: 9, label: "9 · Best effort (default)" },
+  { value: 69, label: "69 · Mission critical signalling" },
+  { value: 70, label: "70 · Mission critical data" },
+  { value: 79, label: "79 · V2X messages" },
+  { value: 80, label: "80 · Low latency eMBB" },
 ];
 
 export const NON_GBR_5QI_VALUES = NON_GBR_5QI_OPTIONS.map((o) => o.value);
@@ -36,7 +36,7 @@ export const NON_GBR_5QI_VALUES = NON_GBR_5QI_OPTIONS.map((o) => o.value);
 const NO_PRIORITY_ARP = 15;
 
 const NO_PRIORITY_MESSAGE =
-  "ARP 15 means no priority on 4G, where pre-emption is ignored. Use an ARP between 1 and 14.";
+  "ARP 15 means no priority on 4G, where pre-emption is ignored. Use an ARP between 2 and 14.";
 
 export type PreemptionCapability = "may_preempt" | "not_preempt";
 
@@ -69,7 +69,11 @@ export const policySchema = {
       `5QI must be one of: ${NON_GBR_5QI_VALUES.join(", ")}`,
     )
     .required("5QI is required"),
-  arp: yup.number().min(1).max(15).required("ARP is required"),
+  arp: yup
+    .number()
+    .min(2, "ARP 1 is reserved for emergency sessions.")
+    .max(15)
+    .required("ARP is required"),
   preemptionCapability: yup
     .mixed<PreemptionCapability>()
     .oneOf(["may_preempt", "not_preempt"])
@@ -143,7 +147,9 @@ export const useNetworkOptions = (open: boolean, slice?: string) => {
   });
 
   return {
-    dataNetworks: dataNetworksQuery.data?.map((dn) => dn.name),
+    dataNetworks: dataNetworksQuery.data
+      ?.filter((dn) => !dn.emergency)
+      .map((dn) => dn.name),
     servedDataNetworks: servedQuery.data?.items.map((dn) => dn.data_network),
     imsDataNetworks: dataNetworksQuery.data
       ?.filter((dn) => dn.ims)

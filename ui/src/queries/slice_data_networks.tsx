@@ -32,11 +32,17 @@ export const createSliceDataNetwork = async (
   dataNetwork: string,
   nat: boolean,
   localSwitch: boolean,
+  networkInstance?: string,
 ): Promise<void> => {
   await apiFetchVoid(basePath(slice), {
     method: "POST",
     authToken,
-    body: { data_network: dataNetwork, nat, local_switch: localSwitch },
+    body: {
+      data_network: dataNetwork,
+      nat,
+      local_switch: localSwitch,
+      ...(networkInstance ? { network_instance: networkInstance } : {}),
+    },
   });
 };
 

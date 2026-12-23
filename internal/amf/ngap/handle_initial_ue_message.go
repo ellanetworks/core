@@ -31,6 +31,7 @@ func HandleInitialUEMessage(ctx context.Context, amfInstance *amf.AMF, ran *amf.
 		return
 	}
 
+	ueConn.OpenedBy(ctx)
 	ueConn.Log(ctx).Debug("Added Ran UE to the pool")
 
 	reportDiagnostics(ctx, ran, ngap.ProcInitialUEMessage, ngap.TriggeringInitiatingMessage,
@@ -39,7 +40,14 @@ func HandleInitialUEMessage(ctx context.Context, amfInstance *amf.AMF, ran *amf.
 	ueConn.UpdateLocation(ctx, msg.UserLocationInformation)
 
 	ueConn.UeContextRequest = msg.UEContextRequest != nil
+	ueConn.EDTSession = msg.EDTSession != nil
 	ueConn.SetRRCEstablishmentCause(msg.RRCEstablishmentCause)
+	ueConn.CEModeBSupported = msg.CEmodeBSupportIndicator != nil
+	ueConn.LTEM = msg.LTEMIndication != nil
+	ueConn.RedCap = msg.RedCapIndication != nil
+	_, servingTAI := ueConn.ServingLocation()
+	ueConn.NBIoT = amfInstance.NBIoTTAI(servingTAI)
+	ueConn.AccessReported = true
 
 	if amfInstance.NAS == nil {
 		ueConn.Log(ctx).Error("NAS handler not set")

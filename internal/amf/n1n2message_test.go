@@ -153,6 +153,9 @@ func (f *fakeSmf) HandleN1N2TransferFailure(context.Context, etsi.SUPI, uint8, m
 }
 
 func (f *fakeSmf) ClearPagingSuppression(context.Context, etsi.SUPI, uint8) error { return nil }
+
+func (f *fakeSmf) RATChanged(string) {}
+
 func (f *fakeSmf) ReleaseSmContext(context.Context, string, models.SessionReleaseRequest) error {
 	return nil
 }
@@ -169,8 +172,8 @@ func (f *fakeSmf) UpdateSmContextN2InfoPduResSetupFail(context.Context, string, 
 	return nil
 }
 
-func (f *fakeSmf) UpdateSmContextN2InfoPduResRelRsp(context.Context, string) (bool, error) {
-	return false, nil
+func (f *fakeSmf) UpdateSmContextN2InfoPduResRelRsp(context.Context, string) error {
+	return nil
 }
 
 func (f *fakeSmf) UpdateSmContextCauseDuplicatePDUSessionID(context.Context, string) ([]byte, error) {
@@ -331,7 +334,6 @@ func TestTransferN1N2Message_InitialContextNotYetSent(t *testing.T) {
 		u.SetPlmnIDForTest(models.PlmnID{Mcc: "001", Mnc: "01"})
 
 		u.SetUESecurityCapabilityForTest(&fgs.UESecurityCapability{EA: 0x00, IA: 0x00})
-		u.SetKgnbForTest(make([]byte, 32))
 	})
 
 	radio := &amf.Radio{Conn: sender}
@@ -339,6 +341,7 @@ func TestTransferN1N2Message_InitialContextNotYetSent(t *testing.T) {
 	ueConn := amf.NewUeConnForTest(radio, 1, 1)
 	ueConn.ResetICS()
 	ueConn.AMFForTest().AttachUeConn(t.Context(), ue, ueConn)
+	ue.SetKgNBPinForTest(ueConn, 0)
 
 	_, err := amfInstance.TransferN1N2Message(context.Background(), ue.SupiForTest(), newReq())
 	if err != nil {
@@ -1009,7 +1012,6 @@ func TestTransferN1N2Message_SessionAlreadySetUp_ReleasesTheICSClaim(t *testing.
 		u.SetPlmnIDForTest(models.PlmnID{Mcc: "001", Mnc: "01"})
 
 		u.SetUESecurityCapabilityForTest(&fgs.UESecurityCapability{EA: 0x00, IA: 0x00})
-		u.SetKgnbForTest(make([]byte, 32))
 	})
 
 	if err := ue.CreateSmContext(1, "ref-1", &models.Snssai{Sst: 1}, "internet"); err != nil {
@@ -1021,6 +1023,7 @@ func TestTransferN1N2Message_SessionAlreadySetUp_ReleasesTheICSClaim(t *testing.
 	ueConn := amf.NewUeConnForTest(radio, 1, 1)
 	ueConn.ResetICS()
 	ueConn.AMFForTest().AttachUeConn(t.Context(), ue, ueConn)
+	ue.SetKgNBPinForTest(ueConn, 0)
 	ueConn.SetN2SessionActive(1)
 
 	if _, err := amfInstance.TransferN1N2Message(context.Background(), ue.SupiForTest(), newReq()); err != nil {
@@ -1291,3 +1294,11 @@ func TestReleasingAConnectionKeepsTheGBRFlowsOfSessionsIdleOnIt(t *testing.T) {
 		t.Errorf("session with no AN resources on the connection: deactivated %v, GBR flows kept %v; want its GBR flows kept (TS 23.502 §4.2.6 step 5)", ok, preserved)
 	}
 }
+
+func (*fakeSmf) BindControlPlane(context.Context, string) error { return nil }
+
+func (*fakeSmf) SessionControlPlaneOnly(string) bool { return false }
+
+func (*fakeSmf) ReleaseForReactivation(context.Context, string) error { return nil }
+
+func (*fakeSmf) SendUplinkData(context.Context, string, []byte) error { return nil }

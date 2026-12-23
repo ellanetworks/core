@@ -15,6 +15,7 @@ Initial setup and configuration of Ella Core.
 - [Use VRFs](vrf.md)
 - [Use native XDP with veth interfaces](native_xdp_veth.md)
 - [Integrate with a Radio](integrate_with_radio.md)
+- [Give Radios Internet Access](give_radios_internet_access.md)
 - [Integrate with an IMS](integrate_with_ims.md)
 - [Enable SMS](enable_sms.md)
 - [Enable Voice](enable_voice.md)
@@ -26,6 +27,10 @@ Initial setup and configuration of Ella Core.
 Ongoing management and maintenance of a running Ella Core deployment.
 
 - [Backup and Restore](backup_and_restore.md)
+- [Use an HSM](use_an_hsm.md)
+- [Change the Encryption Key](change_the_encryption_key.md)
+- [Configure Single Sign-On](configure_single_sign_on.md)
+- [Manage Single Sign-On Users](manage_single_sign_on_users.md)
 - [Scale Up a High Availability Cluster](scale_up_ha_cluster.md)
 - [Upgrade](upgrade.md)
 - [Tune Network Performance](performance_tuning.md)

@@ -90,6 +90,11 @@ func Restore(dbInstance *db.Database) http.HandlerFunc {
 				return
 			}
 
+			if errors.Is(err, db.ErrUnrestorableBackup) {
+				writeError(r.Context(), w, http.StatusConflict, err.Error(), err, logger.APILog)
+				return
+			}
+
 			if errors.Is(err, db.ErrInvalidBackupFile) {
 				writeError(r.Context(), w, http.StatusBadRequest, "Invalid backup file", err, logger.APILog)
 				return

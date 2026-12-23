@@ -299,6 +299,8 @@ func parseCheckGmm(msgType uint8, body []byte) error {
 		_, err = fgs.ParseNotificationResponse(body)
 	case fgs.MsgULNASTransport:
 		_, err = fgs.ParseULNASTransport(body)
+	case fgs.MsgControlPlaneServiceRequest:
+		_, err = fgs.ParseControlPlaneServiceRequest(body)
 	}
 
 	if err != nil && nas.SoftOnly(err) {
@@ -409,6 +411,17 @@ func decodeProtectedNAS(ue *UeContext, headerType fgs.SecurityHeaderType, payloa
 
 		if headerType.Ciphered() {
 			conn.MarkCipheringStarted()
+		}
+
+		if headerType == fgs.SHTIntegrityProtected {
+			if mt, _ := fgs.PeekMessageType(plain); mt == fgs.MsgControlPlaneServiceRequest {
+				deciphered, cerr := decipherControlPlaneServiceRequest(plain, cnt, ue.sc)
+				if cerr != nil {
+					return nil, statusDecode(nasreply.CauseInvalidMandatoryInfo, "decipher control plane service request: %v", cerr)
+				}
+
+				plain = deciphered
+			}
 		}
 
 		msgType, isGMM, derr := DecodePlainGmm(plain)

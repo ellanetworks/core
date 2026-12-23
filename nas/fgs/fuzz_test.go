@@ -37,6 +37,8 @@ func FuzzParseMessage(f *testing.F) {
 	// A UL NAS TRANSPORT: payload-container-type octet, an LV-E payload container,
 	// then a PDU session id (0x12) and request type (0x8-) optional IE.
 	f.Add([]byte{uint8(EPD5GMM), 0x00, uint8(MsgULNASTransport), 0x01, 0x00, 0x02, 0x2e, 0x01, 0x12, 0x05, 0x81})
+	f.Add([]byte{uint8(EPD5GMM), 0x00, uint8(MsgControlPlaneServiceRequest), 0x10, 0x6f, 0x03, 0x0d, 0xaa, 0xbb, 0x50, 0x02, 0x20, 0x00, 0xf1})
+	f.Add([]byte{uint8(EPD5GMM), 0x00, uint8(MsgControlPlaneServiceRequest), 0x21, 0x88, 0x7b, 0x00, 0x02, 0xde, 0xad, 0x12, 0x01})
 	// A DEREGISTRATION REQUEST (UE originating): de-registration-type octet then an
 	// LV-E 5GS mobile identity.
 	f.Add([]byte{uint8(EPD5GMM), 0x00, uint8(MsgDeregistrationRequestUEOrig), 0x01, 0x00, 0x0b, 0xf2, 0x00, 0xf1, 0x10, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01})
@@ -112,6 +114,9 @@ var ieCodecs = []func(*testing.T, []byte){
 		roundTrip(t, "PCO uplink", func(v []byte) (nas.ProtocolConfigurationOptions, error) {
 			return nas.ParseProtocolConfigurationOptions(v, nas.PCOMSToNetwork)
 		}, b)
+	},
+	func(t *testing.T, b []byte) {
+		roundTrip(t, "CIoTSmallDataContainer", ParseCIoTSmallDataContainer, b)
 	},
 }
 

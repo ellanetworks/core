@@ -6,6 +6,8 @@ import { Box, Chip, CircularProgress, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { Link as RouterLink } from "react-router-dom";
 import { type GridColDef, type GridRenderCellParams } from "@mui/x-data-grid";
+import GridLink from "@/components/grid/GridLink";
+import BitratePair from "@/components/BitratePair";
 import EntityGrid from "@/components/grid/EntityGrid";
 import type { SessionInfo } from "@/queries/subscribers";
 import AccessChip from "@/components/AccessChip";
@@ -20,8 +22,6 @@ const SubscriberSessionsCard: React.FC<SubscriberSessionsCardProps> = ({
   loading = false,
 }) => {
   const theme = useTheme();
-
-  const has5G = sessions.some((s) => s.system === "5G");
 
   const columns: GridColDef<SessionInfo>[] = useMemo(
     () => [
@@ -114,37 +114,37 @@ const SubscriberSessionsCard: React.FC<SubscriberSessionsCardProps> = ({
             "—"
           ),
       },
-      ...(has5G
-        ? [
-            {
-              field: "slice",
-              headerName: "Slice",
-              flex: 0.6,
-              minWidth: 100,
-              renderCell: (params: GridRenderCellParams<SessionInfo>) => {
-                const slice = params.row.slice;
-                if (!slice) return "—";
-                return slice.sd
-                  ? `SST ${slice.sst} / SD ${slice.sd}`
-                  : `SST ${slice.sst}`;
-              },
-            } as GridColDef<SessionInfo>,
-          ]
-        : []),
       {
-        field: "ambr_uplink",
-        headerName: "Session Bitrate Uplink",
-        description: "Per-session uplink bitrate cap (Session-AMBR / APN-AMBR)",
-        flex: 1,
-        minWidth: 170,
+        field: "slice",
+        headerName: "Slice",
+        flex: 0.6,
+        minWidth: 100,
+        renderCell: (params: GridRenderCellParams<SessionInfo>) => {
+          const slice = params.row.slice;
+          if (!slice) return "—";
+          return (
+            <GridLink to="/networking/slices">
+              {slice.sd
+                ? `SST ${slice.sst} / SD ${slice.sd}`
+                : `SST ${slice.sst}`}
+            </GridLink>
+          );
+        },
       },
       {
-        field: "ambr_downlink",
-        headerName: "Session Bitrate Downlink",
+        field: "ambr_uplink",
+        headerName: "Session Bitrate",
         description:
-          "Per-session downlink bitrate cap (Session-AMBR / APN-AMBR)",
-        flex: 1,
-        minWidth: 180,
+          "Per-session uplink and downlink bitrate caps (Session-AMBR / APN-AMBR)",
+        flex: 1.2,
+        minWidth: 200,
+        sortable: false,
+        renderCell: (params: GridRenderCellParams<SessionInfo>) => (
+          <BitratePair
+            uplink={params.row.ambr_uplink ?? "—"}
+            downlink={params.row.ambr_downlink ?? "—"}
+          />
+        ),
       },
       {
         field: "status",
@@ -171,7 +171,7 @@ const SubscriberSessionsCard: React.FC<SubscriberSessionsCardProps> = ({
         },
       },
     ],
-    [theme, has5G],
+    [theme],
   );
 
   return (

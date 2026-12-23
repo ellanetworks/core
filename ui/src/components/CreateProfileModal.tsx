@@ -71,7 +71,6 @@ const CreateProfileModal: React.FC<CreateProfileModalProps> = ({
       errorPrefix="Failed to create profile"
       submitLabel="Create"
       submittingLabel="Creating..."
-      fullWidth={false}
     >
       <TextControl<FormValues> name="name" label="Name" autoFocus />
       <AmbrFields<FormValues>

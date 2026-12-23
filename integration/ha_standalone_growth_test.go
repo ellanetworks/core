@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/ellanetworks/core/client"
 	"github.com/ellanetworks/core/integration/suites"
@@ -316,6 +317,11 @@ func TestIntegrationStandaloneDisasterRecovery(t *testing.T) {
 		t.Fatal("backup file is empty")
 	}
 
+	encryptionKey, err := readNodeFile(ctx, nodeContainer(t, ctx, dockerClient, haComposeDir, 1), encryptionKeyPath)
+	if err != nil {
+		t.Fatalf("save the encryption key: %v", err)
+	}
+
 	// Removing the compose project with its volumes simulates losing the
 	// standalone instance and ensures the restore starts from an empty /data.
 	dockerClient.ComposeDownWithFile(ctx, haComposeDir, composeFile)
@@ -331,6 +337,10 @@ func TestIntegrationStandaloneDisasterRecovery(t *testing.T) {
 	container, err := dockerClient.ResolveComposeContainer(ctx, "ha", haNodeServices[0])
 	if err != nil {
 		t.Fatalf("resolve restored standalone container: %v", err)
+	}
+
+	if err := dockerClient.CopyBytesToContainer(ctx, container, encryptionKey, encryptionKeyPath, 0o600); err != nil {
+		t.Fatalf("install the encryption key: %v", err)
 	}
 
 	if err := dockerClient.CopyFileToContainer(ctx, container, backupPath, "/data/restore.bundle"); err != nil {
@@ -373,4 +383,7 @@ func TestIntegrationStandaloneDisasterRecovery(t *testing.T) {
 	if subscriber.Imsi != imsi {
 		t.Fatalf("restored subscriber IMSI = %q, want %q", subscriber.Imsi, imsi)
 	}
+
+	waitForEncryptionCheck(t, ctx, 1, true, 2*time.Minute)
+	assertCredentials(t, ctx, restoredNode, imsi, "0eefb0893e6f1c2855a3a244c6db1277", "98da19bbc55e2a5b53857d10557b1d26", "on the restored node")
 }

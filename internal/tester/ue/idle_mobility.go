@@ -11,7 +11,6 @@ import (
 	"github.com/ellanetworks/core/internal/util/ueauth"
 	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/nas/fgs"
-	"github.com/ellanetworks/core/ngap"
 )
 
 const fcKAMFPrimeIdle = "75"
@@ -124,7 +123,7 @@ func (ue *UE) SendIdleMobilityRegistration(opts IdleRegistrationOpts) error {
 		return fmt.Errorf("could not encode the mapped 5G-GUTI: %w", err)
 	}
 
-	if err := ue.Gnb.SendInitialUEMessage(wire, opts.RANUENGAPID, gutiIE, ngap.RRCCauseMOSignalling); err != nil {
+	if err := ue.Gnb.SendInitialUEMessage(wire, opts.RANUENGAPID, gutiIE, ue.rrcEstablishmentCause(registrationAccessCategory(fgs.RegistrationTypeMobilityUpdating))); err != nil {
 		return fmt.Errorf("could not send the Initial UE Message: %w", err)
 	}
 

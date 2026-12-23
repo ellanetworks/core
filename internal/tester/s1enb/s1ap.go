@@ -9,14 +9,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ellanetworks/core/nas"
+	"github.com/ellanetworks/core/per/ap"
 	"github.com/ellanetworks/core/s1ap"
 )
 
 // plmnOctets encodes an MCC/MNC pair as the 3-octet TBCD PLMN identity
-// (TS 24.008 §10.5.1.3 / TS 23.003). E.g. 001/01 -> {0x00, 0xf1, 0x10}.
+// (TS 36.413 §9.2.3.8). E.g. 001/01 -> {0x00, 0xf1, 0x10}.
 func plmnOctets(mcc, mnc string) (s1ap.PLMNIdentity, error) {
-	octets, err := nas.PLMN{MCC: mcc, MNC: mnc}.Octets()
+	octets, err := ap.EncodePLMNIdentity(mcc, mnc)
 	if err != nil {
 		return s1ap.PLMNIdentity{}, fmt.Errorf("s1enb: invalid MCC/MNC %q/%q: %w", mcc, mnc, err)
 	}
@@ -95,6 +95,10 @@ func (e *ENB) buildS1SetupRequest() ([]byte, error) {
 		DefaultPagingDRX: s1ap.Ptr(s1ap.PagingDRXv32),
 	}
 
+	if e.nbIoT {
+		req.SupportedTAs[0].RATType = s1ap.Ptr(s1ap.RATTypeNBIoT)
+	}
+
 	b, err := req.Marshal()
 	if err != nil {
 		return nil, fmt.Errorf("s1enb: build S1 Setup Request: %w", err)
@@ -160,8 +164,8 @@ func (e *ENB) WaitForS1SetupFailure(timeout time.Duration) (*s1ap.S1SetupFailure
 
 // SendInitialUEMessage sends an INITIAL UE MESSAGE carrying the UE's first uplink
 // NAS PDU (e.g. an Attach Request), as the eNB does on RRC connection setup.
-func (e *ENB) SendInitialUEMessage(enbUEID int64, nas []byte) error {
-	b, err := e.buildInitialUEMessage(enbUEID, nas)
+func (e *ENB) SendInitialUEMessage(enbUEID int64, cause s1ap.RRCEstablishmentCause, nas []byte) error {
+	b, err := e.buildInitialUEMessage(enbUEID, cause, nas)
 	if err != nil {
 		return err
 	}
@@ -169,13 +173,17 @@ func (e *ENB) SendInitialUEMessage(enbUEID int64, nas []byte) error {
 	return e.SendMessage(b, true)
 }
 
-func (e *ENB) buildInitialUEMessage(enbUEID int64, nas []byte) ([]byte, error) {
+func (e *ENB) buildInitialUEMessage(enbUEID int64, cause s1ap.RRCEstablishmentCause, nas []byte) ([]byte, error) {
 	msg := &s1ap.InitialUEMessage{
 		ENBUES1APID:           s1ap.ENBUES1APID(enbUEID),
 		NASPDU:                s1ap.NASPDU(nas),
 		TAI:                   e.taiFor(enbUEID),
 		EUTRANCGI:             s1ap.Ptr(e.eutranCGI()),
-		RRCEstablishmentCause: s1ap.Ptr(s1ap.RRCCauseMOSignalling),
+		RRCEstablishmentCause: s1ap.Ptr(cause),
+	}
+
+	if e.CEModeB {
+		msg.CEmodeBSupportIndicator = s1ap.Ptr(s1ap.CEmodeBSupportIndicatorSupported)
 	}
 
 	b, err := msg.Marshal()
@@ -189,18 +197,7 @@ func (e *ENB) buildInitialUEMessage(enbUEID int64, nas []byte) ([]byte, error) {
 // SendInitialUEMessageWithSTMSI sends an INITIAL UE MESSAGE identified by the
 // UE's S-TMSI, as a UE returning from ECM-IDLE does for a SERVICE REQUEST or a
 // TRACKING AREA UPDATE (TS 24.301). nas is the (security-protected) NAS PDU.
-func (e *ENB) SendInitialUEMessageWithSTMSI(enbUEID int64, mmec uint8, mtmsi uint32, nas []byte) error {
-	return e.sendInitialUEMessageWithSTMSI(enbUEID, mmec, mtmsi, s1ap.RRCCauseMOSignalling, nas)
-}
-
-// SendPagingResponse sends the INITIAL UE MESSAGE a UE answers a page with. The
-// RRC establishment cause is mt-Access, the cause the UE's RRC connection
-// carries when the page is what woke it (TS 36.331 §5.3.3.2).
-func (e *ENB) SendPagingResponse(enbUEID int64, mmec uint8, mtmsi uint32, nas []byte) error {
-	return e.sendInitialUEMessageWithSTMSI(enbUEID, mmec, mtmsi, s1ap.RRCCauseMTAccess, nas)
-}
-
-func (e *ENB) sendInitialUEMessageWithSTMSI(enbUEID int64, mmec uint8, mtmsi uint32, cause s1ap.RRCEstablishmentCause, nas []byte) error {
+func (e *ENB) SendInitialUEMessageWithSTMSI(enbUEID int64, mmec uint8, mtmsi uint32, cause s1ap.RRCEstablishmentCause, nas []byte) error {
 	msg := &s1ap.InitialUEMessage{
 		ENBUES1APID:           s1ap.ENBUES1APID(enbUEID),
 		NASPDU:                s1ap.NASPDU(nas),
@@ -208,6 +205,10 @@ func (e *ENB) sendInitialUEMessageWithSTMSI(enbUEID int64, mmec uint8, mtmsi uin
 		EUTRANCGI:             s1ap.Ptr(e.eutranCGI()),
 		RRCEstablishmentCause: s1ap.Ptr(cause),
 		STMSI:                 &s1ap.STMSI{MMEC: s1ap.MMECode(mmec), MTMSI: s1ap.MTMSI(mtmsi)},
+	}
+
+	if e.CEModeB {
+		msg.CEmodeBSupportIndicator = s1ap.Ptr(s1ap.CEmodeBSupportIndicatorSupported)
 	}
 
 	b, err := msg.Marshal()
@@ -268,6 +269,7 @@ func (e *ENB) buildPathSwitchRequest(enbUEID, sourceMMEUEID int64, erabID s1ap.E
 		EUTRANCGI:              s1ap.Ptr(e.eutranCGI()),
 		TAI:                    s1ap.Ptr(e.taiFor(enbUEID)),
 		UESecurityCapabilities: s1ap.Ptr(caps),
+		SourceMMEGUMMEI:        e.sourceMMEGUMMEI(enbUEID),
 	}
 
 	return req.Marshal()
@@ -324,6 +326,10 @@ func (e *ENB) SendUECapabilityInfoIndication(mmeUEID, enbUEID int64, capability 
 		MMEUES1APID:       s1ap.MMEUES1APID(mmeUEID),
 		ENBUES1APID:       s1ap.ENBUES1APID(enbUEID),
 		UERadioCapability: s1ap.UERadioCapability(capability),
+	}
+
+	if e.LTEM {
+		ind.LTEMIndication = s1ap.Ptr(s1ap.LTEMIndicationLTEM)
 	}
 
 	b, err := ind.Marshal()

@@ -5,6 +5,7 @@ package s1ap
 
 import (
 	"context"
+	"time"
 
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/mme"
@@ -77,10 +78,16 @@ func Dispatch(ctx context.Context, m *mme.MME, conn *sctp.SCTPConn, msg []byte) 
 		}
 	}
 
+	at := time.Now()
+
 	if isSetup {
 		m.LogSetupRequest(ctx, conn, messageType, msg, setupRef)
 	} else {
-		m.LogNetworkEvent(ctx, conn, messageType, logger.DirectionInbound, msg)
+		m.LogNetworkEventAt(ctx, conn, messageType, logger.DirectionInbound, msg, at)
+	}
+
+	if im, ok := pdu.(*s1ap.InitiatingMessage); ok && im.ProcedureCode == s1ap.ProcInitialUEMessage {
+		ctx = mme.WithConnOpenedAt(ctx, at)
 	}
 
 	// TS 36.413: S1 Setup is the first procedure on a TNL association. Until it

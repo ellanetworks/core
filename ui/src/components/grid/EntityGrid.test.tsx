@@ -51,7 +51,7 @@ describe("EntityGrid row-count announcement", () => {
   it("announces the number of rows it holds", () => {
     render(<EntityGrid rows={rows} columns={columns} />);
 
-    expect(screen.getByRole("status")).toHaveTextContent("3 rows");
+    expect(screen.getByText("3 rows")).toHaveRole("status");
   });
 
   it("announces the server-side total, not the visible page", () => {
@@ -66,18 +66,18 @@ describe("EntityGrid row-count announcement", () => {
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent("100 rows");
+    expect(screen.getByText("100 rows")).toHaveRole("status");
   });
 
   it("keeps the count singular for one row", () => {
     render(<EntityGrid rows={rows.slice(0, 1)} columns={columns} />);
 
-    expect(screen.getByRole("status")).toHaveTextContent("1 row");
+    expect(screen.getByText("1 row")).toHaveRole("status");
   });
 
   it("announces an empty grid", () => {
     render(<EntityGrid rows={[]} columns={columns} />);
 
-    expect(screen.getByRole("status")).toHaveTextContent("0 rows");
+    expect(screen.getByText("0 rows")).toHaveRole("status");
   });
 });

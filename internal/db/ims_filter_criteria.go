@@ -326,6 +326,107 @@ func (c IMSInitialFilterCriterion) CX(priority int32, serverName string) cx.Init
 	return out
 }
 
+func IMSInitialFilterCriterionOfCX(c cx.InitialFilterCriteria, applicationServerID string) (IMSInitialFilterCriterion, error) {
+	out := IMSInitialFilterCriterion{
+		ApplicationServerID:     applicationServerID,
+		ServiceInfo:             c.ApplicationServer.ServiceInfo,
+		IncludeRegisterRequest:  c.ApplicationServer.IncludeRegisterRequest,
+		IncludeRegisterResponse: c.ApplicationServer.IncludeRegisterResponse,
+	}
+
+	if h := c.ApplicationServer.DefaultHandling; h != nil {
+		handling := IMSDefaultHandlingSessionContinued
+		if *h == cx.DefaultHandlingSessionTerminated {
+			handling = IMSDefaultHandlingSessionTerminated
+		}
+
+		out.DefaultHandling = &handling
+	}
+
+	if p := c.ProfilePart; p != nil {
+		part := IMSProfilePartRegistered
+		if *p == cx.ProfilePartUnregistered {
+			part = IMSProfilePartUnregistered
+		}
+
+		out.ProfilePart = &part
+	}
+
+	if c.Trigger == nil {
+		return out, nil
+	}
+
+	trigger := &IMSTrigger{ConditionsMatch: IMSConditionsMatchAll}
+	if c.Trigger.ConjunctiveNormalForm {
+		trigger.ConditionsMatch = IMSConditionsMatchAny
+	}
+
+	var groups []int32
+
+	for _, spt := range c.Trigger.ServicePointTriggers {
+		for _, g := range spt.Groups {
+			if !slices.Contains(groups, g) {
+				groups = append(groups, g)
+			}
+		}
+	}
+
+	slices.Sort(groups)
+
+	for _, g := range groups {
+		var group IMSConditionGroup
+
+		for _, spt := range c.Trigger.ServicePointTriggers {
+			if !slices.Contains(spt.Groups, g) {
+				continue
+			}
+
+			condition, err := imsConditionOfCX(spt)
+			if err != nil {
+				return IMSInitialFilterCriterion{}, err
+			}
+
+			group.Conditions = append(group.Conditions, condition)
+		}
+
+		trigger.Groups = append(trigger.Groups, group)
+	}
+
+	out.Trigger = trigger
+
+	return out, nil
+}
+
+func imsConditionOfCX(spt cx.ServicePointTrigger) (IMSCondition, error) {
+	out := IMSCondition{Negated: spt.Negated, RequestURI: spt.RequestURI, Method: spt.Method}
+
+	if h := spt.SIPHeader; h != nil {
+		out.SIPHeader = &IMSHeaderMatch{Header: h.Header, Content: h.Content}
+	}
+
+	if d := spt.SessionDescription; d != nil {
+		out.SessionDescription = &IMSSessionDescription{Line: d.Line, Content: d.Content}
+	}
+
+	if sc := spt.SessionCase; sc != nil {
+		if int(*sc) >= len(imsSessionCases) {
+			return IMSCondition{}, fmt.Errorf("unknown session case %d", *sc)
+		}
+
+		out.SessionCase = &imsSessionCases[*sc]
+	}
+
+	for _, rt := range spt.RegistrationTypes {
+		if int(rt) >= len(imsRegistrationTypes) {
+			return IMSCondition{}, fmt.Errorf("unknown registration type %d", rt)
+		}
+
+		out.RegistrationTypes = append(out.RegistrationTypes, imsRegistrationTypes[rt])
+	}
+
+	return out, nil
+}
+
 func ValidateIMSFilterCriteria(ifcs []IMSInitialFilterCriterion) error {
 	if len(ifcs) > math.MaxInt32 {
 		return fmt.Errorf("at most %d initial filter criteria", math.MaxInt32)
@@ -362,10 +463,6 @@ func ValidateIMSFilterCriteria(ifcs []IMSInitialFilterCriterion) error {
 func (db *Database) ListSubscriberIMSFilterCriteria(ctx context.Context, imsi string, set IMSRegistrationSet) (_ []cx.InitialFilterCriteria, err error) {
 	ctx, finish := startDBQuery(ctx, IMSInitialFilterCriteriaTableName, "SELECT")
 	defer func() { finish(err) }()
-
-	if !db.appliedSchemaAtLeast(ctx, imsServicesSchema) {
-		return nil, nil
-	}
 
 	rows, err := queryAll(ctx, db.reader(), listSubscriberIMSIFCsSQL, scanSubscriberIMSIFC, imsi, string(set))
 	if err != nil {
@@ -451,10 +548,6 @@ func (db *Database) ProfilesUsingIMSApplicationServer(ctx context.Context, appli
 	ctx, finish := startDBQuery(ctx, IMSInitialFilterCriteriaTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	if !db.appliedSchemaAtLeast(ctx, imsServicesSchema) {
-		return nil, nil
-	}
-
 	profileIDs, err := queryAll(ctx, db.reader(), listProfilesOfIMSASSQL, scanValue[string], applicationServerID)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
@@ -471,7 +564,7 @@ func (db *Database) IMSRegisteredSubscribersOfProfiles(ctx context.Context, prof
 	ctx, finish := startDBQuery(ctx, IMSRegistrationSetsTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	if len(profileIDs) == 0 || !db.appliedSchemaAtLeast(ctx, imsServicesSchema) {
+	if len(profileIDs) == 0 {
 		return nil, nil
 	}
 

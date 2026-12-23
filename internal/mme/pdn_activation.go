@@ -50,7 +50,7 @@ func (m *MME) CompletePDNActivation(ue *UeContext, p *PdnConnection) {
 func (m *MME) ResendPDNActivation(ctx context.Context, ue *UeContext, p *PdnConnection, request []byte) bool {
 	ue.mu.Lock()
 	act := p.activation
-	identical := ue.Pdns[p.Ebi] == p && p.ESM == ESMActivePending && act != nil && len(request) > 0 && bytes.Equal(act.request, request)
+	identical := ue.Pdns[p.Ebi] == p && p.ESM == ESMActivePending && act != nil && (p.Emergency || len(request) > 0 && bytes.Equal(act.request, request))
 	ue.mu.Unlock()
 
 	if !identical {

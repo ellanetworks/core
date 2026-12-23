@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -812,44 +813,13 @@ func TestIntegrationHAScaleUpDown(t *testing.T) {
 		t.Fatalf("expected 3 cluster members after removal, got %d", len(members))
 	}
 
-	HALog(t, "cluster members verified (3 members), exercising removed-node fence")
+	HALog(t, "cluster members verified (3 members), waiting for removed node 4 to stop itself")
 
-	// removedNodeFence (cluster_http_mux.go) returns 410 → 502 to the
-	// caller. Cert revocation is a secondary defence; either failure
-	// mode is acceptable as long as the request doesn't succeed.
-
-	if _, err := node4Client.GetStatus(ctx); err != nil {
-		t.Fatalf("removed node 4's API is unreachable, cannot exercise fence: %v", err)
+	if err := waitForRemovedNodeToStop(ctx, dockerClient, scaleUpComposeDir, "ella-core-4", node4Client); err != nil {
+		t.Fatal(err)
 	}
 
-	const fencedIMSI = "001019756139940"
-
-	err = node4Client.CreateSubscriber(ctx, &client.CreateSubscriberOptions{
-		Imsi:           fencedIMSI,
-		Key:            "0eefb0893e6f1c2855a3a244c6db1277",
-		OPc:            "98da19bbc55e2a5b53857d10557b1d26",
-		SequenceNumber: "000000000022",
-		ProfileName:    "default",
-	})
-	if err == nil {
-		t.Fatal("CreateSubscriber via removed node 4 succeeded; fence regression")
-	}
-
-	HALogf(t, "write via removed node correctly rejected: %v", err)
-
-	if _, err := node4Client.MintClusterJoinToken(ctx, &client.MintJoinTokenOptions{
-		TTLSeconds: 60,
-	}); err == nil {
-		t.Fatal("MintClusterJoinToken via removed node 4 succeeded; fence regression")
-	}
-
-	if _, err := leader.GetSubscriber(ctx, &client.GetSubscriberOptions{
-		ID: fencedIMSI,
-	}); err == nil {
-		t.Fatal("subscriber written via removed node was applied on the leader; fence is broken")
-	}
-
-	HALog(t, "removed-node fence rejected both write paths and nothing leaked to the leader")
+	HALog(t, "removed node 4 learned it was removed and stopped")
 
 	HALog(t, "stopping removed node container")
 
@@ -1051,6 +1021,11 @@ func TestIntegrationHAQuorumRecovery(t *testing.T) {
 		t.Fatalf("recovered cluster not ready: %v", err)
 	}
 
+	err = waitForAllNodesReady(ctx, recoveredClients)
+	if err != nil {
+		t.Fatalf("recovered nodes not ready: %v", err)
+	}
+
 	_, recoveredLeader, err := findLeader(ctx, recoveredClients)
 	if err != nil {
 		t.Fatalf("no leader in recovered cluster: %v", err)
@@ -1185,6 +1160,13 @@ func TestIntegrationHADisasterRecovery(t *testing.T) {
 		t.Fatal("backup file is empty")
 	}
 
+	HALog(t, "saving the encryption key before the teardown")
+
+	encryptionKey, err := readNodeFile(ctx, nodeContainer(t, ctx, dockerClient, haComposeDir, 1), encryptionKeyPath)
+	if err != nil {
+		t.Fatalf("save the encryption key: %v", err)
+	}
+
 	HALog(t, "tearing down entire cluster (all volumes dropped)")
 
 	dockerClient.ComposeDownWithFile(ctx, haComposeDir, ComposeFile())
@@ -1210,6 +1192,10 @@ func TestIntegrationHADisasterRecovery(t *testing.T) {
 	container1, err := dockerClient.ResolveComposeContainer(ctx, "ha", haNodeServices[0])
 	if err != nil {
 		t.Fatalf("resolve node 1 container: %v", err)
+	}
+
+	if err := dockerClient.CopyBytesToContainer(ctx, container1, encryptionKey, encryptionKeyPath, 0o600); err != nil {
+		t.Fatalf("install the encryption key on node 1: %v", err)
 	}
 
 	HALogf(t, "copying backup into %s:/data/restore.bundle", container1)
@@ -1247,6 +1233,8 @@ func TestIntegrationHADisasterRecovery(t *testing.T) {
 	if sub.Imsi != imsiPreDR {
 		t.Fatalf("restored node returned IMSI %q, want %q", sub.Imsi, imsiPreDR)
 	}
+
+	assertCredentials(t, ctx, restoredNode1, imsiPreDR, "0eefb0893e6f1c2855a3a244c6db1277", "98da19bbc55e2a5b53857d10557b1d26", "on the restored node")
 
 	HALog(t, "verifying restored node is a functional leader (can mint join tokens)")
 
@@ -1627,4 +1615,24 @@ func waitForRoleLeft(ctx context.Context, c *client.Client, role string, timeout
 	}
 
 	return fmt.Errorf("node still reports role %q after %v", lastRole, timeout)
+}
+
+func waitForRemovedNodeToStop(ctx context.Context, dc *DockerClient, composeDir string, service string, c *client.Client) error {
+	deadline := time.Now().Add(60 * time.Second)
+
+	for time.Now().Before(deadline) {
+		logs, _ := dc.ComposeLogs(ctx, composeDir, service)
+
+		if _, err := c.GetStatus(ctx); err != nil && strings.Contains(logs, "removed from the cluster") {
+			return nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+
+	return fmt.Errorf("removed node %s did not stop itself within 60s", service)
 }

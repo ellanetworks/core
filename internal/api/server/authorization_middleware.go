@@ -36,7 +36,7 @@ var PermissionsByRole = map[RoleID][]string{
 		PermReadIntegrations,
 		PermGetFlowAccountingInfo,
 		PermGetSubscriberUsageRetentionPolicy, PermGetSubscriberUsage,
-		PermListRadioEvents, PermGetRadioEventRetentionPolicy, PermGetRadioEvent,
+		PermListRadioEvents, PermGetRadioEventRetentionPolicy, PermGetRadioEventSettings,
 		PermGetFlowReportsRetentionPolicy, PermListFlowReports,
 		PermListNetworkRules, PermReadNetworkRule,
 		PermReadLocation,
@@ -62,6 +62,7 @@ var PermissionsByRole = map[RoleID][]string{
 		PermReadBGP, PermUpdateBGP,
 		PermGetFlowAccountingInfo, PermUpdateFlowAccountingInfo,
 		PermListRadioEvents, PermGetRadioEventRetentionPolicy, PermSetRadioEventRetentionPolicy, PermClearRadioEvents, PermGetRadioEvent,
+		PermGetRadioEventSettings, PermUpdateRadioEventSettings,
 		PermGetFlowReportsRetentionPolicy, PermSetFlowReportsRetentionPolicy, PermListFlowReports, PermClearFlowReports,
 		PermSupportBundle,
 		PermCreateNetworkRule, PermListNetworkRules, PermReadNetworkRule, PermUpdateNetworkRule, PermDeleteNetworkRule,
@@ -190,6 +191,8 @@ const (
 	PermListRadioEvents              = "radio_events:list"
 	PermClearRadioEvents             = "radio_events:clear"
 	PermGetRadioEvent                = "radio_events:get"
+	PermGetRadioEventSettings        = "radio_events:get_settings"
+	PermUpdateRadioEventSettings     = "radio_events:update_settings"
 
 	// Backup and Restore permissions
 	PermBackup        = "backup:create"
@@ -198,6 +201,11 @@ const (
 
 	// Auth permissions
 	PermRotateSecret = "auth:rotate_secret" // #nosec: G101
+
+	PermReadOIDC           = "oidc:read"
+	PermUpdateOIDC         = "oidc:update"
+	PermDeleteUserPassword = "user:delete_password" // #nosec: G101
+	PermUnlinkUser         = "user:unlink"
 
 	// Audit Log permissions
 	PermGetAuditLogRetentionPolicy = "audit_logs:get_retention"
@@ -220,6 +228,8 @@ const (
 	// Cluster permissions
 	PermManageCluster     = "cluster:manage"
 	PermReadClusterHealth = "cluster:read_health"
+
+	PermManageEncryption = "encryption:manage"
 
 	// Location permissions
 	PermReadLocation = "location:read"

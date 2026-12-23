@@ -372,14 +372,6 @@ A Diameter peer matches an allowed IMS peer when it connects from one of the `ad
 }
 ```
 
-### Responses
-
-| Status | Condition |
-| ------ | --------- |
-| `201`  | Returns the created allowed IMS peer. |
-| `400`  | Invalid parameters. |
-| `409`  | The name is taken, or another allowed IMS peer has the same Origin-Host, realm and addresses. |
-
 ### Sample Response
 
 ```json
@@ -489,7 +481,7 @@ This path creates an IMS application server.
 
 - `name` (string): The name of the application server.
 - `serverName` (string): The SIP URI of the application server.
-- `publicServiceIdentities` (optional array of strings): The SIP or tel URIs the application server hosts. A wildcarded identity uses the `!regex!` syntax, for example `sip:!.*!@mcptt.ims.example.org`. Identities are stored in canonical form: lowercase scheme and host, no URI parameters, and tel numbers without visual separators. An identity can't be hosted by, or overlap one of, another application server, be or cover a subscriber's public identity (`sip:+<msisdn>@<IMS home domain>`, `tel:+<msisdn>` or `sip:mcptt-<msisdn>@<IMS home domain>`), or take the form of a subscriber identity (`sip:<IMSI>@<IMS home domain>`).
+- `publicServiceIdentities` (optional array of strings): The SIP or tel URIs the application server hosts, distinct or wildcarded.
 
 ### Sample Request
 
@@ -515,7 +507,7 @@ This path creates an IMS application server.
 
 ## Update an IMS Application Server
 
-This path updates an IMS application server. The server name and the public service identities are replaced.
+This path updates an IMS application server.
 
 | Method | Path                                                  |
 | ------ | ----------------------------------------------------- |
@@ -537,7 +529,7 @@ Same as [Create an IMS Application Server](#create-an-ims-application-server), w
 
 ## Delete an IMS Application Server
 
-This path deletes an IMS application server. An application server used by the initial filter criteria of a service profile can't be deleted.
+This path deletes an IMS application server.
 
 | Method | Path                                                  |
 | ------ | ----------------------------------------------------- |
@@ -559,7 +551,7 @@ None
 
 ## List IMS Service Profiles
 
-This path returns the IMS service profiles, sorted by name.
+This path returns the IMS service profiles.
 
 | Method | Path                                        |
 | ------ | ------------------------------------------- |
@@ -577,19 +569,11 @@ None
         "items": [
             {
                 "name": "mcptt",
-                "initialFilterCriteria": [
-                    {
-                        "priority": 0,
-                        "applicationServerName": "mcptt",
-                        "trigger": {
-                            "conditionsMatch": "all",
-                            "groups": [{"conditions": [{"method": "REGISTER"}]}]
-                        },
-                        "defaultHandling": "SESSION_CONTINUED",
-                        "includeRegisterRequest": true,
-                        "includeRegisterResponse": true
-                    }
-                ]
+                "initialFilterCriteria": "<InitialFilterCriteria>\n  <TriggerPoint>\n    <ConditionTypeCNF>0</ConditionTypeCNF>\n    <SPT>\n      <ConditionNegated>0</ConditionNegated>\n      <Group>0</Group>\n      <Method>REGISTER</Method>\n    </SPT>\n  </TriggerPoint>\n  <ApplicationServer>\n    <ServerName>sip:mcptt.ims.example.org</ServerName>\n    <DefaultHandling>0</DefaultHandling>\n    <Extension>\n      <IncludeRegisterRequest></IncludeRegisterRequest>\n      <IncludeRegisterResponse></IncludeRegisterResponse>\n    </Extension>\n  </ApplicationServer>\n</InitialFilterCriteria>\n<InitialFilterCriteria>\n  <TriggerPoint>\n    <ConditionTypeCNF>0</ConditionTypeCNF>\n    <SPT>\n      <ConditionNegated>0</ConditionNegated>\n      <Group>0</Group>\n      <SessionCase>0</SessionCase>\n    </SPT>\n    <SPT>\n      <ConditionNegated>0</ConditionNegated>\n      <Group>0</Group>\n      <SIPHeader>\n        <Header>^P-Asserted-Service$</Header>\n        <Content>^urn:urn-7:3gpp-service\\.ims\\.icsi\\.mcptt$</Content>\n      </SIPHeader>\n    </SPT>\n  </TriggerPoint>\n  <ApplicationServer>\n    <ServerName>sip:mcptt.ims.example.org</ServerName>\n    <DefaultHandling>1</DefaultHandling>\n  </ApplicationServer>\n</InitialFilterCriteria>\n",
+                "applicationServers": ["mcptt"],
+                "services": {
+                    "mcptt": "mcptt"
+                }
             }
         ]
     }
@@ -619,34 +603,14 @@ This path creates an IMS service profile.
 ### Parameters
 
 - `name` (string): The name of the service profile.
-- `initialFilterCriteria` (optional array): In priority order ([TS 29.228 Annex B.2.2](https://www.3gpp.org/DynaReport/29228.htm)). Each criterion has:
-    - `applicationServerName` (string): The name of the [IMS application server](#create-an-ims-application-server) matching requests are sent to.
-    - `trigger` (optional object): Without it, the criterion matches every request.
-        - `conditionsMatch` (string): `all` if a group matches when all of its conditions match, and the trigger matches when any group matches. `any` if a group matches when any of its conditions matches, and the trigger matches when every group matches.
-        - `groups` (array): Groups of `conditions`. Each condition has an optional `negated` (boolean) and exactly one of `requestURI` (string), `method` (string), `sipHeader` (`{header, content}`), `sessionCase` (`ORIGINATING_REGISTERED`, `TERMINATING_REGISTERED`, `TERMINATING_UNREGISTERED`, `ORIGINATING_UNREGISTERED` or `ORIGINATING_CDIV`) and `sessionDescription` (`{line, content}`). With the `REGISTER` method, `registrationTypes` lists up to two of `INITIAL_REGISTRATION`, `RE-REGISTRATION` and `DE-REGISTRATION`. Request URIs, headers, lines and contents are extended regular expressions.
-    - `profilePart` (optional string): `REGISTERED` or `UNREGISTERED`, the part of the user profile the criterion belongs to. Omitted for both.
-    - `defaultHandling` (optional string): `SESSION_CONTINUED` or `SESSION_TERMINATED`, what the S-CSCF does when the application server can't be reached.
-    - `serviceInfo` (optional string): Passed transparently to the application server.
-    - `includeRegisterRequest` (optional boolean)
-    - `includeRegisterResponse` (optional boolean)
-
-The `priority` of a criterion is its position in the list. It is returned on reads and ignored on writes.
+- `initialFilterCriteria` (optional string): The initial filter criteria, as [TS 29.228](https://www.3gpp.org/DynaReport/29228.htm) XML.
 
 ### Sample Request
 
 ```json
 {
     "name": "conference",
-    "initialFilterCriteria": [
-        {
-            "applicationServerName": "conference",
-            "trigger": {
-                "conditionsMatch": "all",
-                "groups": [{"conditions": [{"requestURI": "^sip:conference@.*$"}]}]
-            },
-            "defaultHandling": "SESSION_TERMINATED"
-        }
-    ]
+    "initialFilterCriteria": "<InitialFilterCriteria><TriggerPoint><ConditionTypeCNF>0</ConditionTypeCNF><SPT><Group>0</Group><RequestURI>^sip:conference@.*$</RequestURI></SPT></TriggerPoint><ApplicationServer><ServerName>sip:conf.example.org</ServerName><DefaultHandling>1</DefaultHandling></ApplicationServer></InitialFilterCriteria>"
 }
 ```
 
@@ -656,26 +620,16 @@ The `priority` of a criterion is its position in the list. It is returned on rea
 {
     "result": {
         "name": "conference",
-        "initialFilterCriteria": [
-            {
-                "priority": 0,
-                "applicationServerName": "conference",
-                "trigger": {
-                    "conditionsMatch": "all",
-                    "groups": [{"conditions": [{"requestURI": "^sip:conference@.*$"}]}]
-                },
-                "defaultHandling": "SESSION_TERMINATED",
-                "includeRegisterRequest": false,
-                "includeRegisterResponse": false
-            }
-        ]
+        "initialFilterCriteria": "<InitialFilterCriteria>\n  <TriggerPoint>\n    <ConditionTypeCNF>0</ConditionTypeCNF>\n    <SPT>\n      <ConditionNegated>0</ConditionNegated>\n      <Group>0</Group>\n      <RequestURI>^sip:conference@.*$</RequestURI>\n    </SPT>\n  </TriggerPoint>\n  <ApplicationServer>\n    <ServerName>sip:conf.example.org</ServerName>\n    <DefaultHandling>1</DefaultHandling>\n  </ApplicationServer>\n</InitialFilterCriteria>\n",
+        "applicationServers": ["conference"],
+        "services": null
     }
 }
 ```
 
 ## Update an IMS Service Profile
 
-This path replaces the initial filter criteria of an IMS service profile. Registered subscribers whose profile assigns it get the new user profile.
+This path updates an IMS service profile.
 
 | Method | Path                                               |
 | ------ | -------------------------------------------------- |
@@ -683,7 +637,7 @@ This path replaces the initial filter criteria of an IMS service profile. Regist
 
 ### Parameters
 
-- `initialFilterCriteria` (array): In priority order, as in [Create an IMS Service Profile](#create-an-ims-service-profile). An empty list removes all of them.
+- `initialFilterCriteria` (string): The initial filter criteria, as [TS 29.228](https://www.3gpp.org/DynaReport/29228.htm) XML.
 
 ### Sample Response
 
@@ -697,7 +651,7 @@ This path replaces the initial filter criteria of an IMS service profile. Regist
 
 ## Delete an IMS Service Profile
 
-This path deletes an IMS service profile. A service profile a profile assigns can't be deleted.
+This path deletes an IMS service profile.
 
 | Method | Path                                               |
 | ------ | -------------------------------------------------- |
@@ -802,15 +756,6 @@ This path creates a new roaming partner.
 }
 ```
 
-### Responses
-
-| Status | Condition |
-| ------ | --------- |
-| `201`  | Returns the created partner. |
-| `400`  | Invalid parameters. |
-| `404`  | The profile or the roaming Diameter peer does not exist. |
-| `409`  | The name is taken, or a PLMN ID conflicts. |
-
 ### Sample Response
 
 ```json
@@ -856,15 +801,6 @@ This path updates an existing roaming partner. When a removed PLMN ID or agreeme
 
 The parameters of [Create a Roaming Partner](#create-a-roaming-partner).
 
-### Responses
-
-| Status | Condition |
-| ------ | --------- |
-| `200`  | The partner is updated. |
-| `400`  | Invalid parameters. |
-| `404`  | The partner, the profile or the roaming Diameter peer does not exist. |
-| `409`  | The name is taken, a PLMN ID conflicts, or the roamers were not all deregistered within one minute. Nothing is changed. |
-
 ### Sample Response
 
 ```json
@@ -887,14 +823,6 @@ This path deletes a roaming partner. Its roamers are first deregistered on every
 
 None
 
-### Responses
-
-| Status | Condition |
-| ------ | --------- |
-| `200`  | The partner is deleted. |
-| `404`  | The partner does not exist. |
-| `409`  | The roamers were not all deregistered within one minute. Nothing is changed. |
-
 ### Sample Response
 
 ```json
@@ -916,14 +844,6 @@ This path starts a new N32-c handshake with the partner's SEPP on this node. It 
 ### Parameters
 
 None
-
-### Responses
-
-| Status | Condition |
-| ------ | --------- |
-| `202`  | The handshake started. |
-| `404`  | The partner does not exist. |
-| `409`  | The partner has no 5G agreement, or this node has no `interfaces.n32`. |
 
 ### Sample Response
 
@@ -985,14 +905,6 @@ This path creates a new roaming Diameter peer.
 - `address` (string): The IPv4 or IPv6 address of the peer.
 - `port` (integer, optional): The peer's SCTP port. Defaults to `3868`.
 - `originHost` (string, optional): The peer's Origin-Host. When set, the peer must give this Origin-Host when it connects.
-
-### Responses
-
-| Status | Condition |
-| ------ | --------- |
-| `201`  | Returns the created peer. |
-| `400`  | Invalid parameters. |
-| `409`  | Another Diameter peer has the identity or the address. |
 
 ### Sample Response
 
@@ -1146,14 +1058,6 @@ This path replaces a node's SEPP certificate with one issued by your CA. When th
 - `privateKeyPEM` (string): The certificate's private key: ECDSA P-256 or P-384, or RSA of at least 2048 bits.
 - `fqdn` (string, optional): The node's SEPP FQDN, when the certificate has several DNS names. Defaults to the subject CN.
 
-### Responses
-
-| Status | Condition |
-| ------ | --------- |
-| `200`  | Returns the imported certificate, as listed in [Get the SEPP Status](#get-the-sepp-status), with `warnings`: a missing extendedKeyUsage, a validity over 3 years, or a trust anchor that partners must import. |
-| `400`  | Invalid certificate or key. |
-| `409`  | Another node has this FQDN. |
-
 ### Sample Response
 
 ```json
@@ -1187,14 +1091,6 @@ This path deletes a node's SEPP certificate, generated or imported. The node the
 ### Parameters
 
 None
-
-### Responses
-
-| Status | Condition |
-| ------ | --------- |
-| `200`  | The certificate was deleted. |
-| `400`  | `seppID` is not between 1 and 63. |
-| `404`  | The node has no SEPP certificate. |
 
 ## Regenerate the SEPP CA
 

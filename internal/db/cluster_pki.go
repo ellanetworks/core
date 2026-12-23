@@ -47,8 +47,7 @@ const (
 	upsertNodeCertSQL       = "INSERT INTO " + ClusterNodeCertsTableName + " (nodeID, fingerprint, certPEM, addedAt) VALUES (?, ?, ?, ?) ON CONFLICT(nodeID) DO UPDATE SET fingerprint=excluded.fingerprint, certPEM=excluded.certPEM, addedAt=excluded.addedAt"
 	deleteNodeCertByNodeSQL = "DELETE FROM " + ClusterNodeCertsTableName + " WHERE nodeID=?"
 
-	insertJoinTokenSQL       = "INSERT INTO " + ClusterJoinTokensTableName + " (id, claimsJSON, expiresAt, consumedAt, consumedBy) VALUES (?, ?, ?, 0, '')"           // #nosec G101 -- SQL statement
-	insertJoinTokenPreV20SQL = "INSERT INTO " + ClusterJoinTokensTableName + " (id, nodeID, claimsJSON, expiresAt, consumedAt, consumedBy) VALUES (?, 0, ?, ?, 0, 0)" // #nosec G101 -- SQL statement
+	insertJoinTokenSQL       = "INSERT INTO " + ClusterJoinTokensTableName + " (id, claimsJSON, expiresAt, consumedAt, consumedBy) VALUES (?, ?, ?, 0, '')" // #nosec G101 -- SQL statement
 	getJoinTokenSQL          = "SELECT id, claimsJSON, expiresAt, consumedAt, consumedBy FROM " + ClusterJoinTokensTableName + " WHERE id=?"
 	consumeJoinTokenSQL      = "UPDATE " + ClusterJoinTokensTableName + " SET consumedAt=?, consumedBy=? WHERE id=? AND consumedAt=0" // #nosec G101 -- SQL statement
 	deleteJoinTokensStaleSQL = "DELETE FROM " + ClusterJoinTokensTableName + " WHERE expiresAt<? OR (consumedAt>0 AND consumedAt<?)"  // #nosec G101 -- SQL statement
@@ -113,12 +112,7 @@ func (db *Database) applyDeleteNodeCert(ctx context.Context, r *ClusterNodeCert)
 }
 
 func (db *Database) applyInsertJoinToken(ctx context.Context, r *ClusterJoinToken) (any, error) {
-	query := insertJoinTokenSQL
-	if !db.appliedSchemaAtLeast(ctx, clusterMemberIdentitySchema) {
-		query = insertJoinTokenPreV20SQL
-	}
-
-	_, err := db.runner(ctx).ExecContext(ctx, query, r.ID, r.ClaimsJSON, r.ExpiresAt)
+	_, err := db.runner(ctx).ExecContext(ctx, insertJoinTokenSQL, r.ID, r.ClaimsJSON, r.ExpiresAt)
 
 	return nil, err
 }
@@ -153,12 +147,8 @@ type RedeemJoinTokenResult struct {
 }
 
 func (db *Database) applyRedeemJoinToken(ctx context.Context, p *redeemJoinTokenPayload) (any, error) {
-	if err := db.requireIdentitySchemaFor(ctx, string(p.NodeID)); err != nil {
-		return nil, err
-	}
-
 	runner := db.runner(ctx)
-	now := time.Now().Unix()
+	now := applyTime(ctx).Unix()
 
 	token, err := scanClusterJoinToken(runner.QueryRowContext(ctx, getJoinTokenSQL, p.TokenID))
 	if err != nil {
@@ -244,7 +234,12 @@ func (db *Database) applyDeleteJoinTokensStale(ctx context.Context, cutoff *Clus
 }
 
 func (db *Database) applyInitJoinHMAC(ctx context.Context, r *ClusterJoinHMAC) (any, error) {
-	_, err := db.runner(ctx).ExecContext(ctx, initJoinHMACSQL, r.HMACKey)
+	key, err := storedBytes(ctx, db.runner(ctx), r.HMACKey, joinHMACColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = db.runner(ctx).ExecContext(ctx, initJoinHMACSQL, key)
 
 	return nil, err
 }
@@ -387,9 +382,16 @@ func (db *Database) RedeemJoinToken(ctx context.Context, tokenID string, nodeID 
 	)
 	defer span.End()
 
+	node, err := payloadNodeID(nodeID)
+	if err != nil {
+		recordSpanError(span, err)
+
+		return nil, err
+	}
+
 	res, err := opRedeemJoinToken.Invoke(ctx, db, &redeemJoinTokenPayload{
 		TokenID:     tokenID,
-		NodeID:      pki.NodeID(nodeID),
+		NodeID:      node,
 		Fingerprint: fingerprint,
 		CertPEM:     certPEM,
 	})
@@ -447,7 +449,12 @@ func (db *Database) GetClusterJoinHMACKey(ctx context.Context) (_ []byte, err er
 		return nil, fmt.Errorf("get cluster join hmac key: %w", err)
 	}
 
-	return row.HMACKey, nil
+	key, _, err := db.openSecret(ctx, row.HMACKey, joinHMACColumn.at(""), requireSecret)
+	if err != nil {
+		return nil, fmt.Errorf("get cluster join hmac key: %w", err)
+	}
+
+	return key, nil
 }
 
 // InitClusterJoinHMACKey seeds the singleton HMAC key on first
@@ -459,12 +466,16 @@ func (db *Database) InitClusterJoinHMACKey(ctx context.Context, key []byte) (err
 	ctx, finish := startDBQueryNamed(ctx, querySummary, ClusterJoinHMACTableName, "INSERT")
 	defer func() { finish(err) }()
 
-	_, err = opInitJoinHMAC.Invoke(ctx, db, &ClusterJoinHMAC{HMACKey: key})
-	if err != nil {
-		return err
-	}
+	return db.withSealer(ctx, func(s sealer) error {
+		sealed, err := s.seal(key, joinHMACColumn.at(""))
+		if err != nil {
+			return err
+		}
 
-	return nil
+		_, err = opInitJoinHMAC.Invoke(ctx, db, &ClusterJoinHMAC{HMACKey: sealed})
+
+		return err
+	})
 }
 
 func scanClusterNodeCert(row scanner) (ClusterNodeCert, error) {

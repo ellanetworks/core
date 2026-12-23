@@ -48,6 +48,9 @@ func (m *DownlinkGenericNASTransport) MessageType() MessageType {
 func (m *UplinkGenericNASTransport) MessageType() MessageType { return MsgUplinkGenericNASTransport }
 func (m *DownlinkNASTransport) MessageType() MessageType      { return MsgDownlinkNASTransport }
 func (m *UplinkNASTransport) MessageType() MessageType        { return MsgUplinkNASTransport }
+func (m *ControlPlaneServiceRequest) MessageType() MessageType {
+	return MsgControlPlaneServiceRequest
+}
 
 // Every ESM message reports its type.
 func (m *ActivateDefaultEPSBearerContextRequest) MessageType() ESMMessageType {
@@ -115,6 +118,7 @@ func (m *PDNConnectivityReject) MessageType() ESMMessageType  { return MsgPDNCon
 func (m *PDNDisconnectRequest) MessageType() ESMMessageType   { return MsgPDNDisconnectRequest }
 func (m *PDNDisconnectReject) MessageType() ESMMessageType    { return MsgPDNDisconnectReject }
 func (m *ESMStatus) MessageType() ESMMessageType              { return MsgESMStatus }
+func (m *ESMDataTransport) MessageType() ESMMessageType       { return MsgESMDataTransport }
 
 // The messages of this package, and only they, are Messages.
 func (m *AttachRequest) isMessage()                            {}
@@ -170,6 +174,8 @@ func (m *PDNDisconnectRequest) isMessage()                     {}
 func (m *PDNDisconnectReject) isMessage()                      {}
 func (m *ESMStatus) isMessage()                                {}
 func (m *ServiceRequest) isMessage()                           {}
+func (m *ControlPlaneServiceRequest) isMessage()               {}
+func (m *ESMDataTransport) isMessage()                         {}
 
 // Every message of this package implements its generation's interface, whether
 // or not the dispatch table reaches it.
@@ -227,6 +233,8 @@ var (
 	_ ESMMessage = (*PDNDisconnectReject)(nil)
 	_ ESMMessage = (*ESMStatus)(nil)
 	_ Message    = (*ServiceRequest)(nil)
+	_ EMMMessage = (*ControlPlaneServiceRequest)(nil)
+	_ ESMMessage = (*ESMDataTransport)(nil)
 	_ EMMMessage = (*UnknownEMMMessage)(nil)
 	_ ESMMessage = (*UnknownESMMessage)(nil)
 )
@@ -298,6 +306,8 @@ func (m *PDNDisconnectRequest) BearerIdentity() EPSBearerIdentity { return m.EPS
 func (m *PDNDisconnectReject) BearerIdentity() EPSBearerIdentity { return m.EPSBearerIdentity }
 
 func (m *ESMStatus) BearerIdentity() EPSBearerIdentity { return m.EPSBearerIdentity }
+
+func (m *ESMDataTransport) BearerIdentity() EPSBearerIdentity { return m.EPSBearerIdentity }
 
 // Every ESM message names the transaction it belongs to.
 func (m *ActivateDefaultEPSBearerContextRequest) TransactionIdentity() nas.ProcedureTransactionIdentity {
@@ -373,3 +383,5 @@ func (m *PDNDisconnectRequest) TransactionIdentity() nas.ProcedureTransactionIde
 func (m *PDNDisconnectReject) TransactionIdentity() nas.ProcedureTransactionIdentity { return m.PTI }
 
 func (m *ESMStatus) TransactionIdentity() nas.ProcedureTransactionIdentity { return m.PTI }
+
+func (m *ESMDataTransport) TransactionIdentity() nas.ProcedureTransactionIdentity { return m.PTI }

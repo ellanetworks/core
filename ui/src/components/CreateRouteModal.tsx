@@ -126,7 +126,6 @@ const CreateRouteModal: React.FC<CreateRouteModalProps> = ({
       errorPrefix="Failed to create route"
       submitLabel="Create"
       submittingLabel="Creating..."
-      fullWidth={false}
     >
       <FormControlLabel
         control={

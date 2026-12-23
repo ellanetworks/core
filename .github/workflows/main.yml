@@ -41,8 +41,17 @@ jobs:
     uses: ./.github/workflows/clang-format.yaml
   clang-tidy:
     uses: ./.github/workflows/clang-tidy.yaml
+  bpf-generate:
+    uses: ./.github/workflows/bpf-generate.yaml
   license-headers:
     uses: ./.github/workflows/license-headers.yaml
+  chart-lint:
+    uses: ./.github/workflows/chart-lint.yaml
+  cnti:
+    needs: [image-build]
+    uses: ./.github/workflows/cnti.yaml
+    permissions:
+      contents: write
   snap-build:
     uses: ./.github/workflows/snap-build.yaml
   binary-build:
@@ -57,12 +66,15 @@ jobs:
   ui-e2e:
     needs: [go-unit-test, go-vet, go-lint, image-build]
     uses: ./.github/workflows/ui-e2e.yaml
+  ui-e2e-oidc:
+    needs: [go-unit-test, go-vet, go-lint, image-build]
+    uses: ./.github/workflows/ui-e2e-oidc.yaml
   integration-tests:
     needs: [go-unit-test, go-vet, go-lint, image-build, image-build-tester]
     uses: ./.github/workflows/integration.yaml
   image-publish:
     if: github.event_name == 'push'
-    needs: [image-build, ui-e2e, integration-tests]
+    needs: [image-build, ui-e2e, ui-e2e-oidc, integration-tests]
     uses: ./.github/workflows/image-publish.yaml
     permissions:
       contents: read
@@ -72,4 +84,23 @@ jobs:
       artifact-metadata: write
     with:
       kind: main
+    secrets: inherit
+  image-build-ubi:
+    if: github.event_name == 'push'
+    needs: [binary-build]
+    uses: ./.github/workflows/image-build-ubi.yaml
+  image-publish-ubi:
+    if: github.event_name == 'push'
+    needs: [image-build-ubi, ui-e2e, ui-e2e-oidc, integration-tests]
+    uses: ./.github/workflows/image-publish.yaml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    with:
+      kind: main
+      artifact: ellacore-ubi-image
+      tag-suffix: -ubi
     secrets: inherit

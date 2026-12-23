@@ -6,6 +6,7 @@ package api
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net"
@@ -22,6 +23,7 @@ import (
 	"github.com/ellanetworks/core/internal/cluster/listener"
 	"github.com/ellanetworks/core/internal/config"
 	"github.com/ellanetworks/core/internal/db"
+	"github.com/ellanetworks/core/internal/encryption"
 	"github.com/ellanetworks/core/internal/kernel"
 	"github.com/ellanetworks/core/internal/lmf"
 	"github.com/ellanetworks/core/internal/logger"
@@ -69,6 +71,7 @@ type Server struct {
 	cfg        config.Config
 	ready      atomic.Bool
 	upgraded   chan struct{}
+	encryption server.EncryptionNode
 }
 
 // handlerRef is a concurrency-safe swappable HTTP handler.
@@ -101,6 +104,8 @@ type UpgradeConfig struct {
 	HSS                 server.IMSSubscribers
 	IMSProfiles         server.IMSProfileNotifier
 	BGP                 *bgp.BGPService
+	BGPLeaseReconcile   func()
+	BGPSettingsWakeup   <-chan struct{}
 	LMF                 *lmf.LMF
 	Diameter            server.DiameterNode
 	SEPP                server.SEPPRuntime
@@ -113,8 +118,8 @@ type UpgradeConfig struct {
 // StartDiscovery creates and starts the HTTP server with only the routes
 // required for cluster discovery (status, cluster membership, metrics,
 // OpenAPI spec). Call Upgrade after cluster formation to enable the full API.
-func StartDiscovery(ctx context.Context, dbInstance *db.Database, cfg config.Config, frontendFS fs.FS) (*Server, error) {
-	s := &Server{cfg: cfg, upgraded: make(chan struct{})}
+func StartDiscovery(ctx context.Context, dbInstance *db.Database, cfg config.Config, frontendFS fs.FS, enc server.EncryptionNode) (*Server, error) {
+	s := &Server{cfg: cfg, upgraded: make(chan struct{}), encryption: enc}
 
 	discoveryHandler := server.NewDiscoveryHandler(server.DiscoveryHandlerConfig{
 		Context:     ctx,
@@ -122,6 +127,7 @@ func StartDiscovery(ctx context.Context, dbInstance *db.Database, cfg config.Con
 		Config:      cfg,
 		FrontendFS:  frontendFS,
 		APIUpgraded: s.upgraded,
+		Encryption:  enc,
 	})
 
 	s.handler.set(discoveryHandler)
@@ -180,11 +186,6 @@ func StartDiscovery(ctx context.Context, dbInstance *db.Database, cfg config.Con
 					tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
 					tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
 				},
-				CurvePreferences: []tls.CurveID{
-					tls.X25519,
-					tls.CurveP256,
-					tls.CurveP384,
-				},
 			}
 
 			serveErr = srv.ServeTLS(ln, cfg.Interfaces.API.TLS.Cert, cfg.Interfaces.API.TLS.Key)
@@ -210,10 +211,16 @@ func StartDiscovery(ctx context.Context, dbInstance *db.Database, cfg config.Con
 // must be called after Initialize has seeded the replicated JWT secret on
 // this node; it does not require a leader or a formed cluster.
 func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
-	jwtSecretWakeup, stopJWTSecretWakeup := opts.DB.Changefeed().Wakeup(db.TopicJWTSecret)
+	jwtSecretWakeup, stopJWTSecretWakeup := opts.DB.Changefeed().Wakeup(db.TopicJWTSecret, db.TopicEncryptionKeys)
 
 	jwtSecretBytes, err := opts.DB.GetJWTSecret(ctx)
-	if err != nil {
+
+	switch {
+	case errors.Is(err, encryption.ErrLocked):
+		logger.APILog.Warn("The JWT secret stays unavailable until this node unlocks its encryption keys: logins fail meanwhile")
+	case errors.Is(err, db.ErrUndecryptable):
+		logger.APILog.Error("The JWT secret cannot be decrypted: logins fail until it is replaced", zap.Error(err))
+	case err != nil:
 		stopJWTSecretWakeup()
 		return fmt.Errorf("couldn't load jwt secret from database: %v", err)
 	}
@@ -228,29 +235,38 @@ func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
 
 	kernelInt := kernel.NewRealKernel(s.cfg.Interfaces.N3.Name, s.cfg.Interfaces.N6.Name)
 	secureCookie := resolveScheme(s.cfg) == HTTPS
+	reconcile := routeReconciler
+	reconcileRoutes := func(rcCtx context.Context) error {
+		if opts.BGP != nil {
+			if err := opts.BGP.ReleaseStaticConflicts(rcCtx); err != nil {
+				return fmt.Errorf("remove BGP routes conflicting with static routes: %w", err)
+			}
+		}
+
+		return reconcile(rcCtx, opts.DB, kernelInt)
+	}
 
 	fullHandler := server.NewHandler(server.HandlerConfig{
-		DB:                 opts.DB,
-		Config:             s.cfg,
-		JWTSecret:          jwtSecret,
-		SecureCookie:       secureCookie,
-		FrontendFS:         opts.EmbedFS,
-		Sessions:           opts.Sessions,
-		AMF:                opts.AMF,
-		MME:                opts.MME,
-		HSS:                opts.HSS,
-		IMSProfiles:        opts.IMSProfiles,
-		BGP:                opts.BGP,
-		LMF:                opts.LMF,
-		Diameter:           opts.Diameter,
-		SEPP:               opts.SEPP,
-		BcryptCost:         bcrypt.DefaultCost,
-		DatapathAttachMode: opts.DatapathAttachMode,
-		Context:            ctx,
-		Ready:              &s.ready,
-		ReconcileRoutes: func(rcCtx context.Context) error {
-			return routeReconciler(rcCtx, opts.DB, kernelInt)
-		},
+		DB:                  opts.DB,
+		Config:              s.cfg,
+		JWTSecret:           jwtSecret,
+		SecureCookie:        secureCookie,
+		FrontendFS:          opts.EmbedFS,
+		Sessions:            opts.Sessions,
+		AMF:                 opts.AMF,
+		MME:                 opts.MME,
+		HSS:                 opts.HSS,
+		IMSProfiles:         opts.IMSProfiles,
+		BGP:                 opts.BGP,
+		LMF:                 opts.LMF,
+		Diameter:            opts.Diameter,
+		SEPP:                opts.SEPP,
+		BcryptCost:          bcrypt.DefaultCost,
+		DatapathAttachMode:  opts.DatapathAttachMode,
+		Context:             ctx,
+		Ready:               &s.ready,
+		Encryption:          s.encryption,
+		ReconcileRoutes:     reconcileRoutes,
 		RegisterExtraRoutes: opts.RegisterExtraRoutes,
 		ClusterListener:     opts.ClusterListener,
 	})
@@ -259,11 +275,9 @@ func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
 	s.ready.Store(true)
 	close(s.upgraded)
 
-	reconcile := routeReconciler
-
 	go func() {
 		runReconcile := func() {
-			if err := reconcile(ctx, opts.DB, kernelInt); err != nil {
+			if err := reconcileRoutes(ctx); err != nil {
 				logger.APILog.Error("couldn't reconcile routes", zap.Error(err))
 			}
 		}
@@ -286,13 +300,9 @@ func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
 	if opts.BGP != nil {
 		bgpStore := &bgpSettingsStoreAdapter{db: opts.DB}
 		filterBuilder := func(fbCtx context.Context) (*bgp.RouteFilter, error) {
-			// Advertised prefixes (UE pools and framed routes) join the import
-			// reject set so a reflected prefix is not relearned into the kernel FIB.
-			reject := server.CollectUEPools(fbCtx, opts.DB)
-			reject = append(reject, server.CollectFramedRoutes(fbCtx, opts.DB)...)
 			n3Addr, _ := netip.ParseAddr(s.cfg.Interfaces.N3.Address)
 
-			return bgp.BuildRouteFilter(reject, n3Addr, s.cfg.Interfaces.N6.Name), nil
+			return server.BuildBGPRouteFilter(fbCtx, opts.DB, n3Addr, s.cfg.Interfaces.N6.Name)
 		}
 
 		bgpSettingsWakeup, stopBGPSettingsWakeup := opts.DB.Changefeed().Wakeup(
@@ -300,9 +310,13 @@ func (s *Server) Upgrade(ctx context.Context, opts UpgradeConfig) error {
 			db.TopicBGPPeers,
 			db.TopicDataNetworks,
 			db.TopicFramedRoutes,
+			db.TopicEncryptionKeys,
+			db.TopicClusterMembers,
 		)
 
 		bgpReconciler := bgp.NewSettingsReconciler(opts.BGP, bgpStore, filterBuilder, bgpSettingsWakeup)
+		bgpReconciler.SetAdvertisingReadyTrigger(opts.BGPLeaseReconcile)
+		bgpReconciler.SetTopologyWakeup(opts.BGPSettingsWakeup)
 		seedReconcilerFromCurrentState(ctx, bgpReconciler, bgpStore)
 		bgpReconciler.Start()
 
@@ -343,6 +357,10 @@ func (a *bgpSettingsStoreAdapter) ListPeers(ctx context.Context) ([]bgp.BGPPeer,
 
 func (a *bgpSettingsStoreAdapter) NATOnEveryDataNetwork(ctx context.Context) (bool, error) {
 	return a.db.NATCoversEveryDataNetwork(ctx)
+}
+
+func (a *bgpSettingsStoreAdapter) DrainEligible(ctx context.Context) (bool, error) {
+	return a.db.LocalNodeDrainEligible(ctx)
 }
 
 func seedReconcilerFromCurrentState(ctx context.Context, r *bgp.SettingsReconciler, store *bgpSettingsStoreAdapter) {
@@ -436,11 +454,6 @@ func resolveScheme(cfg config.Config) Scheme {
 // from the kernel and removes Ella-owned kernel routes that no longer
 // have a DB counterpart. Operator-installed routes are untouched
 // because the deletion pass is scoped to Ella's protocol marker.
-//
-// BGP-learned routes are managed by internal/bgp/watcher.go; this
-// reconciler skips the bgpRouteMetric to avoid stepping on it.
-const bgpRouteMetric = 200
-
 func ReconcileKernelRouting(ctx context.Context, dbInstance *db.Database, kernelInt kernel.Kernel) (err error) {
 	ctx, span := tracer.Start(ctx, "api/reconcile_routes",
 		trace.WithSpanKind(trace.SpanKindInternal),
@@ -527,11 +540,6 @@ func ReconcileKernelRouting(ctx context.Context, dbInstance *db.Database, kernel
 		}
 
 		for _, r := range managed {
-			// BGP watcher owns its own metric; never reclaim those here.
-			if r.Priority == bgpRouteMetric {
-				continue
-			}
-
 			dest := kernel.UnmapPrefix(r.Destination)
 			gw := r.Gateway.Unmap()
 
@@ -552,6 +560,10 @@ func ReconcileKernelRouting(ctx context.Context, dbInstance *db.Database, kernel
 					zap.String("gateway", gw.String()),
 					zap.Int("priority", r.Priority),
 					zap.Error(err))
+			} else if netIf == kernel.N6 && r.Priority == bgp.RouteMetric {
+				logger.APILog.Info("removed unmatched legacy Ella route",
+					zap.String("prefix", dest.String()), zap.String("gateway", gw.String()),
+					zap.Int("metric", r.Priority), zap.String("interface", "n6"), zap.Int("table", r.Table))
 			}
 		}
 	}
@@ -575,6 +587,14 @@ func watchJWTSecret(ctx context.Context, dbInstance *db.Database, jwtSecret *ser
 			return
 		case <-wakeup:
 			secret, err := dbInstance.GetJWTSecret(ctx)
+			if errors.Is(err, encryption.ErrLocked) && dbInstance.EncryptionUnlocked() {
+				continue
+			}
+
+			if errors.Is(err, encryption.ErrLocked) || errors.Is(err, db.ErrUndecryptable) {
+				jwtSecret.Set(nil)
+			}
+
 			if err != nil {
 				logger.APILog.Warn("couldn't reload the JWT secret after a replicated change", zap.Error(err))
 				continue

@@ -29,6 +29,11 @@ func TestAARequestRoundTrip(t *testing.T) {
 			NoStateMaintained: true,
 			Features:          FeaturePCSCFRestorationEnhancement,
 		},
+		"emergency identities": {
+			ServiceURN:      "sos",
+			AFRequestedData: AFRequestedEPCLevelIdentities,
+			FramedIPAddress: netip.MustParseAddr("192.168.101.4"),
+		},
 		"update":  {RequestType: ptr(RequestUpdate), MediaComponents: []MediaComponent{{Number: 1, FlowStatus: ptr(FlowStatusRemoved)}}},
 		"minimal": {},
 	} {
@@ -80,10 +85,19 @@ func TestAARequestEncoding(t *testing.T) {
 		t.Errorf("Codec-Data = %q", codec.Data)
 	}
 
-	for _, absent := range []uint32{AVPServiceInfoStatus, AVPSIPForkingIndication, AVPRxRequestType} {
+	for _, absent := range []uint32{AVPServiceInfoStatus, AVPSIPForkingIndication, AVPRxRequestType, avpAFRequestedData} {
 		if _, ok := req.Find(absent, tgpp.VendorID); ok {
 			t.Errorf("default AVP %d sent", absent)
 		}
+	}
+}
+
+func TestAFRequestedDataEncoding(t *testing.T) {
+	req := mustMessage(t)(NewAARequest(afEnvelope, AARequest{ServiceURN: "sos", AFRequestedData: AFRequestedEPCLevelIdentities}))
+
+	a, ok := req.Find(avpAFRequestedData, tgpp.VendorID)
+	if v, _ := a.Unsigned32(); !ok || v != 1 || a.Flags&diameter.AVPFlagMandatory != 0 {
+		t.Fatalf("AF-Requested-Data = %+v, want 1 without the M bit", a)
 	}
 }
 
@@ -353,11 +367,14 @@ func TestAAAnswerRoundTrip(t *testing.T) {
 				{Value: []byte{0, 0, 0, 2}, Flows: []Flows{{MediaComponentNumber: 1, FlowNumbers: []uint32{1, 2}}, {MediaComponentNumber: 2}}},
 			},
 			AccessNetworkChargingAddress: netip.MustParseAddr("10.0.0.1"),
-			SubscriptionIDs:              []SubscriptionID{{Type: SubscriptionIDIMSI, Data: "001010000000001"}},
-			Class:                        [][]byte{[]byte("pcrf-state-1"), {0xff, 0x00}},
-			Features:                     FeatureRel8 | FeatureRel9 | FeatureCHEM,
-			SessionBinding:               diameter.SessionBindingReAuth | diameter.SessionBindingSTR,
-			SessionServerFailover:        diameter.TryAgainAllowService,
+			SubscriptionIDs: []SubscriptionID{
+				{Type: SubscriptionIDIMSI, Data: "001010000000001"}, {Type: SubscriptionIDE164, Data: "15551230001"},
+			},
+			UserEquipmentInfo:     &UserEquipmentInfo{Type: UserEquipmentIMEISV, Value: []byte("3531480000000101")},
+			Class:                 [][]byte{[]byte("pcrf-state-1"), {0xff, 0x00}},
+			Features:              FeatureRel8 | FeatureRel9 | FeatureCHEM,
+			SessionBinding:        diameter.SessionBindingReAuth | diameter.SessionBindingSTR,
+			SessionServerFailover: diameter.TryAgainAllowService,
 		},
 		"IPv6 charging address": {
 			Result: tgpp.Result{Code: diameter.ResultSuccess}, AccessNetworkChargingAddress: netip.MustParseAddr("2001:db8::1"),
@@ -390,6 +407,8 @@ func TestAAAnswerValidation(t *testing.T) {
 		"empty charging identifier": {AccessNetworkChargingIdentifiers: []AccessNetworkChargingIdentifier{{}}},
 		"Subscription-Id-Type":      {SubscriptionIDs: []SubscriptionID{{Type: 9, Data: "x"}}},
 		"Session-Server-Failover":   {SessionServerFailover: 4},
+		"User-Equipment-Info-Type":  {UserEquipmentInfo: &UserEquipmentInfo{Type: 4, Value: []byte("1")}},
+		"empty User-Equipment-Info": {UserEquipmentInfo: &UserEquipmentInfo{Type: UserEquipmentIMEISV}},
 	} {
 		if _, err := NewAAAnswer(req, pcrfIdentity, a); !errors.Is(err, ErrInvalidMessage) {
 			t.Errorf("%s: err = %v", name, err)
@@ -407,6 +426,8 @@ func TestParseAAAnswerMalformed(t *testing.T) {
 		"Subscription-Id":                   with(ok, diameter.Grouped(diameter.AVPSubscriptionID, diameter.AVPFlagMandatory, 0)),
 		"Session-Binding":                   with(ok, diameter.OctetString(diameter.AVPSessionBinding, diameter.AVPFlagMandatory, 0, []byte{1})),
 		"Session-Server-Failover":           with(ok, diameter.Unsigned32(diameter.AVPSessionServerFailover, diameter.AVPFlagMandatory, 0, 4)),
+		"User-Equipment-Info without value": with(ok, diameter.Grouped(diameter.AVPUserEquipmentInfo, 0, 0,
+			diameter.Unsigned32(diameter.AVPUserEquipmentInfoType, 0, 0, 0))),
 	} {
 		if _, err := ParseAAAnswer(ans); !errors.Is(err, ErrMalformedAnswer) {
 			t.Errorf("%s: err = %v", name, err)

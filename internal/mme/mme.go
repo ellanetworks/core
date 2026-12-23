@@ -41,6 +41,8 @@ type epsSessionManager interface {
 	OpenEPSForwardingTunnel(ctx context.Context, ref string, ebi uint8, target models.FTEID) (models.ForwardingTunnel, error)
 	CloseEPSForwardingTunnel(ctx context.Context, ref string) error
 	DeactivateEPSSession(ctx context.Context, ref string) error
+	BindControlPlane(ctx context.Context, ref string) error
+	SendUplinkData(ctx context.Context, ref string, packet []byte) error
 	HandleEPSPagingFailure(ctx context.Context, imsi string, ebi uint8, cause models.EPSPagingFailureCause) error
 	ClearEPSPagingSuppression(ctx context.Context, imsi string, ebi uint8) error
 	ReleaseEPSSession(ctx context.Context, ref string, cause models.SessionReleaseRequest) error
@@ -118,7 +120,8 @@ type MME struct {
 	SMS           smsf.Handler
 	smsDecisionMu sync.RWMutex
 
-	IMSVoice IMSVoice
+	IMSVoice  IMSVoice
+	Emergency Emergency
 
 	// EPSNetworkFeatureSupport is advertised in Attach/TAU Accept (TS 24.301
 	// §9.9.3.12A); nil falls back to the default.
@@ -245,17 +248,21 @@ func New(cred credentialProvider, bearer bearerStore, session epsSessionManager)
 	return m
 }
 
-func (m *MME) NetworkFeatureSupport(ueCap eps.UENetworkCapability, imsVoPS bool) *eps.NetworkFeatureSupport {
+func (m *MME) NetworkFeatureSupport(ueCap eps.UENetworkCapability, ciot CIoT, imsVoPS, emergency bool) *eps.NetworkFeatureSupport {
 	nfs := eps.NetworkFeatureSupport{}
 	if m.EPSNetworkFeatureSupport != nil {
 		nfs = *m.EPSNetworkFeatureSupport
 	}
 
 	nfs.IMSVoPS = imsVoPS
+	nfs.EMCBS = emergency
 
 	nfs.EPCO = ueCap.SupportsEPCO()
 
 	nfs.IWKN26 = false
+
+	nfs.CPCIoT = ciot.ControlPlane
+	nfs.S1UData = ciot.S1UData
 
 	return &nfs
 }

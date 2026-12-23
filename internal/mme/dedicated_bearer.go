@@ -25,6 +25,7 @@ var (
 	ErrNoFreeEBI           = errors.New("no EPS bearer identity is free")
 	ErrNoDedicatedBearer   = errors.New("no such dedicated EPS bearer")
 	ErrLinkedBearerUnknown = errors.New("the linked EPS bearer is not the session's default bearer")
+	ErrDedicatedOnNBIoT    = errors.New("dedicated EPS bearers are not supported on NB-IoT")
 )
 
 type DedicatedBearerInfo struct {
@@ -224,6 +225,10 @@ func (m *MME) ActivateDedicatedBearer(ctx context.Context, imsi string, req mode
 		return fmt.Errorf("no context for imsi %s", imsi)
 	}
 
+	if ue.NBIoT() {
+		return ErrDedicatedOnNBIoT
+	}
+
 	ueConn, err := m.bearerSignallingConn(ctx, ue, true)
 	if err != nil {
 		return err
@@ -341,7 +346,7 @@ func (m *MME) armDedicatedGuardLocked(ctx context.Context, ue *UeContext, ueConn
 	link := trace.SpanContextFromContext(ctx)
 
 	b.guard.ArmWith(
-		m.esmGuardCfg,
+		m.esmGuardCfgFor(ue),
 		func(attempt int32) {
 			if c := ue.Conn(); c != nil {
 				c.retransmitNASGuard(link, ue, name, plain, eps.SHTIntegrityProtectedCiphered, attempt)

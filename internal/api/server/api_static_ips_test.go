@@ -106,7 +106,7 @@ func TestAPIStaticIPsEndToEnd(t *testing.T) {
 	sc, polResp, err := createPolicy(url, client, token, &CreatePolicyParams{
 		Name: "static-policy", ProfileName: staticProfile, SliceName: staticSlice,
 		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "200 Mbps",
-		Var5qi: 9, Arp: 1, DataNetworkName: staticDN,
+		Var5qi: 9, Arp: 2, DataNetworkName: staticDN,
 	})
 	mustCreate("createPolicy", sc, errStrPol(polResp), err)
 
@@ -124,7 +124,7 @@ func TestAPIStaticIPsEndToEnd(t *testing.T) {
 	mustCreate("createProfile(orphan)", sc, "", err)
 	sc, _, err = createPolicy(url, client, token, &CreatePolicyParams{
 		Name: "orphan-policy", ProfileName: "orphan-profile", SliceName: staticSlice,
-		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 1, DataNetworkName: "other-dn",
+		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 2, DataNetworkName: "other-dn",
 	})
 	mustCreate("createPolicy(orphan)", sc, "", err)
 	sc, _, err = createSubscriber(url, client, token, &CreateSubscriberParams{Imsi: orphanIMSI, Key: Key, Opc: Opc, SequenceNumber: SequenceNumber, ProfileName: "orphan-profile"})

@@ -70,6 +70,10 @@ const theme = createTheme({
     },
     MuiTableCell: {
       styleOverrides: {
+        root: {
+          "& .MuiIconButton-sizeSmall": { marginTop: -7, marginBottom: -7 },
+          "& .MuiButton-sizeSmall": { marginTop: -5, marginBottom: -5 },
+        },
         stickyHeader: ({ theme: t }) => ({
           backgroundColor: t.vars.palette.background.paper,
           backgroundImage: t.vars.overlays[1],

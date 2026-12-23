@@ -14,11 +14,13 @@ import (
 	"github.com/ellanetworks/core/etsi"
 	"github.com/ellanetworks/core/internal/amf"
 	"github.com/ellanetworks/core/internal/db"
+	"github.com/ellanetworks/core/internal/fivegskeys"
 	"github.com/ellanetworks/core/internal/guard"
 	"github.com/ellanetworks/core/internal/interworking"
 	"github.com/ellanetworks/core/internal/models"
 	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/nas/fgs"
+	"github.com/ellanetworks/core/ngap"
 )
 
 type failingSubscriberDB struct {
@@ -900,7 +902,7 @@ func TestMobilityReg_MultiSlice_AllowedNssaiContainsAllSlices(t *testing.T) {
 
 // TS 33.501 §6.9.2.1.1
 func TestMobilityReg_ReanchorsASKeyChain(t *testing.T) {
-	ue, _, _, amfInstance := buildMobilityRegUeAndAMF(t)
+	ue, ngapSender, _, amfInstance := buildMobilityRegUeAndAMF(t)
 
 	ue.SetKamfForTest("0f0e0d0c0b0a09080706050403020100f0e0d0c0b0a090807060504030201000")
 
@@ -909,14 +911,25 @@ func TestMobilityReg_ReanchorsASKeyChain(t *testing.T) {
 		stale[i] = 0xAA
 	}
 
+	setTestUESecurityCapability(ue)
 	ue.SetNHForTest(stale)
 	ue.SetNCCForTest(5)
-	ue.SetKgnbForTest(nil)
+	ue.SetKgNBPinForTest(ue.Conn(), 3)
+	ue.Conn().UeContextRequest = true
 
 	HandleMobilityAndPeriodicRegistrationUpdating(context.TODO(), amfInstance, ue)
 
-	if len(ue.KgnbForTest()) == 0 {
-		t.Fatal("no K_gNB derived; the update did not re-key at all")
+	if len(ngapSender.SentInitialContextSetupRequest) != 1 {
+		t.Fatalf("initial context setup requests = %d, want 1", len(ngapSender.SentInitialContextSetupRequest))
+	}
+
+	want, err := fivegskeys.DeriveKgNB(ue.KamfForTest(), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := ngapSender.SentInitialContextSetupRequest[0].SecurityKey; got != ngap.SecurityKey(want) {
+		t.Fatalf("Security Key = %x, want K_gNB from the pinned uplink NAS COUNT %x", got, want)
 	}
 
 	if nh := ue.NHForTest(); nh == [32]uint8(stale) {
@@ -930,7 +943,7 @@ func TestMobilityReg_ReanchorsASKeyChain(t *testing.T) {
 
 // TS 33.501 §6.8.1.3
 func TestMobilityReg_KeepsTheMappedKeyChainOnAHandoverConnection(t *testing.T) {
-	ue, _, _, amfInstance := buildMobilityRegUeAndAMF(t)
+	ue, ngapSender, _, amfInstance := buildMobilityRegUeAndAMF(t)
 
 	ue.SetKamfForTest("0f0e0d0c0b0a09080706050403020100f0e0d0c0b0a090807060504030201000")
 
@@ -941,7 +954,7 @@ func TestMobilityReg_KeepsTheMappedKeyChainOnAHandoverConnection(t *testing.T) {
 
 	ue.SetNHForTest(mapped)
 	ue.SetNCCForTest(1)
-	ue.SetKgnbForTest(nil)
+	ue.Conn().UeContextRequest = true
 	ue.Conn().MarkICSCompleted()
 
 	HandleMobilityAndPeriodicRegistrationUpdating(context.TODO(), amfInstance, ue)
@@ -954,8 +967,8 @@ func TestMobilityReg_KeepsTheMappedKeyChainOnAHandoverConnection(t *testing.T) {
 		t.Errorf("NCC = %d, want the stored 1", ncc)
 	}
 
-	if len(ue.KgnbForTest()) != 0 {
-		t.Error("a K_gNB was derived on a connection that already carries an AS context")
+	if len(ngapSender.SentInitialContextSetupRequest) != 0 {
+		t.Error("a K_gNB was sent on a connection that already carries an AS context")
 	}
 }
 
@@ -1250,7 +1263,7 @@ func TestMobilityReg_UEContextRequest_ArmsTheN2SetupGuard(t *testing.T) {
 	}
 
 	setTestUESecurityCapability(ue)
-	ue.SetKgnbForTest(make([]byte, 32))
+	ue.SetKgNBPinForTest(ue.Conn(), 0)
 
 	conn := ue.Conn()
 	conn.UeContextRequest = true

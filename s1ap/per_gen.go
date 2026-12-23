@@ -2288,6 +2288,60 @@ func (dAPSRequestInfo *DAPSRequestInfo) Diagnose(d *apimpl.Diagnosis[ProtocolIEI
 	return notComprehended
 }
 
+func (dLCPSecurityInformation *DLCPSecurityInformation) MarshalPER(w *per.Writer, enc per.Encoding) error {
+	ext := apimpl.ExtensionFields(extIEsDLCPSecurityInformation, dLCPSecurityInformation, dLCPSecurityInformation.iEExtensions)
+	w.WriteBit(dLCPSecurityInformation.extensions.Present())
+	w.WriteBit(len(ext) > 0)
+	if err := dLCPSecurityInformation.DLNASMAC.MarshalPER(w, enc); err != nil {
+		return err
+	}
+	if len(ext) > 0 {
+		if err := apimpl.EncodeExtensionContainer(profile, w, enc, ext); err != nil {
+			return err
+		}
+	}
+	if dLCPSecurityInformation.extensions.Present() {
+		if err := dLCPSecurityInformation.extensions.MarshalPER(w, enc); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (dLCPSecurityInformation *DLCPSecurityInformation) UnmarshalPER(r *per.Reader, enc per.Encoding) error {
+	*dLCPSecurityInformation = DLCPSecurityInformation{}
+	extBit, err := r.ReadBit()
+	if err != nil {
+		return err
+	}
+	p_iEExtensions, err := r.ReadBit()
+	if err != nil {
+		return err
+	}
+	if err := (&dLCPSecurityInformation.DLNASMAC).UnmarshalPER(r, enc); err != nil {
+		return err
+	}
+	if p_iEExtensions {
+		if err := apimpl.DecodeExtensionContainer(profile, r, enc, extIEsDLCPSecurityInformation, dLCPSecurityInformation, &dLCPSecurityInformation.iEExtensions); err != nil {
+			return err
+		}
+	}
+	if extBit {
+		if err := dLCPSecurityInformation.extensions.UnmarshalPER(r, enc); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var extIEsDLCPSecurityInformation []apimpl.IESpec[ProtocolIEID, DLCPSecurityInformation]
+
+func (dLCPSecurityInformation *DLCPSecurityInformation) Diagnose(d *apimpl.Diagnosis[ProtocolIEID]) bool {
+	notComprehended := false
+	apimpl.DiagnoseExtensions(d, extIEsDLCPSecurityInformation, dLCPSecurityInformation, &dLCPSecurityInformation.iEExtensions)
+	return notComprehended
+}
+
 func (dLForwarding DLForwarding) MarshalPER(w *per.Writer, enc per.Encoding) error {
 	return enumDLForwarding.Encode(w, enc, dLForwarding)
 }
@@ -15423,6 +15477,22 @@ func (connectedengNBList ConnectedengNBList) Equal(y ConnectedengNBList) bool {
 	return true
 }
 
+func (connectionEstablishmentIndication ConnectionEstablishmentIndication) Equal(y ConnectionEstablishmentIndication) bool {
+	return (connectionEstablishmentIndication.MMEUES1APID == nil) == (y.MMEUES1APID == nil) && (connectionEstablishmentIndication.MMEUES1APID == nil || (*connectionEstablishmentIndication.MMEUES1APID) == *y.MMEUES1APID) &&
+		(connectionEstablishmentIndication.ENBUES1APID == nil) == (y.ENBUES1APID == nil) && (connectionEstablishmentIndication.ENBUES1APID == nil || (*connectionEstablishmentIndication.ENBUES1APID) == *y.ENBUES1APID) &&
+		(connectionEstablishmentIndication.UERadioCapability == nil) == (y.UERadioCapability == nil) && (connectionEstablishmentIndication.UERadioCapability == nil || (*connectionEstablishmentIndication.UERadioCapability).Equal(*y.UERadioCapability)) &&
+		(connectionEstablishmentIndication.EnhancedCoverageRestricted == nil) == (y.EnhancedCoverageRestricted == nil) && (connectionEstablishmentIndication.EnhancedCoverageRestricted == nil || (*connectionEstablishmentIndication.EnhancedCoverageRestricted) == *y.EnhancedCoverageRestricted) &&
+		(connectionEstablishmentIndication.DLCPSecurityInformation == nil) == (y.DLCPSecurityInformation == nil) && (connectionEstablishmentIndication.DLCPSecurityInformation == nil || (*connectionEstablishmentIndication.DLCPSecurityInformation).Equal(*y.DLCPSecurityInformation)) &&
+		(connectionEstablishmentIndication.CEModeBRestricted == nil) == (y.CEModeBRestricted == nil) && (connectionEstablishmentIndication.CEModeBRestricted == nil || (*connectionEstablishmentIndication.CEModeBRestricted) == *y.CEModeBRestricted) &&
+		(connectionEstablishmentIndication.EndIndication == nil) == (y.EndIndication == nil) && (connectionEstablishmentIndication.EndIndication == nil || (*connectionEstablishmentIndication.EndIndication) == *y.EndIndication) &&
+		(connectionEstablishmentIndication.SubscriptionBasedUEDifferentiationInfo == nil) == (y.SubscriptionBasedUEDifferentiationInfo == nil) && (connectionEstablishmentIndication.SubscriptionBasedUEDifferentiationInfo == nil || (*connectionEstablishmentIndication.SubscriptionBasedUEDifferentiationInfo).Equal(*y.SubscriptionBasedUEDifferentiationInfo)) &&
+		(connectionEstablishmentIndication.UELevelQoSParameters == nil) == (y.UELevelQoSParameters == nil) && (connectionEstablishmentIndication.UELevelQoSParameters == nil || (*connectionEstablishmentIndication.UELevelQoSParameters).Equal(*y.UELevelQoSParameters)) &&
+		(connectionEstablishmentIndication.UERadioCapabilityID == nil) == (y.UERadioCapabilityID == nil) && (connectionEstablishmentIndication.UERadioCapabilityID == nil || (*connectionEstablishmentIndication.UERadioCapabilityID).Equal(*y.UERadioCapabilityID)) &&
+		(connectionEstablishmentIndication.MaskedIMEISV == nil) == (y.MaskedIMEISV == nil) && (connectionEstablishmentIndication.MaskedIMEISV == nil || (*connectionEstablishmentIndication.MaskedIMEISV) == *y.MaskedIMEISV) &&
+		(connectionEstablishmentIndication.CoarseUELocation == nil) == (y.CoarseUELocation == nil) && (connectionEstablishmentIndication.CoarseUELocation == nil || (*connectionEstablishmentIndication.CoarseUELocation).Equal(*y.CoarseUELocation)) &&
+		connectionEstablishmentIndication.messageMeta.Equal(y.messageMeta)
+}
+
 func (contextatSource ContextatSource) Equal(y ContextatSource) bool {
 	return contextatSource.SourceNGRANNodeID.Equal(y.SourceNGRANNodeID) &&
 		contextatSource.RANUENGAPID == y.RANUENGAPID &&
@@ -15445,6 +15515,10 @@ func (criticalityDiagnosticsIEItem CriticalityDiagnosticsIEItem) Equal(y Critica
 
 func (dAPSRequestInfo DAPSRequestInfo) Equal(y DAPSRequestInfo) bool {
 	return dAPSRequestInfo == y
+}
+
+func (dLCPSecurityInformation DLCPSecurityInformation) Equal(y DLCPSecurityInformation) bool {
+	return dLCPSecurityInformation == y
 }
 
 func (downlinkNASTransport DownlinkNASTransport) Equal(y DownlinkNASTransport) bool {

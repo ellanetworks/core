@@ -108,7 +108,7 @@ func (b *BufferResponder) sendFrame(fd int, frame []byte) error {
 // Start creates the injection veth pair, attaches the downlink program,
 // and starts the consumer.
 func (b *BufferResponder) Start() error {
-	if err := createVethPair(VethBufName, VethBufXDPName); err != nil {
+	if err := createVethPair(VethBufName, VethBufXDPName, vethMTU); err != nil {
 		return fmt.Errorf("create injection veth pair: %w", err)
 	}
 
@@ -141,7 +141,7 @@ func (b *BufferResponder) Start() error {
 
 	copy(b.dstMAC[:], xdpIface.HardwareAddr)
 
-	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW, int(htons(unix.ETH_P_ALL)))
+	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW, 0)
 	if err != nil {
 		return fmt.Errorf("AF_PACKET socket: %w", err)
 	}

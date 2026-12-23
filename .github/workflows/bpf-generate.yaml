@@ -1,0 +1,34 @@
+name: BPF Generate
+
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+
+jobs:
+  bpf-generate:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: "go.mod"
+
+      - name: Install clang and libbpf headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 libbpf-dev gcc-multilib
+
+      - name: Clang version
+        run: clang-21 --version
+
+      - name: Generated BPF objects are up to date
+        run: |
+          go generate ./internal/upf/ebpf
+          git diff --exit-code
+        env:
+          BPF2GO_CC: clang-21

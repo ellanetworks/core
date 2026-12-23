@@ -168,7 +168,7 @@ const InitializePage = () => {
             }}
             onBlur={() => handleBlur("email")}
             error={!!errors.email && touched.email}
-            helperText={touched.email ? errors.email : ""}
+            helperText={(touched.email && errors.email) || " "}
             fullWidth
             margin="normal"
             required
@@ -187,7 +187,7 @@ const InitializePage = () => {
             }}
             onBlur={() => handleBlur("password")}
             error={!!errors.password && touched.password}
-            helperText={touched.password ? errors.password : ""}
+            helperText={(touched.password && errors.password) || " "}
             fullWidth
             required
             autoComplete="new-password"

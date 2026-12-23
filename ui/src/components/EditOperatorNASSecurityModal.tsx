@@ -50,7 +50,7 @@ const describeAlgorithm = (name: string, kind: string): React.ReactNode => {
   const fiveG = { NULL: "NEA0", SNOW3G: "128-NEA1", AES: "128-NEA2" }[name];
   const ids =
     fourG && fiveG
-      ? ` — ${cipher ? fourG : fourG.replace("EEA", "EIA")} (4G) / ${
+      ? `: ${cipher ? fourG : fourG.replace("EEA", "EIA")} (4G) / ${
           cipher ? fiveG : fiveG.replace("NEA", "NIA")
         } (5G)`
       : "";

@@ -7,6 +7,7 @@ import (
 	"crypto/ecdh"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -70,14 +71,16 @@ func GetHomeNetworkKeyPrivateKey(dbInstance *db.Database) http.Handler {
 			return
 		}
 
-		existingKey, err := dbInstance.GetHomeNetworkKey(r.Context(), id)
+		existingKey, err := dbInstance.GetHomeNetworkKeyWithPrivateKey(r.Context(), id)
 		if err != nil {
-			if err == db.ErrNotFound {
+			switch {
+			case errors.Is(err, db.ErrNotFound):
 				writeError(r.Context(), w, http.StatusNotFound, "Home network key not found", nil, logger.APILog)
-				return
+			case errors.Is(err, db.ErrUndecryptable):
+				writeError(r.Context(), w, http.StatusInternalServerError, "The stored private key cannot be decrypted", err, logger.APILog)
+			default:
+				writeError(r.Context(), w, http.StatusInternalServerError, "Failed to get home network key", err, logger.APILog)
 			}
-
-			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to get home network key", err, logger.APILog)
 
 			return
 		}

@@ -83,7 +83,6 @@ const RetentionPolicyModal: React.FC<RetentionPolicyModalProps> = ({
       errorPrefix={errorPrefix}
       submitLabel="Update"
       submittingLabel="Updating..."
-      fullWidth={false}
     >
       {isReduction && (
         <Alert severity="warning" sx={{ mb: 2 }}>

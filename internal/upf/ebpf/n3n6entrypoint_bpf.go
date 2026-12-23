@@ -161,6 +161,12 @@ type N3N6EntrypointFragPorts struct {
 	Pad   uint16
 }
 
+type N3N6EntrypointFragTxScratch struct {
+	_       structs.HostLayout
+	Payload [9216]uint8
+	Pad     [8]uint8
+}
+
 type N3N6EntrypointFramedIp4Key struct {
 	_         structs.HostLayout
 	Prefixlen uint32
@@ -276,7 +282,6 @@ type N3N6EntrypointRadioDropKey struct {
 
 type N3N6EntrypointRouteStat struct {
 	_                       structs.HostLayout
-	FibLookupIp4Cache       uint64
 	FibLookupIp4Success     uint64
 	FibLookupIp4NoNeigh     uint64
 	FibLookupIp4Blackhole   uint64
@@ -288,7 +293,6 @@ type N3N6EntrypointRouteStat struct {
 	FibLookupIp4FwdDisabled uint64
 	FibLookupIp4UnsuppLwt   uint64
 	Ip4IfindexMismatch      uint64
-	FibLookupIp6Cache       uint64
 	FibLookupIp6Success     uint64
 	FibLookupIp6NoNeigh     uint64
 	FibLookupIp6Blackhole   uint64
@@ -302,6 +306,23 @@ type N3N6EntrypointRouteStat struct {
 	Ip6IfindexMismatch      uint64
 	FibLookupIp4Error       uint64
 	FibLookupIp6Error       uint64
+}
+
+type N3N6EntrypointRsEvent struct {
+	_       structs.HostLayout
+	Teid    uint32
+	UeIpv6  N3N6EntrypointIn6Addr
+	DstIpv6 N3N6EntrypointIn6Addr
+	MsgLen  uint16
+	Msg     [1240]uint8
+	_       [2]byte
+}
+
+type N3N6EntrypointRuntimeSettings struct {
+	_                 structs.HostLayout
+	BufferVethIfindex uint32
+	ReasmVethIfindex  uint32
+	FragTxEnabled     uint32
 }
 
 type N3N6EntrypointSdfClassifier struct {
@@ -432,16 +453,12 @@ type N3N6EntrypointUrrKey struct {
 	Pad   uint32
 }
 
-type N3N6EntrypointVethTunnelInfo struct {
-	_        structs.HostLayout
-	UePrefix N3N6EntrypointIn6Addr
-}
-
 // Names of all BPF objects in the ELF.
 //
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
 	N3N6EntrypointMapClassifierScratch         = "classifier_scratch"
+	N3N6EntrypointMapCpDeliveryMap             = "cp_delivery_map"
 	N3N6EntrypointMapCsumScratch               = "csum_scratch"
 	N3N6EntrypointMapDlBufferCountersMap       = "dl_buffer_counters_map"
 	N3N6EntrypointMapDlBufferMap               = "dl_buffer_map"
@@ -454,6 +471,8 @@ const (
 	N3N6EntrypointMapFragNatIdSeq              = "frag_nat_id_seq"
 	N3N6EntrypointMapFragPortsIp4              = "frag_ports_ip4"
 	N3N6EntrypointMapFragPortsIp6              = "frag_ports_ip6"
+	N3N6EntrypointMapFragTxMap                 = "frag_tx_map"
+	N3N6EntrypointMapFragTxScratch             = "frag_tx_scratch"
 	N3N6EntrypointMapFramedDownlinkIp4         = "framed_downlink_ip4"
 	N3N6EntrypointMapFramedDownlinkIp6         = "framed_downlink_ip6"
 	N3N6EntrypointMapLocalSwitchUlPdr          = "local_switch_ul_pdr"
@@ -470,6 +489,8 @@ const (
 	N3N6EntrypointMapRadioForwarded            = "radio_forwarded"
 	N3N6EntrypointMapRingbufLost               = "ringbuf_lost"
 	N3N6EntrypointMapRsEventMap                = "rs_event_map"
+	N3N6EntrypointMapRsEventScratch            = "rs_event_scratch"
+	N3N6EntrypointMapRuntimeSettingsMap        = "runtime_settings_map"
 	N3N6EntrypointMapSdfClassifiers            = "sdf_classifiers"
 	N3N6EntrypointMapSdfFilters                = "sdf_filters"
 	N3N6EntrypointMapTrafficClassDrops         = "traffic_class_drops"
@@ -479,14 +500,13 @@ const (
 	N3N6EntrypointMapUplinkRouteStats          = "uplink_route_stats"
 	N3N6EntrypointMapUplinkStatistics          = "uplink_statistics"
 	N3N6EntrypointMapUrrMap                    = "urr_map"
-	N3N6EntrypointMapVethTunnels               = "veth_tunnels"
 	N3N6EntrypointProgUpfDownlinkFunc          = "upf_downlink_func"
 	N3N6EntrypointProgUpfEntryFunc             = "upf_entry_func"
 	N3N6EntrypointProgUpfGtpuControlFunc       = "upf_gtpu_control_func"
 	N3N6EntrypointProgUpfLocalSwitchFunc       = "upf_local_switch_func"
 	N3N6EntrypointProgUpfUplinkFunc            = "upf_uplink_func"
 	N3N6EntrypointProgVethXdpFunc              = "veth_xdp_func"
-	N3N6EntrypointVarBufferVethIfindex         = "buffer_veth_ifindex"
+	N3N6EntrypointVarAttachIfindex             = "attach_ifindex"
 	N3N6EntrypointVarFlowact                   = "flowact"
 	N3N6EntrypointVarMasquerade                = "masquerade"
 	N3N6EntrypointVarN3Ifindex                 = "n3_ifindex"
@@ -555,6 +575,7 @@ type N3N6EntrypointProgramSpecs struct {
 // It can be passed ebpf.CollectionSpec.Assign.
 type N3N6EntrypointMapSpecs struct {
 	ClassifierScratch         *ebpf.MapSpec `ebpf:"classifier_scratch"`
+	CpDeliveryMap             *ebpf.MapSpec `ebpf:"cp_delivery_map"`
 	CsumScratch               *ebpf.MapSpec `ebpf:"csum_scratch"`
 	DlBufferCountersMap       *ebpf.MapSpec `ebpf:"dl_buffer_counters_map"`
 	DlBufferMap               *ebpf.MapSpec `ebpf:"dl_buffer_map"`
@@ -567,6 +588,8 @@ type N3N6EntrypointMapSpecs struct {
 	FragNatIdSeq              *ebpf.MapSpec `ebpf:"frag_nat_id_seq"`
 	FragPortsIp4              *ebpf.MapSpec `ebpf:"frag_ports_ip4"`
 	FragPortsIp6              *ebpf.MapSpec `ebpf:"frag_ports_ip6"`
+	FragTxMap                 *ebpf.MapSpec `ebpf:"frag_tx_map"`
+	FragTxScratch             *ebpf.MapSpec `ebpf:"frag_tx_scratch"`
 	FramedDownlinkIp4         *ebpf.MapSpec `ebpf:"framed_downlink_ip4"`
 	FramedDownlinkIp6         *ebpf.MapSpec `ebpf:"framed_downlink_ip6"`
 	LocalSwitchUlPdr          *ebpf.MapSpec `ebpf:"local_switch_ul_pdr"`
@@ -583,6 +606,8 @@ type N3N6EntrypointMapSpecs struct {
 	RadioForwarded            *ebpf.MapSpec `ebpf:"radio_forwarded"`
 	RingbufLost               *ebpf.MapSpec `ebpf:"ringbuf_lost"`
 	RsEventMap                *ebpf.MapSpec `ebpf:"rs_event_map"`
+	RsEventScratch            *ebpf.MapSpec `ebpf:"rs_event_scratch"`
+	RuntimeSettingsMap        *ebpf.MapSpec `ebpf:"runtime_settings_map"`
 	SdfClassifiers            *ebpf.MapSpec `ebpf:"sdf_classifiers"`
 	SdfFilters                *ebpf.MapSpec `ebpf:"sdf_filters"`
 	TrafficClassDrops         *ebpf.MapSpec `ebpf:"traffic_class_drops"`
@@ -592,14 +617,13 @@ type N3N6EntrypointMapSpecs struct {
 	UplinkRouteStats          *ebpf.MapSpec `ebpf:"uplink_route_stats"`
 	UplinkStatistics          *ebpf.MapSpec `ebpf:"uplink_statistics"`
 	UrrMap                    *ebpf.MapSpec `ebpf:"urr_map"`
-	VethTunnels               *ebpf.MapSpec `ebpf:"veth_tunnels"`
 }
 
 // N3N6EntrypointVariableSpecs contains global variables before they are loaded into the kernel.
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type N3N6EntrypointVariableSpecs struct {
-	BufferVethIfindex       *ebpf.VariableSpec `ebpf:"buffer_veth_ifindex"`
+	AttachIfindex           *ebpf.VariableSpec `ebpf:"attach_ifindex"`
 	Flowact                 *ebpf.VariableSpec `ebpf:"flowact"`
 	Masquerade              *ebpf.VariableSpec `ebpf:"masquerade"`
 	N3Ifindex               *ebpf.VariableSpec `ebpf:"n3_ifindex"`
@@ -634,6 +658,7 @@ func (o *N3N6EntrypointObjects) Close() error {
 // It can be passed to LoadN3N6EntrypointObjects or ebpf.CollectionSpec.LoadAndAssign.
 type N3N6EntrypointMaps struct {
 	ClassifierScratch         *ebpf.Map `ebpf:"classifier_scratch"`
+	CpDeliveryMap             *ebpf.Map `ebpf:"cp_delivery_map"`
 	CsumScratch               *ebpf.Map `ebpf:"csum_scratch"`
 	DlBufferCountersMap       *ebpf.Map `ebpf:"dl_buffer_counters_map"`
 	DlBufferMap               *ebpf.Map `ebpf:"dl_buffer_map"`
@@ -646,6 +671,8 @@ type N3N6EntrypointMaps struct {
 	FragNatIdSeq              *ebpf.Map `ebpf:"frag_nat_id_seq"`
 	FragPortsIp4              *ebpf.Map `ebpf:"frag_ports_ip4"`
 	FragPortsIp6              *ebpf.Map `ebpf:"frag_ports_ip6"`
+	FragTxMap                 *ebpf.Map `ebpf:"frag_tx_map"`
+	FragTxScratch             *ebpf.Map `ebpf:"frag_tx_scratch"`
 	FramedDownlinkIp4         *ebpf.Map `ebpf:"framed_downlink_ip4"`
 	FramedDownlinkIp6         *ebpf.Map `ebpf:"framed_downlink_ip6"`
 	LocalSwitchUlPdr          *ebpf.Map `ebpf:"local_switch_ul_pdr"`
@@ -662,6 +689,8 @@ type N3N6EntrypointMaps struct {
 	RadioForwarded            *ebpf.Map `ebpf:"radio_forwarded"`
 	RingbufLost               *ebpf.Map `ebpf:"ringbuf_lost"`
 	RsEventMap                *ebpf.Map `ebpf:"rs_event_map"`
+	RsEventScratch            *ebpf.Map `ebpf:"rs_event_scratch"`
+	RuntimeSettingsMap        *ebpf.Map `ebpf:"runtime_settings_map"`
 	SdfClassifiers            *ebpf.Map `ebpf:"sdf_classifiers"`
 	SdfFilters                *ebpf.Map `ebpf:"sdf_filters"`
 	TrafficClassDrops         *ebpf.Map `ebpf:"traffic_class_drops"`
@@ -671,12 +700,12 @@ type N3N6EntrypointMaps struct {
 	UplinkRouteStats          *ebpf.Map `ebpf:"uplink_route_stats"`
 	UplinkStatistics          *ebpf.Map `ebpf:"uplink_statistics"`
 	UrrMap                    *ebpf.Map `ebpf:"urr_map"`
-	VethTunnels               *ebpf.Map `ebpf:"veth_tunnels"`
 }
 
 func (m *N3N6EntrypointMaps) Close() error {
 	return _N3N6EntrypointClose(
 		m.ClassifierScratch,
+		m.CpDeliveryMap,
 		m.CsumScratch,
 		m.DlBufferCountersMap,
 		m.DlBufferMap,
@@ -689,6 +718,8 @@ func (m *N3N6EntrypointMaps) Close() error {
 		m.FragNatIdSeq,
 		m.FragPortsIp4,
 		m.FragPortsIp6,
+		m.FragTxMap,
+		m.FragTxScratch,
 		m.FramedDownlinkIp4,
 		m.FramedDownlinkIp6,
 		m.LocalSwitchUlPdr,
@@ -705,6 +736,8 @@ func (m *N3N6EntrypointMaps) Close() error {
 		m.RadioForwarded,
 		m.RingbufLost,
 		m.RsEventMap,
+		m.RsEventScratch,
+		m.RuntimeSettingsMap,
 		m.SdfClassifiers,
 		m.SdfFilters,
 		m.TrafficClassDrops,
@@ -714,7 +747,6 @@ func (m *N3N6EntrypointMaps) Close() error {
 		m.UplinkRouteStats,
 		m.UplinkStatistics,
 		m.UrrMap,
-		m.VethTunnels,
 	)
 }
 
@@ -722,7 +754,7 @@ func (m *N3N6EntrypointMaps) Close() error {
 //
 // It can be passed to LoadN3N6EntrypointObjects or ebpf.CollectionSpec.LoadAndAssign.
 type N3N6EntrypointVariables struct {
-	BufferVethIfindex       *ebpf.Variable `ebpf:"buffer_veth_ifindex"`
+	AttachIfindex           *ebpf.Variable `ebpf:"attach_ifindex"`
 	Flowact                 *ebpf.Variable `ebpf:"flowact"`
 	Masquerade              *ebpf.Variable `ebpf:"masquerade"`
 	N3Ifindex               *ebpf.Variable `ebpf:"n3_ifindex"`

@@ -43,7 +43,7 @@ func TestListSubscribers_RegisteredOnAnotherNode(t *testing.T) {
 
 	sc, _, err = createPolicy(url, client, token, &CreatePolicyParams{
 		Name: "cluster-policy", ProfileName: TestProfileName, SliceName: "cluster-slice",
-		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 1, DataNetworkName: "cluster-dn",
+		SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 2, DataNetworkName: "cluster-dn",
 	})
 	mustCreate("createPolicy", sc, err)
 

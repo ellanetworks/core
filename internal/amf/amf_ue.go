@@ -10,6 +10,7 @@ package amf
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -36,11 +37,14 @@ import (
 )
 
 type SmContext struct {
-	Ref      string
-	Snssai   *models.Snssai
-	Dnn      string
-	EBI      uint8
-	FlowEBIs []uint8
+	Ref       string
+	Snssai    *models.Snssai
+	Dnn       string
+	EBI       uint8
+	FlowEBIs  []uint8
+	Emergency bool
+
+	ControlPlane bool
 }
 
 type UeContext struct {
@@ -56,12 +60,14 @@ type UeContext struct {
 
 	networkDeregistration *models.SessionReleaseRequest
 
-	plmnID  models.PlmnID
-	suci    string
-	supi    etsi.SUPI
-	imei    etsi.IMEI // PEI carrying the IMEI/IMEISV (TS 23.501 §5.9.3)
-	tmsi    etsi.TMSI
-	oldTmsi etsi.TMSI
+	plmnID          models.PlmnID
+	suci            string
+	supi            etsi.SUPI
+	claimed         etsi.SUPI
+	identityPending bool
+	imei            etsi.IMEI // PEI carrying the IMEI/IMEISV (TS 23.501 §5.9.3)
+	tmsi            etsi.TMSI
+	oldTmsi         etsi.TMSI
 
 	Location models.UserLocation
 	Tai      models.Tai
@@ -92,7 +98,8 @@ type UeContext struct {
 	ngKsi        models.NgKsi
 	knasInt      [16]uint8
 	knasEnc      [16]uint8
-	kgnb         []uint8
+	kgnbConn     *UeConn
+	kgnbCount    nas.Count
 	nh           [32]uint8 // AS key-chain Next Hop (TS 33.501)
 	ncc          uint8
 	ulCount      nas.UplinkCounter
@@ -107,6 +114,7 @@ type UeContext struct {
 	allowedNssai             []models.Snssai
 	registrationArea         []models.Tai
 	radioCapability          []byte
+	nbIoTRadioCapability     []byte
 	RadioCapabilityForPaging *models.UERadioCapabilityForPaging
 	DRXParameter             fgs.DRXValue // 5GS DRX cycle (TS 24.501 §9.11.3.2A)
 	SmContextList            map[uint8]*SmContext
@@ -117,6 +125,7 @@ type UeContext struct {
 	smsOverNAS           atomic.Bool
 	smsRequested         atomic.Bool
 	imsVoPS              atomic.Bool
+	emergencySupported   atomic.Bool
 	smsIndicationPending atomic.Pointer[bool]
 	smsIndicationSent    atomic.Pointer[bool]
 	smsMu                sync.Mutex
@@ -124,7 +133,19 @@ type UeContext struct {
 
 	mobileReachableTimer        guard.Guard
 	implicitDeregistrationTimer guard.Guard
+	activeTimer                 guard.Guard
 	idleGen                     uint64
+
+	powerSaving       PowerSaving
+	powerSavingGrant  PowerSavingGrant
+	asleep            atomic.Bool
+	coverage          coverage
+	extendedNASTimers atomic.Bool
+	nbIoT             atomic.Bool
+	ciot              CIoT
+	enteredNBIoT      atomic.Bool
+
+	controlPlaneDownlink controlPlaneBuffer
 
 	radioMu           sync.RWMutex
 	radioMeasurements *lmfmodels.RadioMeasurements
@@ -152,6 +173,19 @@ func NewUeContext() *UeContext {
 	}
 
 	return ue
+}
+
+func NewUeContextForSubscriberOf(prev *UeContext) *UeContext {
+	prev.mu.Lock()
+	supi, suci, plmnID := prev.supi, prev.suci, prev.plmnID
+	prev.mu.Unlock()
+
+	fresh := NewUeContext()
+	fresh.suci = suci
+	fresh.plmnID = plmnID
+	fresh.SetSupi(supi)
+
+	return fresh
 }
 
 func (ue *UeContext) Tmsi() etsi.TMSI {
@@ -265,6 +299,13 @@ func (a *AMF) attachUeConnLocked(ctx context.Context, ue *UeContext, ueConn *UeC
 	ue.active.Store(ueConn)
 
 	ueConn.PublishLocation(ue)
+
+	if ueConn.AccessReported {
+		ue.mu.Lock()
+		ue.setRadioAccessLocked(ueConn.CEModeBSupported, ueConn.LTEM, ueConn.RedCap)
+		ue.setNBIoT(ueConn.NBIoT)
+		ue.mu.Unlock()
+	}
 
 	a.stopIdleTimersLocked(ue)
 	ue.PagingAnswered()
@@ -505,15 +546,35 @@ func (ue *UeContext) installSecurityContextLocked() error {
 	return nil
 }
 
-func (ue *UeContext) deriveAnKeyLocked() error {
-	key, err := fivegskeys.DeriveKgNB(ue.kamf, ue.ulCount.LastAccepted().Value())
-	if err != nil {
-		return err
+var ErrNoKgNBFreshness = errors.New("amf: no uplink NAS COUNT is pinned for K_gNB derivation on this connection")
+
+func (ue *UeContext) PinKgNBFreshness(conn *UeConn) {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	ue.kgnbConn, ue.kgnbCount = conn, ue.ulCount.LastAccepted()
+}
+
+func (ue *UeContext) DeriveInitialKgNB(conn *UeConn) ([32]byte, error) {
+	ue.mu.Lock()
+	defer ue.mu.Unlock()
+
+	if conn == nil || ue.kgnbConn != conn {
+		return [32]byte{}, ErrNoKgNBFreshness
 	}
 
-	ue.kgnb = key[:]
+	kgnb, err := fivegskeys.DeriveKgNB(ue.kamf, ue.kgnbCount.Value())
+	if err != nil {
+		return [32]byte{}, err
+	}
 
-	return nil
+	if err := ue.deriveNHLocked(kgnb[:]); err != nil {
+		return [32]byte{}, err
+	}
+
+	ue.ncc = 1
+
+	return kgnb, nil
 }
 
 func (ue *UeContext) DeriveNH(syncInput []byte) error {
@@ -530,23 +591,6 @@ func (ue *UeContext) deriveNHLocked(syncInput []byte) error {
 	}
 
 	ue.nh = nh
-
-	return nil
-}
-
-func (ue *UeContext) UpdateSecurityContext() error {
-	ue.mu.Lock()
-	defer ue.mu.Unlock()
-
-	if err := ue.deriveAnKeyLocked(); err != nil {
-		return fmt.Errorf("error deriving AnKey: %v", err)
-	}
-
-	if err := ue.deriveNHLocked(ue.kgnb); err != nil {
-		return fmt.Errorf("error deriving NH: %v", err)
-	}
-
-	ue.ncc = 1
 
 	return nil
 }
@@ -610,9 +654,10 @@ func (ue *UeContext) CreateSmContext(pduSessionID uint8, ref string, snssai *mod
 	defer ue.mu.Unlock()
 
 	ue.SmContextList[pduSessionID] = &SmContext{
-		Ref:    ref,
-		Snssai: snssai,
-		Dnn:    dnn,
+		Ref:          ref,
+		Snssai:       snssai,
+		Dnn:          dnn,
+		ControlPlane: ue.ciot.ControlPlane,
 	}
 
 	// Whatever the connection recorded under this PDU session identity belongs to the

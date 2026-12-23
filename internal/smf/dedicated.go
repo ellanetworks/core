@@ -250,6 +250,12 @@ func (s *SMF) planDedicatedLocked(ctx context.Context, sc *SMContext) ([]dedicat
 	}
 
 	enforceable, failed := sc.enforceableRulesLocked()
+
+	if sc.ControlPlaneOnly {
+		failed = append(failed, enforceable...)
+		enforceable = nil
+	}
+
 	onDefault, enforceable := sc.splitDefaultRules(enforceable)
 	failed = append(failed, s.bindDefaultLocked(ctx, sc, onDefault)...)
 	want := bindRules(enforceable)

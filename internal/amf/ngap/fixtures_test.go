@@ -67,7 +67,6 @@ type fakeSmfSbi struct {
 	PduResSetupRspCalls         []*SmfN2InfoCall
 	PduResSetupFailCalls        []*SmfN2InfoCall
 	PduResRelRspCalls           []string
-	PduResRelRspRemoved         bool
 	PduResRelRspHook            func(smContextRef string)
 	DeactivateSmContextCalls    []string
 	N2HandoverCompleteCalls     []string
@@ -129,6 +128,8 @@ func (f *fakeSmfSbi) PrepareSmContextFromEPS(_ context.Context, supi etsi.SUPI, 
 func (f *fakeSmfSbi) ActivateSmContext(_ context.Context, smContextRef string) ([]byte, error) {
 	return nil, nil
 }
+
+func (f *fakeSmfSbi) RATChanged(string) {}
 
 func (f *fakeSmfSbi) ClearPagingSuppression(_ context.Context, _ etsi.SUPI, _ uint8) error {
 	return nil
@@ -201,14 +202,14 @@ func (f *fakeSmfSbi) UpdateSmContextN2InfoPduResSetupFail(_ context.Context, smC
 	return nil
 }
 
-func (f *fakeSmfSbi) UpdateSmContextN2InfoPduResRelRsp(_ context.Context, smContextRef string) (bool, error) {
+func (f *fakeSmfSbi) UpdateSmContextN2InfoPduResRelRsp(_ context.Context, smContextRef string) error {
 	f.PduResRelRspCalls = append(f.PduResRelRspCalls, smContextRef)
 
 	if f.PduResRelRspHook != nil {
 		f.PduResRelRspHook(smContextRef)
 	}
 
-	return f.PduResRelRspRemoved, nil
+	return nil
 }
 
 func (f *fakeSmfSbi) UpdateSmContextN2HandoverPreparing(_ context.Context, smContextRef string, n2Data []byte) ([]byte, error) {
@@ -468,3 +469,5 @@ func (*fakeSmfSbi) UpdateSmContextN2InfoPduResModifyFail(context.Context, string
 func (*fakeSmfSbi) UpdateSmContextN2InfoNotify(context.Context, string, []byte) error {
 	return nil
 }
+
+func (f *fakeSmfSbi) SessionControlPlaneOnly(string) bool { return false }

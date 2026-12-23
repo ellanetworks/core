@@ -29,10 +29,12 @@ None
             "amfPointer": 1,
             "raftAddress": "10.0.0.1:7000",
             "apiAddress": "https://10.0.0.1:5000",
-            "binaryVersion": "v1.22.0",
+            "binaryVersion": "v1.23.0",
             "suffrage": "voter",
             "isLeader": true,
-            "drainState": "active"
+            "drainState": "active",
+            "locked": false,
+            "localTerm": 2
         },
         {
             "nodeId": "0199c4f1-8b02-7d44-a1e7-5c6d7e8f9a0b",
@@ -40,10 +42,12 @@ None
             "amfPointer": 2,
             "raftAddress": "10.0.0.2:7000",
             "apiAddress": "https://10.0.0.2:5000",
-            "binaryVersion": "v1.22.0",
+            "binaryVersion": "v1.23.0",
             "suffrage": "voter",
             "isLeader": false,
-            "drainState": "active"
+            "drainState": "active",
+            "locked": false,
+            "localTerm": 2
         }
     ]
 }
@@ -51,7 +55,7 @@ None
 
 ## Remove a Cluster Member
 
-This path removes a node from the Raft cluster. The node must be drained first (`drainState == "drained"`) unless `force=true` is set. The current leader cannot be removed regardless of `force`. Must be sent to the leader. Requires admin privileges.
+This path removes a drained node from the Raft cluster, which stops it until its data directory is deleted. Must be sent to the leader. Requires admin privileges.
 
 | Method | Path                            |
 | ------ | ------------------------------- |

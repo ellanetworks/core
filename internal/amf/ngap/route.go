@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"time"
 
 	"github.com/ellanetworks/core/internal/amf"
 	"github.com/ellanetworks/core/internal/amf/util"
@@ -212,11 +213,15 @@ func routeUnsuccessful(ctx context.Context, amfInstance *amf.AMF, ran *amf.Radio
 // traceMessage records what the span and the network event log call a decoded
 // message.
 func traceMessage(ctx context.Context, amfInstance *amf.AMF, ran *amf.Radio, msg []byte, name amf.NGAPProcedure, span trace.Span) {
+	traceMessageAt(ctx, amfInstance, ran, msg, name, span, time.Now())
+}
+
+func traceMessageAt(ctx context.Context, amfInstance *amf.AMF, ran *amf.Radio, msg []byte, name amf.NGAPProcedure, span trace.Span, at time.Time) {
 	span.SetAttributes(
 		attribute.String("ngap.message_type", string(name)),
 	)
 
-	amfInstance.LogNetworkEvent(ctx, ran.Conn, name, logger.DirectionInbound, msg)
+	amfInstance.LogNetworkEventAt(ctx, ran.Conn, name, logger.DirectionInbound, msg, at)
 }
 
 // receiveErrorIndication parses and handles an ERROR INDICATION. A failed parse
@@ -390,7 +395,8 @@ func receiveUplinkNASTransport(ctx context.Context, amfInstance *amf.AMF, ran *a
 // procedure defines no unsuccessful outcome, so a failed parse is answered with
 // an Error Indication (TS 38.413 §10.3.5).
 func receiveInitialUEMessage(ctx context.Context, amfInstance *amf.AMF, ran *amf.Radio, msg []byte, im *ngap.InitiatingMessage, span trace.Span) {
-	traceMessage(ctx, amfInstance, ran, msg, initialUEMessageMessageType, span)
+	at := time.Now()
+	traceMessageAt(ctx, amfInstance, ran, msg, initialUEMessageMessageType, span, at)
 
 	req, err := ngap.ParseInitialUEMessage(im.Value)
 	if err != nil {
@@ -400,7 +406,7 @@ func receiveInitialUEMessage(ctx context.Context, amfInstance *amf.AMF, ran *amf
 		return
 	}
 
-	HandleInitialUEMessage(ctx, amfInstance, ran, req)
+	HandleInitialUEMessage(amf.WithConnOpenedAt(ctx, at), amfInstance, ran, req)
 }
 
 // setupComplete reports whether proc may be handled on this association.

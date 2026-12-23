@@ -43,6 +43,7 @@ func DialContextTCPFromDevice(device string) func(ctx context.Context, network, 
 func (l *Listener) dial(ctx context.Context, addr string, expectedPeerID string, alpn string, timeout time.Duration) (*tls.Conn, error) {
 	dialCfg := l.tlsConfig.Clone()
 	dialCfg.NextProtos = []string{alpn}
+	dialCfg.VerifyConnection = verifyConnection(l.cfg.Pin, false)
 
 	dialer := &tls.Dialer{
 		NetDialer: &net.Dialer{Timeout: timeout},

@@ -73,7 +73,7 @@ func TestPolicyBitrateRATLimits(t *testing.T) {
 				Name: fmt.Sprintf("pol-rat-%d", i), ProfileName: tc.profile,
 				SliceName: DefaultSliceName, DataNetworkName: dn,
 				SessionAmbrUplink: tc.bitrate, SessionAmbrDownlink: tc.bitrate,
-				Var5qi: 9, Arp: 1,
+				Var5qi: 9, Arp: 2,
 			})
 			if err != nil {
 				t.Fatalf("err: %s", err)

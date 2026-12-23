@@ -214,12 +214,12 @@ describe("Subscribers search", () => {
     expect(await screen.findByText("No subscribers yet")).toBeInTheDocument();
   });
 
-  it("offers no search box on a network with no subscribers", async () => {
+  it("disables the search box on a network with no subscribers", async () => {
     seedApi([]);
     await renderSubscribers();
     await screen.findByText("No subscribers yet");
 
-    expect(screen.queryByLabelText("Search")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Search")).toBeDisabled();
   });
 
   it("offers the search box once there are subscribers", async () => {
@@ -593,7 +593,7 @@ describe("Roamers tab", () => {
     await renderRoamers();
 
     expect(await screen.findByText("No roamers")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Search")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Search")).toBeDisabled();
   });
 
   it("deregisters a roamer after confirmation", async () => {

@@ -14,8 +14,8 @@ import (
 	"github.com/ellanetworks/core/internal/tester/s1enb"
 	"github.com/ellanetworks/core/internal/tester/scenarios"
 	"github.com/ellanetworks/core/internal/tester/scenarios/common"
-	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/nas/eps"
+	"github.com/ellanetworks/core/per/ap"
 	"github.com/ellanetworks/core/s1ap"
 	"github.com/spf13/pflag"
 )
@@ -162,13 +162,13 @@ func assertPaging(p *s1ap.Paging, guti *eps.GUTI) error {
 		return fmt.Errorf("paging TAI TAC = %d, want %d", uint16(tai.TAC), uint16(tac))
 	}
 
-	plmn, err := nas.ParsePLMN([3]byte(tai.PLMNIdentity))
+	mcc, mnc, err := ap.DecodePLMNIdentity([3]byte(tai.PLMNIdentity))
 	if err != nil {
 		return fmt.Errorf("decode paging TAI PLMN: %w", err)
 	}
 
-	if plmn.MCC != scenarios.DefaultMCC || plmn.MNC != scenarios.DefaultMNC {
-		return fmt.Errorf("paging TAI PLMN = %s/%s, want %s/%s", plmn.MCC, plmn.MNC, scenarios.DefaultMCC, scenarios.DefaultMNC)
+	if mcc != scenarios.DefaultMCC || mnc != scenarios.DefaultMNC {
+		return fmt.Errorf("paging TAI PLMN = %s/%s, want %s/%s", mcc, mnc, scenarios.DefaultMCC, scenarios.DefaultMNC)
 	}
 
 	return nil

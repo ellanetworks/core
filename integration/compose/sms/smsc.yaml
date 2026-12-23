@@ -11,6 +11,9 @@ configs:
       diameter:
         address: 10.3.0.5
         port: 3868
+      smpp:
+        address: 10.3.0.5
+        port: 2775
 
 services:
   smsc:

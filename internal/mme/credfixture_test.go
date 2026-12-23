@@ -145,7 +145,7 @@ func (f *fakeSessionManager) CreateEPSSession(_ context.Context, req models.EPSB
 		pdnType = 1
 	}
 
-	bearer := models.EPSBearer{PDNType: eps.PDNType(pdnType), SGW: testSGWFTEID, Dedicated: f.dedicated}
+	bearer := models.EPSBearer{PDNType: eps.PDNType(pdnType), SGW: testSGWFTEID, Dedicated: f.dedicated, ControlPlaneOnly: req.ControlPlaneOnly}
 
 	if pdnType == 1 || pdnType == 3 {
 		bearer.IPv4 = testUEIP
@@ -473,3 +473,7 @@ func (f *fakeSessionManager) releaseCausesSnapshot() []models.SessionReleaseRequ
 
 	return slices.Clone(f.releaseCauses)
 }
+
+func (f *fakeSessionManager) BindControlPlane(_ context.Context, _ string) error { return nil }
+
+func (f *fakeSessionManager) SendUplinkData(_ context.Context, _ string, _ []byte) error { return nil }

@@ -6,6 +6,9 @@ package nas
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
+	"sync"
 
 	"github.com/ellanetworks/core/etsi"
 	"github.com/ellanetworks/core/internal/amf"
@@ -13,6 +16,7 @@ import (
 	"github.com/ellanetworks/core/internal/db"
 	"github.com/ellanetworks/core/internal/models"
 	"github.com/ellanetworks/core/internal/smf"
+	"github.com/ellanetworks/core/internal/udm"
 	"github.com/ellanetworks/core/nas/fgs"
 	"github.com/ellanetworks/core/ngap"
 	"github.com/ellanetworks/core/sctp"
@@ -121,6 +125,7 @@ type fakeNGAPSender struct {
 	SentUEContextReleaseCommand            []*ngap.UEContextReleaseCommand
 	SentPDUSessionResourceReleaseCommand   []*ngap.PDUSessionResourceReleaseCommand
 	SentDownlinkUEAssociatedNRPPaTransport []*ngap.DownlinkUEAssociatedNRPPaTransport
+	SentConnectionEstablishmentIndication  []*ngap.ConnectionEstablishmentIndication
 }
 
 func capture[M any](bucket *[]*M, parse func([]byte) (*M, error), value []byte, name string) {
@@ -154,6 +159,8 @@ func (fng *fakeNGAPSender) WriteMsg(b []byte, _ *sctp.SndRcvInfo) (int, error) {
 		capture(&fng.SentPDUSessionResourceReleaseCommand, ngap.ParsePDUSessionResourceReleaseCommand, m.Value, "PDU Session Resource Release Command")
 	case ngap.ProcUEContextRelease:
 		capture(&fng.SentUEContextReleaseCommand, ngap.ParseUEContextReleaseCommand, m.Value, "UE Context Release Command")
+	case ngap.ProcConnectionEstablishmentIndication:
+		capture(&fng.SentConnectionEstablishmentIndication, ngap.ParseConnectionEstablishmentIndication, m.Value, "Connection Establishment Indication")
 	case ngap.ProcDownlinkUEAssociatedNRPPaTransport:
 		capture(&fng.SentDownlinkUEAssociatedNRPPaTransport, ngap.ParseDownlinkUEAssociatedNRPPaTransport, m.Value, "Downlink UE-Associated NRPPa Transport")
 	}
@@ -169,10 +176,25 @@ type fakeAusf struct {
 	Supi    etsi.SUPI
 	Kseaf   []byte
 	Error   error
-	AvKgAka *ausf.AuthResult
+	AvKgAka *ausf.UEAuthenticationCtx
+
+	mu         sync.Mutex
+	identities []string
+	resyncs    []*ausf.ResynchronizationInfo
+	confirmed  []string
+	failed     []string
 }
 
-func (a *fakeAusf) Authenticate(ctx context.Context, suci string, plmn models.PlmnID, resync *ausf.ResyncInfo) (*ausf.AuthResult, error) {
+func (a *fakeAusf) Authenticate(ctx context.Context, supiOrSuci string, plmn models.PlmnID, resync *ausf.ResynchronizationInfo) (*ausf.UEAuthenticationCtx, error) {
+	a.mu.Lock()
+	a.identities = append(a.identities, supiOrSuci)
+	a.resyncs = append(a.resyncs, resync)
+	a.mu.Unlock()
+
+	if !strings.HasPrefix(supiOrSuci, "imsi-") && !strings.HasPrefix(supiOrSuci, "suci-") {
+		return nil, fmt.Errorf("couldn't convert suci to supi: %w: %q", udm.ErrSUPIUnderivable, supiOrSuci)
+	}
+
 	if a.Error != nil {
 		return nil, a.Error
 	}
@@ -180,12 +202,50 @@ func (a *fakeAusf) Authenticate(ctx context.Context, suci string, plmn models.Pl
 	return a.AvKgAka, nil
 }
 
-func (a *fakeAusf) Confirm(ctx context.Context, resStar string, suci string) (etsi.SUPI, []byte, error) {
+func (a *fakeAusf) Confirm(ctx context.Context, authCtxID, resStar string) (etsi.SUPI, []byte, error) {
+	a.mu.Lock()
+	a.confirmed = append(a.confirmed, authCtxID)
+	a.mu.Unlock()
+
 	if a.Error != nil {
 		return etsi.InvalidSUPI, nil, a.Error
 	}
 
 	return a.Supi, a.Kseaf, nil
+}
+
+func (a *fakeAusf) ReportAuthenticationFailure(ctx context.Context, authCtxID string) {
+	a.mu.Lock()
+	a.failed = append(a.failed, authCtxID)
+	a.mu.Unlock()
+}
+
+func (a *fakeAusf) Failed() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	return slices.Clone(a.failed)
+}
+
+func (a *fakeAusf) Identities() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	return slices.Clone(a.identities)
+}
+
+func (a *fakeAusf) Resyncs() []*ausf.ResynchronizationInfo {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	return slices.Clone(a.resyncs)
+}
+
+func (a *fakeAusf) Confirmed() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	return slices.Clone(a.confirmed)
 }
 
 func mustSUPIFromPrefixed(s string) etsi.SUPI { //nolint:unparam
@@ -207,7 +267,13 @@ type SmfReleaseSmContextCall struct {
 }
 
 type fakeSmf struct {
+	OnUplink                  func()
+	BoundControlPlane         []string
+	ControlPlaneOnlyRefs      map[string]bool
+	ReleasedForReactivation   []string
+	UplinkData                []smfUplinkPacket
 	Error                     error
+	RATChangedRefs            []string
 	ReleasedSmContext         []string
 	IdleTransfers             []idleTransfer
 	IdleTransferErr           error
@@ -357,6 +423,8 @@ func (s *fakeSmf) HandleN1N2TransferFailure(_ context.Context, _ etsi.SUPI, pduS
 	return s.Error
 }
 
+func (s *fakeSmf) RATChanged(ref string) { s.RATChangedRefs = append(s.RATChangedRefs, ref) }
+
 func (s *fakeSmf) ClearPagingSuppression(_ context.Context, _ etsi.SUPI, _ uint8) error {
 	return s.Error
 }
@@ -369,8 +437,8 @@ func (s *fakeSmf) UpdateSmContextN2InfoPduResSetupFail(_ context.Context, _ stri
 	return s.Error
 }
 
-func (s *fakeSmf) UpdateSmContextN2InfoPduResRelRsp(_ context.Context, _ string) (bool, error) {
-	return false, s.Error
+func (s *fakeSmf) UpdateSmContextN2InfoPduResRelRsp(_ context.Context, _ string) error {
+	return s.Error
 }
 
 func (s *fakeSmf) PrepareSmContextFromEPS(_ context.Context, _ etsi.SUPI, _, _ uint8, _ string, _ *models.Snssai, _ *smf.HPLMNTarget) (string, []byte, []uint8, error) {
@@ -466,4 +534,35 @@ func (*fakeSmf) UpdateSmContextN2InfoPduResModifyFail(context.Context, string, [
 
 func (*fakeSmf) UpdateSmContextN2InfoNotify(context.Context, string, []byte) error {
 	return nil
+}
+
+func (s *fakeSmf) BindControlPlane(_ context.Context, ref string) error {
+	s.BoundControlPlane = append(s.BoundControlPlane, ref)
+
+	return nil
+}
+
+func (s *fakeSmf) SessionControlPlaneOnly(ref string) bool {
+	return s.ControlPlaneOnlyRefs[ref]
+}
+
+func (s *fakeSmf) ReleaseForReactivation(_ context.Context, ref string) error {
+	s.ReleasedForReactivation = append(s.ReleasedForReactivation, ref)
+
+	return nil
+}
+
+func (s *fakeSmf) SendUplinkData(_ context.Context, ref string, packet []byte) error {
+	s.UplinkData = append(s.UplinkData, smfUplinkPacket{Ref: ref, Packet: packet})
+
+	if s.OnUplink != nil {
+		s.OnUplink()
+	}
+
+	return nil
+}
+
+type smfUplinkPacket struct {
+	Ref    string
+	Packet []byte
 }

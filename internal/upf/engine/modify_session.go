@@ -234,7 +234,7 @@ func (conn *SessionEngine) modifySessionLocked(ctx context.Context, span trace.S
 		}
 
 		if policyID := modifyPolicyID(req, session); policyID != "" {
-			spdrInfo.PdrInfo.FilterMapIndex = conn.resolveFilterIndexLocked(policyID, pdrDirection(spdrInfo))
+			spdrInfo.PdrInfo.FilterMapIndex = policyFilterIndex(policyID, spdrInfo, conn.resolveFilterIndexLocked(policyID, pdrDirection(spdrInfo)))
 		}
 
 		session.PutPDR(uint32(pdr.PDRID), spdrInfo)
@@ -559,6 +559,16 @@ func restampReferencingPDRs(session *Session, touched map[uint32]struct{}, match
 // farInfoFromMerge merges a models.FAR into an existing ebpf.FarInfo.
 func farInfoFromMerge(far models.FAR, localIPv4 netip.Addr, localIPv6 netip.Addr, existing ebpf.FarInfo) ebpf.FarInfo {
 	existing.Action = encodeApplyAction(far.ApplyAction)
+
+	if fp := far.ForwardingParameters; fp != nil && fp.DestinationInterface == models.InterfaceCPFunction {
+		existing.OuterHeaderCreation = uint8(models.OuterHeaderCreationGtpUUdpIpv4>>8) | ohcToCP
+		existing.TeID = 0
+		existing.RemoteIP = [16]byte{}
+		existing.LocalIP = [16]byte{}
+		existing.TransportLevelMarking = 0
+
+		return existing
+	}
 
 	if fp := far.ForwardingParameters; fp != nil {
 		existing.TransportLevelMarking = fp.TransportLevelMarking

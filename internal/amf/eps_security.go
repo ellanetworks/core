@@ -213,7 +213,7 @@ func (ue *UeContext) InstallMappedSecurityContextFromEPS(mapped interworking.Map
 	offered, delivered := mapped.EPSAlgorithms, mapped.EPSAlgorithms
 	ue.epsNASAlgorithmsOffered, ue.epsNASAlgorithms = &offered, &delivered
 
-	ue.kgnb = nil
+	ue.kgnbConn = nil
 	ue.nh = mapped.NH
 	ue.ncc = mapped.NCC
 

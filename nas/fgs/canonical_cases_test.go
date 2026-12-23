@@ -69,6 +69,8 @@ var canonicalValues = map[uint8][]byte{
 	ieiUniversalTimeAndLocalTimeZone: {0x22, 0x70, 0x11, 0x02, 0x03, 0x04, 0x00},
 	ieiUpdateType5GS:                 {0x00},
 	ieiUplinkDataStatus:              {0x00, 0x00},
+	ieiControlPlaneOnlyIndication:    {0x01},
+	ieiCIoTSmallDataContainer:        {0x05, 0xAA},
 }
 
 // rep is a value of n identical octets.
@@ -190,7 +192,7 @@ func canonicalCases(t *testing.T) []canonicalCase {
 		{
 			name:   "ULNASTransport (TS 24.501 §8.2.10)",
 			bare:   &ULNASTransport{},
-			order:  []canonicalIE{{ieiPduSessionID2, nas.IETV3}, {ieiOldPDUSessionID, nas.IETV3}, {ieiRequestType, nas.IETV1}, {ieiSNSSAI, nas.IETLV}, {ieiDNN, nas.IETLV}, {ieiAdditionalInfo, nas.IETLV}},
+			order:  []canonicalIE{{ieiPduSessionID2, nas.IETV3}, {ieiOldPDUSessionID, nas.IETV3}, {ieiRequestType, nas.IETV1}, {ieiSNSSAI, nas.IETLV}, {ieiDNN, nas.IETLV}, {ieiAdditionalInfo, nas.IETLV}, {ieiReleaseAssistanceIndication, nas.IETV1}},
 			values: dnn,
 		},
 		{
@@ -202,8 +204,32 @@ func canonicalCases(t *testing.T) []canonicalCase {
 		{
 			name:   "PDUSessionEstablishmentAccept (TS 24.501 §8.3.2)",
 			bare:   &PDUSessionEstablishmentAccept{},
-			order:  []canonicalIE{{iei5GSMCause, nas.IETV3}, {ieiPDUAddress, nas.IETLV}, {ieiRQTimerValue, nas.IETV3}, {ieiSNSSAI, nas.IETLV}, {ieiAlwaysOnIndication, nas.IETV1}, {ieiMappedEPSBearerContext, nas.IETLVE}, {ieiEAPMessageSession, nas.IETLVE}, {ieiQoSFlowDescription, nas.IETLVE}, {ieiExtendedPCO, nas.IETLVE}, {ieiDNN, nas.IETLV}},
+			order:  []canonicalIE{{iei5GSMCause, nas.IETV3}, {ieiPDUAddress, nas.IETLV}, {ieiRQTimerValue, nas.IETV3}, {ieiSNSSAI, nas.IETLV}, {ieiAlwaysOnIndication, nas.IETV1}, {ieiMappedEPSBearerContext, nas.IETLVE}, {ieiEAPMessageSession, nas.IETLVE}, {ieiQoSFlowDescription, nas.IETLVE}, {ieiExtendedPCO, nas.IETLVE}, {ieiDNN, nas.IETLV}, {ieiControlPlaneOnlyIndication, nas.IETV1}},
 			values: qos,
+		},
+		{
+			name: "ControlPlaneServiceRequest (TS 24.501 §8.2.30)",
+			bare: &ControlPlaneServiceRequest{NgKSI: nas.KeySetIdentifier{Value: 1}},
+			order: []canonicalIE{
+				{ieiCIoTSmallDataContainer, nas.IETLV},
+				{ieiPayloadContainerType, nas.IETV1},
+				{ieiPayloadContainer, nas.IETLVE},
+				{ieiPduSessionID2, nas.IETV3},
+				{ieiPDUSessionStatus, nas.IETLV},
+				{ieiReleaseAssistanceIndication, nas.IETV1},
+				{ieiUplinkDataStatus, nas.IETLV},
+				{ieiNASMessageContainer, nas.IETLVE},
+				{ieiAdditionalInfo, nas.IETLV},
+				{ieiAllowedPDUSessionStatus, nas.IETLV},
+				{ieiUERequestType, nas.IETLV},
+				{ieiPagingRestriction, nas.IETLV},
+			},
+			values: map[uint8][]byte{
+				ieiPayloadContainerType: {uint8(PayloadContainerTypeCIoTUserData)},
+				ieiPayloadContainer:     {0xDE, 0xAD},
+				ieiUERequestType:        {0x01},
+				ieiPagingRestriction:    {0x01},
+			},
 		},
 		{
 			name:   "PDUSessionModificationRequest (TS 24.501 §8.3.7)",

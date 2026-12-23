@@ -125,11 +125,13 @@ func (n NonEPSServices) appendLocation(o *nas.OptionalWriter) error {
 	return nil
 }
 
-func (n NonEPSServices) appendResult(o *nas.OptionalWriter) {
+func (n NonEPSServices) appendUpdateResult(o *nas.OptionalWriter) {
 	if n.AdditionalUpdateResult != nil {
 		o.TV1(ieiAdditionalUpdateResult, uint8(*n.AdditionalUpdateResult)&0x03)
 	}
+}
 
+func (n NonEPSServices) appendSMSStatus(o *nas.OptionalWriter) {
 	if n.SMSServicesStatus != nil {
 		o.TV1(ieiSMSServicesStatus, uint8(*n.SMSServicesStatus)&0x07)
 	}

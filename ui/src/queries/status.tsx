@@ -44,6 +44,7 @@ export type APIStatus = {
   revision?: string;
   ready?: boolean;
   schemaVersion?: number;
+  encryptionKey?: "file" | "pkcs11";
   cluster: ClusterStatus;
 };
 

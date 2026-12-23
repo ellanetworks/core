@@ -27,6 +27,7 @@
 #include <bpf/bpf_helpers.h>
 #include "bpf/utils/statistics.h"
 #include "bpf/utils/traffic_class.h"
+#include "bpf/utils/runtime_settings.h"
 #include <linux/if_ether.h>
 #include <linux/ip.h>
 #include <linux/ipv6.h>
@@ -53,6 +54,13 @@ volatile const int n6_vlan = 0;
 volatile const bool network_instances_enabled;
 volatile const bool network_instances_enabled = false;
 
+volatile const __u32 attach_ifindex = 0;
+
+static __always_inline __u32 datapath_ifindex(struct __ctx_buff *ctx)
+{
+	return attach_ifindex ? attach_ifindex : ctx_ingress_ifindex(ctx);
+}
+
 struct vlan_hdr {
 	__be16 h_vlan_TCI;
 	__be16 h_vlan_encapsulated_proto;
@@ -73,6 +81,7 @@ struct network_instance_key {
 
 struct {
 	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(map_flags, BPF_F_RDONLY_PROG);
 	__type(key, __u32);
 	__type(value, struct network_instance);
 	__uint(max_entries, MAX_NETWORK_INSTANCES);
@@ -80,6 +89,7 @@ struct {
 
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(map_flags, BPF_F_RDONLY_PROG);
 	__type(key, struct network_instance_key);
 	__type(value, __u32);
 	__uint(max_entries, MAX_NETWORK_INSTANCES);
@@ -129,12 +139,26 @@ struct packet_context {
 	__u8 ni_id;
 };
 
+static __always_inline __u32 n3_mtu_ifindex(void)
+{
+	return n3_routing_ifindex ? n3_routing_ifindex : (__u32)n3_ifindex;
+}
+
+static __always_inline bool frame_is_reassembled(struct __ctx_buff *ctx)
+{
+	__u32 reasm = reasm_veth_ifindex();
+
+	return reasm != 0 && ctx_ingress_ifindex(ctx) == reasm;
+}
+
 __noinline __weak __u32
 routing_ingress_ifindex(struct __ctx_buff *ctx, __u8 interface)
 {
-	__u32 ifindex = ctx_ingress_ifindex(ctx);
+	__u32 ifindex = datapath_ifindex(ctx);
 
 	if (interface == INTERFACE_N3 && ifindex == (__u32)n3_ifindex)
+		return n3_routing_ifindex;
+	if (interface == INTERFACE_N3 && frame_is_reassembled(ctx))
 		return n3_routing_ifindex;
 	if (interface == INTERFACE_N6 && ifindex == (__u32)n6_ifindex)
 		return n6_routing_ifindex;
@@ -275,7 +299,7 @@ __noinline __weak int downlink_ingress_ni(struct __ctx_buff *ctx)
 	vlan = ctx->vlan_present ? ctx->vlan_tci & 0x0fff : 0;
 #endif
 
-	return ingress_network_instance(ctx_ingress_ifindex(ctx), vlan);
+	return ingress_network_instance(datapath_ifindex(ctx), vlan);
 }
 
 __noinline __weak bool downlink_ni_mismatch(__u32 session_ni, __u32 frame_ni)

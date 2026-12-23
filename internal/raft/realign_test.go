@@ -84,7 +84,7 @@ func TestStandaloneToHARealignsStaleLoopbackAddress(t *testing.T) {
 		t.Fatalf("shutdown standalone: %v", err)
 	}
 
-	advertise := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+	advertise := fmt.Sprintf("127.0.0.1:%d", holdPort(t))
 
 	haCfg := FastTestConfig()
 	haCfg.Enabled = true
@@ -134,7 +134,7 @@ func TestStandaloneToHARealignsStaleLoopbackAddress(t *testing.T) {
 		t.Fatalf("legacy log prefix survived the checkpoint: first index %d, legacy last index %d", first, legacyLast)
 	}
 
-	joinerAddr := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+	joinerAddr := fmt.Sprintf("127.0.0.1:%d", holdPort(t))
 
 	joinerCfg := FastTestConfig()
 	joinerCfg.Enabled = true
@@ -323,7 +323,7 @@ func TestHARestartLeavesMatchingAddressAlone(t *testing.T) {
 	defer cancel()
 
 	dataDir := t.TempDir()
-	advertise := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+	advertise := fmt.Sprintf("127.0.0.1:%d", holdPort(t))
 
 	cfg := FastTestConfig()
 	cfg.Enabled = true
@@ -468,7 +468,7 @@ func TestStandaloneToHACheckpointPersistsRealignedConfiguration(t *testing.T) {
 		t.Fatalf("shutdown standalone: %v", err)
 	}
 
-	advertise := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+	advertise := fmt.Sprintf("127.0.0.1:%d", holdPort(t))
 
 	haCfg := FastTestConfig()
 	haCfg.Enabled = true

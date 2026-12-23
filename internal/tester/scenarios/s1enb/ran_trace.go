@@ -11,7 +11,7 @@ import (
 
 	"github.com/ellanetworks/core/internal/tester/s1enb"
 	"github.com/ellanetworks/core/internal/tester/scenarios"
-	"github.com/ellanetworks/core/nas"
+	"github.com/ellanetworks/core/per/ap"
 	"github.com/ellanetworks/core/s1ap"
 	"github.com/spf13/pflag"
 )
@@ -40,7 +40,7 @@ func runS1ENBRANTrace(_ context.Context, env scenarios.Env, _ any) error {
 		return err
 	}
 
-	plmn, err := nas.PLMN{MCC: scenarios.DefaultMCC, MNC: scenarios.DefaultMNC}.Octets()
+	plmn, err := ap.EncodePLMNIdentity(scenarios.DefaultMCC, scenarios.DefaultMNC)
 	if err != nil {
 		return err
 	}

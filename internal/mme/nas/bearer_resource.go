@@ -32,10 +32,14 @@ func handleBearerResourceAllocationRequest(ctx context.Context, _ *mme.UeContext
 
 // handleBearerResourceModificationRequest always rejects: the bearer QoS is
 // network-determined, not UE-modifiable (TS 24.301 §6.5.4).
-func handleBearerResourceModificationRequest(ctx context.Context, _ *mme.UeContext, ueConn *mme.UeConn, req *eps.BearerResourceModificationRequest) nasreply.Disposition {
+func handleBearerResourceModificationRequest(ctx context.Context, ue *mme.UeContext, ueConn *mme.UeConn, req *eps.BearerResourceModificationRequest) nasreply.Disposition {
 	pti := req.PTI
 
 	cause := esmRequestHeaderCause(uint8(pti), uint8(req.EPSBearerIdentity))
+	if cause == 0 && ue.EmergencyBearer(uint8(req.EPSBearerIdentityForPacketFilter)) {
+		cause = eps.ESMCauseRequestRejectedByServingGW
+	}
+
 	if cause == 0 {
 		cause = eps.ESMCauseEPSQoSNotAccepted
 	}

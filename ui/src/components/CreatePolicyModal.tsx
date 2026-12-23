@@ -51,7 +51,7 @@ const CreatePolicyModal: React.FC<CreatePolicyModalProps> = ({
       ambrDownValue: 100,
       ambrDownUnit: "Mbps",
       fiveQi: 9,
-      arp: 1,
+      arp: 9,
       preemptionCapability: "not_preempt",
       preemptionVulnerability: "not_preemptable",
       dataNetworkName: "",
@@ -117,7 +117,6 @@ const CreatePolicyModal: React.FC<CreatePolicyModalProps> = ({
       errorPrefix="Failed to create policy"
       submitLabel="Create"
       submittingLabel="Creating..."
-      fullWidth={false}
     >
       {isError && (
         <Alert severity="error" sx={{ mb: 2 }}>

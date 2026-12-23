@@ -38,6 +38,16 @@ type HomeNetworkKey struct {
 	PrivateKey    string
 }
 
+type homeNetworkKeyPayload struct {
+	HomeNetworkKey
+	SealedPrivateKey []byte `json:"sealedPrivateKey,omitempty"`
+}
+
+type homeNetworkKeyRow struct {
+	HomeNetworkKey
+	privateKey []byte
+}
+
 // GetPublicKey derives the public key from the private key based on the scheme.
 func (k *HomeNetworkKey) GetPublicKey() (string, error) {
 	switch k.Scheme {
@@ -83,16 +93,50 @@ func (db *Database) ListHomeNetworkKeys(ctx context.Context) (_ []HomeNetworkKey
 	ctx, finish := startDBQuery(ctx, HomeNetworkKeysTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	keys, err := queryAll(ctx, db.reader(), listHomeNetworkKeysSQL, scanHomeNetworkKey)
+	rows, err := queryAll(ctx, db.reader(), listHomeNetworkKeysSQL, scanHomeNetworkKey)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
+	}
+
+	keys := make([]HomeNetworkKey, 0, len(rows))
+
+	for _, row := range rows {
+		key, err := db.openHomeNetworkKey(ctx, row, omitUnavailable)
+		if err != nil {
+			return nil, err
+		}
+
+		keys = append(keys, key)
 	}
 
 	return keys, nil
 }
 
+func (db *Database) openHomeNetworkKey(ctx context.Context, row homeNetworkKeyRow, mode secretRead) (HomeNetworkKey, error) {
+	key := row.HomeNetworkKey
+
+	privateKey, _, err := db.openText(ctx, row.privateKey, homeNetworkKeyColumn.at(row.ID), mode)
+	if err != nil {
+		return HomeNetworkKey{}, fmt.Errorf("home network key %s: %w", row.ID, err)
+	}
+
+	key.PrivateKey = privateKey
+
+	return key, nil
+}
+
 // GetHomeNetworkKey retrieves a home network key by its UUID.
 func (db *Database) GetHomeNetworkKey(ctx context.Context, id string) (_ *HomeNetworkKey, err error) {
+	return db.getHomeNetworkKey(ctx, id, nil)
+}
+
+func (db *Database) GetHomeNetworkKeyWithPrivateKey(ctx context.Context, id string) (_ *HomeNetworkKey, err error) {
+	mode := requireSecret
+
+	return db.getHomeNetworkKey(ctx, id, &mode)
+}
+
+func (db *Database) getHomeNetworkKey(ctx context.Context, id string, mode *secretRead) (_ *HomeNetworkKey, err error) {
 	ctx, finish := startDBQuery(ctx, HomeNetworkKeysTableName, "SELECT")
 	defer func() { finish(err) }()
 
@@ -105,7 +149,16 @@ func (db *Database) GetHomeNetworkKey(ctx context.Context, id string) (_ *HomeNe
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
-	return &row, nil
+	if mode == nil {
+		return &row.HomeNetworkKey, nil
+	}
+
+	key, err := db.openHomeNetworkKey(ctx, row, *mode)
+	if err != nil {
+		return nil, err
+	}
+
+	return &key, nil
 }
 
 // GetHomeNetworkKeyBySchemeAndIdentifier retrieves a home network key by its (scheme, keyIdentifier) pair.
@@ -122,7 +175,12 @@ func (db *Database) GetHomeNetworkKeyBySchemeAndIdentifier(ctx context.Context, 
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
-	return &row, nil
+	key, err := db.openHomeNetworkKey(ctx, row, requireSecret)
+	if err != nil {
+		return nil, err
+	}
+
+	return &key, nil
 }
 
 // CreateHomeNetworkKey inserts a new home network key.
@@ -135,12 +193,24 @@ func (db *Database) CreateHomeNetworkKey(ctx context.Context, key *HomeNetworkKe
 		return err
 	}
 
-	_, err = opCreateHomeNetworkKey.Invoke(ctx, db, key)
-	if err != nil {
-		return err
-	}
+	return db.withSealer(ctx, func(s sealer) error {
+		if !s.on {
+			_, err := opCreateHomeNetworkKey.Invoke(ctx, db, key)
+			return err
+		}
 
-	return nil
+		p := &homeNetworkKeyPayload{HomeNetworkKey: *key}
+
+		var err error
+
+		if p.PrivateKey, p.SealedPrivateKey, err = s.sealText(key.PrivateKey, homeNetworkKeyColumn.at(key.ID)); err != nil {
+			return err
+		}
+
+		_, err = opCreateHomeNetworkKeyEncrypted.Invoke(ctx, db, p)
+
+		return err
+	})
 }
 
 // DeleteHomeNetworkKey removes a home network key by its UUID.
@@ -169,11 +239,11 @@ func (db *Database) CountHomeNetworkKeys(ctx context.Context) (_ int, err error)
 	return count, nil
 }
 
-func scanHomeNetworkKey(row scanner) (HomeNetworkKey, error) {
-	var v HomeNetworkKey
+func scanHomeNetworkKey(row scanner) (homeNetworkKeyRow, error) {
+	var v homeNetworkKeyRow
 
-	if err := row.Scan(&v.ID, &v.KeyIdentifier, &v.Scheme, &v.PrivateKey); err != nil {
-		return HomeNetworkKey{}, err
+	if err := row.Scan(&v.ID, &v.KeyIdentifier, &v.Scheme, &v.privateKey); err != nil {
+		return homeNetworkKeyRow{}, err
 	}
 
 	return v, nil

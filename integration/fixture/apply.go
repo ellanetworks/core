@@ -185,17 +185,22 @@ func (f *F) scopedDataNetwork(spec scenarios.DataNetworkSpec) {
 	f.t.Helper()
 
 	if err := f.c.CreateDataNetwork(f.ctx, &client.CreateDataNetworkOptions{
-		Name:     spec.Name,
-		IPv4Pool: spec.IPv4Pool,
-		IPv6Pool: spec.IPv6Pool,
-		DNS:      spec.DNS,
-		Mtu:      spec.MTU,
-		IMS:      spec.IMS,
+		Name:      spec.Name,
+		IPv4Pool:  spec.IPv4Pool,
+		IPv6Pool:  spec.IPv6Pool,
+		DNS:       spec.DNS,
+		Mtu:       spec.MTU,
+		IMS:       spec.IMS,
+		Emergency: spec.Emergency,
 	}); err != nil {
 		f.fatalf("create scoped data network %q: %v", spec.Name, err)
 	}
 
 	name := spec.Name
+
+	if spec.Slice != "" {
+		f.serveDataNetwork(spec.Slice, name)
+	}
 
 	f.t.Cleanup(func() {
 		if err := f.c.DeleteDataNetwork(f.ctx, &client.DeleteDataNetworkOptions{Name: name}); err != nil {

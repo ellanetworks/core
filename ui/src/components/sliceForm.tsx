@@ -7,7 +7,7 @@ import NumberControl from "@/components/form/NumberControl";
 
 export const SST_HELPER_TEXT = "Slice/Service Type (0–255)";
 export const SD_HELPER_TEXT =
-  "Slice Differentiator — 6 hex digits (e.g. 010203)";
+  "Slice Differentiator, 6 hex digits (e.g. 010203)";
 
 export const sliceIdentitySchema = {
   sst: yup

@@ -19,6 +19,7 @@ import (
 	"github.com/ellanetworks/core/internal/models"
 	"github.com/ellanetworks/core/internal/roaming"
 	"github.com/ellanetworks/core/internal/udm"
+	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/nas/eps"
 	"go.uber.org/zap"
 )
@@ -275,9 +276,9 @@ func (m *MME) checkVisitorCapacity(ctx context.Context, imsi string) error {
 func (m *MME) AuthenticationVector(ctx context.Context, ue *UeContext, serving models.PlmnID, resync *Resync) (*udm.EPSAV, error) {
 	v, visitor := ue.Visitor()
 	if !visitor {
-		plmn, err := EncodePLMN(serving)
+		plmn, err := nas.PLMN{MCC: serving.Mcc, MNC: serving.Mnc}.Octets()
 		if err != nil {
-			return nil, fmt.Errorf("encode serving PLMN: %w", err)
+			return nil, fmt.Errorf("encode serving network identity: %w", err)
 		}
 
 		var auts, rand string
@@ -397,7 +398,7 @@ func (m *MME) updateLocation(ctx context.Context, ue *UeContext, serving models.
 		IMSI:                      ue.IMSI(),
 		Features:                  roaming.ULRFeatures,
 		Terminal:                  terminalInformation(ue),
-		RATType:                   tgpp.RATEUTRAN,
+		RATType:                   ue.RATType(),
 		Flags:                     flags,
 		VisitedPLMN:               tgpp.PLMN{MCC: serving.Mcc, MNC: serving.Mnc},
 		HomogeneousIMSVoiceOverPS: &homogeneous,
@@ -419,7 +420,7 @@ func (m *MME) updateLocation(ctx context.Context, ue *UeContext, serving models.
 	}
 
 	if kind != ULRRestoration {
-		if err := subscriptionRestriction(*ula.Subscription); err != nil {
+		if err := subscriptionRestriction(*ula.Subscription, ue.NBIoT()); err != nil {
 			return err
 		}
 	}
@@ -476,10 +477,14 @@ func terminalInformation(ue *UeContext) *s6a.TerminalInformation {
 	return &s6a.TerminalInformation{IMEI: imei.TACAndSNR(), SoftwareVersion: imei.SoftwareVersion()}
 }
 
-func subscriptionRestriction(sub s6a.SubscriptionData) error {
+func subscriptionRestriction(sub s6a.SubscriptionData, nbIoT bool) error {
 	switch {
 	case sub.RoamingRestrictedDueToUnsupportedFeature:
 		return &Rejection{Cause: eps.EMMCauseEPSServicesNotAllowedInThisPLMN, Reason: "roaming restricted due to an unsupported feature"}
+	case nbIoT && sub.AccessRestrictionData != nil && *sub.AccessRestrictionData&s6a.ARDNBIoTNotAllowed != 0:
+		return &Rejection{Cause: eps.EMMCauseNoSuitableCellsInTrackingArea, Extended: &eps.ExtendedEMMCause{NBIoTNotAllowed: true}, Reason: "NB-IoT not allowed by the home subscription"}
+	case nbIoT:
+		return nil
 	case sub.AccessRestrictionData != nil && *sub.AccessRestrictionData&(s6a.ARDWBEUTRANNotAllowed|s6a.ARDWBEUTRANExceptLTEMNotAllowed) != 0:
 		return eutranNotAllowed("E-UTRAN not allowed by the home subscription")
 	}

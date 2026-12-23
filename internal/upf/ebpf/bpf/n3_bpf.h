@@ -30,6 +30,7 @@
 #include "bpf/utils/trace.h"
 #include "bpf/utils/profiling.h"
 #include "bpf/utils/flow.h"
+#include "bpf/utils/gtpu_frag.h"
 #include "bpf/utils/gtp.h"
 #include "bpf/utils/tailcall.h"
 #include "bpf/utils/pdr.h"
@@ -49,7 +50,7 @@ struct {
 	__type(key, __u32);
 	__type(value, struct pdr_info);
 	__uint(max_entries, PDR_MAP_UPLINK_SIZE);
-	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__uint(map_flags, BPF_F_NO_PREALLOC | BPF_F_RDONLY_PROG);
 } pdrs_uplink SEC(".maps");
 
 struct {
@@ -79,7 +80,7 @@ struct {
  * references them and n3_bpf.h may be processed first by clang-tidy. */
 enum ctx_action send_to_gtp_tunnel(struct packet_context *ctx,
 				   const struct far_info *far,
-				   __u8 tos, __u8 qfi);
+				   __u8 tos, __u8 qfi, __u64 seid);
 
 /*
  * fe80::/10 is rejected, so a future link-local-sourced feature (NS/NA proxy,
@@ -256,11 +257,17 @@ local_switch_to_ue(struct packet_context *ctx, const struct pdr_info *dl_pdr,
 					 GTP_ENCAP_SIZE_IPV4;
 		if (sel->target.far.outer_header_creation & OHC_NO_PSC)
 			encap_size -= GTP_PSC_EXT_SIZE;
-		long mtu_ret = bpf_check_mtu(ctx->ctx_buff, n3_ifindex,
-					     &mtu_len, encap_size, 0);
+		long mtu_ret = 0;
+		if (!(sel->target.far.outer_header_creation & OHC_TO_CP))
+			mtu_ret = bpf_check_mtu(ctx->ctx_buff, n3_mtu_ifindex(),
+						&mtu_len, encap_size, 0);
 		if (mtu_ret < 0)
 			return abort_with(ctx, UPF_DROP_INTERNAL_MTU_CHECK_FAILED);
-		if (mtu_ret > 0) {
+		if (mtu_ret > 0 &&
+		    !(ctx->ip4 ? downlink_fragments_outer_ipv4(ctx->ip4) :
+				 ctx->ip6 && downlink_fragments_outer_ipv6(
+						     ctx->ip6,
+						     mtu_len - encap_size))) {
 			return drop_with(ctx, UPF_DROP_MTU_EXCEEDED);
 		}
 	}
@@ -280,7 +287,7 @@ local_switch_to_ue(struct packet_context *ctx, const struct pdr_info *dl_pdr,
 		     FLOW_DOWNLINK, ALLOW);
 
 	enum ctx_action tunnel_ret = send_to_gtp_tunnel(
-		ctx, &sel->target.far, tos, sel->target.qer.qfi);
+		ctx, &sel->target.far, tos, sel->target.qer.qfi, sel->seid);
 
 	if (ctx_action_forwards(tunnel_ret)) {
 		ctx->statistics->byte_counter.bytes += frame_bytes;
@@ -489,7 +496,7 @@ relay_forwarded_gtp(struct packet_context *ctx, const struct pdr_info *pdr)
 		upf_printk("upf: relay forwarded gtp [ %pI4 -> %pI4 ]",
 			   &ctx->ip4->saddr, &ctx->ip4->daddr);
 
-		return route_ipv4(ctx, route_statistic, false);
+		return route_ipv4(ctx, route_statistic, false, false);
 	}
 
 	if (ctx->ip6 && (far->outer_header_creation & OHC_GTP_U_UDP_IPv6)) {
@@ -560,7 +567,7 @@ relay_forwarded_gtp(struct packet_context *ctx, const struct pdr_info *pdr)
 		upf_printk("upf: relay forwarded gtp [ %pI6c -> %pI6c ]",
 			   &ctx->ip6->saddr, &ctx->ip6->daddr);
 
-		return route_ipv6(ctx, route_statistic, false);
+		return route_ipv6(ctx, route_statistic, false, false);
 	}
 
 	return drop_with(ctx, UPF_DROP_FAR_UNSUPPORTED);
@@ -584,7 +591,8 @@ handle_gtp_packet(struct packet_context *ctx)
 		/* No PDU session for this TEID: discard the G-PDU and, for a non-zero
 		 * TEID, return a GTP-U Error Indication to the sender over the same
 		 * IP transport (TS 29.281 §7.3.1). */
-		if (ctx->gtp->teid != 0) {
+		if (ctx->gtp->teid != 0 &&
+		    !frame_is_reassembled(ctx->ctx_buff)) {
 			return gtpu_control_tail_call(ctx);
 		}
 
@@ -687,24 +695,39 @@ handle_gtp_packet(struct packet_context *ctx)
 		 * both move the ICMPv6 header. */
 		if (ctx->ip6 && ctx->l4_proto == IPPROTO_ICMPV6 &&
 		    !ctx->l4_unavailable) {
-			const __u32 icmp6_off =
-				ctx_frame_offset(ctx->ctx_buff, ctx->ip6) +
-				ctx->l3_hdr_len;
+			const __u32 ip6_off =
+				ctx_frame_offset(ctx->ctx_buff, ctx->ip6);
+			const __u32 icmp6_off = ip6_off + ctx->l3_hdr_len;
 			__u8 icmp6_type;
 
 			if (ctx_load_bytes(ctx->ctx_buff, icmp6_off,
 					   &icmp6_type, sizeof(icmp6_type)) ==
 				    0 &&
 			    icmp6_type == ICMPV6_TYPE_ROUTER_SOLICITATION) {
+				const __s32 icmp_len =
+					rs_icmp_len(ctx->ip6, ctx->l3_hdr_len);
+				__u8 icmp6_code;
+
+				if (rs_has_frag_hdr(ctx, ip6_off) ||
+				    ctx->ip6->hop_limit != RS_HOP_LIMIT ||
+				    icmp_len < RS_HDR_LEN ||
+				    icmp_len > RS_MSG_MAX ||
+				    ctx_load_bytes(ctx->ctx_buff, icmp6_off + 1,
+						   &icmp6_code,
+						   sizeof(icmp6_code)) < 0 ||
+				    icmp6_code != 0 ||
+				    rs_event_submit(ctx->ctx_buff, teid,
+						    ip6_off, icmp6_off,
+						    (__u32)icmp_len) < 0) {
+					upf_printk(
+						"upf: invalid RS for teid:%d",
+						teid);
+					PROFILE_END(PROF_N3_GTP_MANIP);
+					return drop_with(ctx,
+							 UPF_DROP_RS_INVALID);
+				}
 				upf_printk("upf: RS detected for teid:%d",
 					   teid);
-				struct rs_event ev = {
-					.teid = teid,
-				};
-				__builtin_memcpy(&ev.ue_ipv6, &ctx->ip6->saddr,
-						 sizeof(struct in6_addr));
-				ringbuf_submit(&rs_event_map, &ev,
-					       sizeof(ev), RINGBUF_RS_EVENT);
 				PROFILE_END(PROF_N3_GTP_MANIP);
 				return drop_with(ctx,
 						 UPF_DROP_RS_INTERCEPTED);
@@ -862,7 +885,7 @@ handle_gtp_packet(struct packet_context *ctx)
 		ctx->nat_exempt = !!(pdr->flags & PDR_F_NAT_EXEMPT);
 		PROFILE_START(PROF_N3_FIB_ROUTING);
 		enum ctx_action fib_ret =
-			route_ipv4(ctx, route_statistic, false);
+			route_ipv4(ctx, route_statistic, false, false);
 		PROFILE_END(PROF_N3_FIB_ROUTING);
 
 		if (ctx_action_forwards(fib_ret)) {
@@ -878,7 +901,7 @@ handle_gtp_packet(struct packet_context *ctx)
 		account_flow(ctx, ctx_n6_ifindex(ctx), pdr->imsi, IPV6, FLOW_UPLINK, ALLOW);
 		PROFILE_START(PROF_N3_FIB_ROUTING);
 		enum ctx_action fib_ret =
-			route_ipv6(ctx, route_statistic, false);
+			route_ipv6(ctx, route_statistic, false, false);
 		PROFILE_END(PROF_N3_FIB_ROUTING);
 
 		if (ctx_action_forwards(fib_ret)) {
@@ -898,6 +921,9 @@ handle_gtp_packet(struct packet_context *ctx)
 static __always_inline enum ctx_action handle_gtpu(struct packet_context *ctx)
 {
 	int pdu_type = parse_gtp(ctx);
+	if (pdu_type != GTPU_G_PDU && frame_is_reassembled(ctx->ctx_buff))
+		return drop_with(ctx, UPF_DROP_REINJECT_UNOWNED);
+
 	switch (pdu_type) {
 	case GTPU_G_PDU:
 		return handle_gtp_packet(ctx);

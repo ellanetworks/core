@@ -113,6 +113,10 @@ func HandleEmmMessage(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn
 		return rejectUndecodable(ctx, m, ue, ueConn, plain, err)
 	}
 
+	if integrityVerified {
+		confirmGUTIRealloc(ctx, m, ue, msg)
+	}
+
 	ctx, span := mme.Tracer.Start(ctx, "pdu/receive",
 		trace.WithAttributes(attribute.String("nas.message_type", messageName(msg))))
 	defer span.End()
@@ -146,6 +150,8 @@ func HandleEmmMessage(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn
 		return handleEMMStatus(msg)
 	case *eps.UplinkNASTransport:
 		return handleUplinkNASTransport(ctx, m, ue, msg)
+	case *eps.ControlPlaneServiceRequest:
+		return handleControlPlaneServiceRequest(ctx, m, ue, ueConn, msg, integrityVerified)
 	case *eps.UplinkGenericNASTransport:
 		return handleUplinkGenericNASTransport(ctx, m, ue, msg)
 	case *eps.UnknownEMMMessage:

@@ -54,6 +54,7 @@ var (
 	ErrDuplicateIE            = impl.ErrDuplicateIE
 	ErrIENotPresent           = impl.ErrIENotPresent
 	ErrTransportLayerAddress  = impl.ErrTransportLayerAddress
+	ErrPLMNIdentity           = impl.ErrPLMNIdentity
 )
 
 func Diagnose[ID ~uint16](v Diagnosable[ID]) Diagnostics[ID] { return impl.Diagnose(v) }
@@ -73,3 +74,7 @@ func TransportLayerAddressFromOctets(b []byte) TransportLayerAddress {
 func TransportLayerAddressFromBits(b []byte, nbits int) (TransportLayerAddress, bool) {
 	return impl.TransportLayerAddressFromBits(b, nbits)
 }
+
+func EncodePLMNIdentity(mcc, mnc string) ([3]byte, error) { return impl.EncodePLMNIdentity(mcc, mnc) }
+
+func DecodePLMNIdentity(b [3]byte) (mcc, mnc string, err error) { return impl.DecodePLMNIdentity(b) }

@@ -184,6 +184,22 @@ export async function listSubscribers(
   );
 }
 
+export async function listSubscribersByIMSI(
+  authToken: string,
+  imsis: string[],
+): Promise<ListSubscribersResponse> {
+  const params = new URLSearchParams({
+    page: "1",
+    per_page: String(Math.max(imsis.length, 1)),
+  });
+  for (const imsi of imsis) params.append("imsi", imsi);
+
+  return apiFetch<ListSubscribersResponse>(
+    `/api/v1/subscribers?${params.toString()}`,
+    { authToken },
+  );
+}
+
 export const SUBSCRIBER_SEARCH_LIMIT = 25;
 
 export async function searchSubscriberImsis(

@@ -96,7 +96,6 @@ const EditBGPSettingsModal: React.FC<EditBGPSettingsModalProps> = ({
       errorPrefix="Failed to update BGP settings"
       submitLabel="Update"
       submittingLabel="Updating..."
-      fullWidth={false}
     >
       <TextControl<FormValues> name="localAS" label="Local AS" autoFocus />
       <TextControl<FormValues>

@@ -75,7 +75,6 @@ const EditOperatorSPNModal: React.FC<EditOperatorSPNModalProps> = ({
       errorPrefix="Failed to update operator SPN"
       submitLabel="Update"
       submittingLabel="Updating..."
-      fullWidth={false}
     >
       <TextControl<FormValues>
         name="fullName"

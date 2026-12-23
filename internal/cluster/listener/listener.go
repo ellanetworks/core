@@ -123,11 +123,13 @@ func New(cfg Config) *Listener {
 		// complete without a peer cert. For non-bootstrap ALPNs the
 		// joining node always presents its self-signed leaf, and
 		// VerifyConnection rejects the handshake if the cert is
-		// missing or its fingerprint is not pinned.
+		// missing or its fingerprint is not pinned, except a removed
+		// peer's on the HTTP ALPN.
 		// ClientAuth=RequestClientCert lets the bootstrap ALPN
 		// complete without a peer cert; on every other ALPN the
 		// VerifyConnection callback rejects connections whose peer
-		// leaf is missing or unpinned.
+		// leaf is missing or unpinned, except a removed peer's on
+		// the HTTP ALPN.
 		ClientAuth: tls.RequestClientCert,
 		GetCertificate: func(_ *tls.ClientHelloInfo) (*tls.Certificate, error) {
 			leaf := cfg.Leaf()
@@ -146,7 +148,7 @@ func New(cfg Config) *Listener {
 			return leaf, nil
 		},
 		NextProtos:         []string{ALPNRaft, ALPNHTTP, ALPNPKIBootstrap},
-		VerifyConnection:   verifyConnection(cfg.Pin),
+		VerifyConnection:   verifyConnection(cfg.Pin, true),
 		InsecureSkipVerify: true, // #nosec G402 -- VerifyConnection enforces fingerprint pinning.
 	}
 
@@ -398,7 +400,7 @@ func (l *Listener) dispatch(ctx context.Context, conn net.Conn) {
 
 	l.trackConn(tlsConn)
 
-	if err := verifyConnection(l.cfg.Pin)(tlsConn.ConnectionState()); err != nil {
+	if err := verifyConnection(l.cfg.Pin, true)(tlsConn.ConnectionState()); err != nil {
 		logger.RaftLog.Warn("Cluster connection rejected after handshake",
 			zap.String("remote", conn.RemoteAddr().String()),
 			zap.Error(err))
@@ -409,14 +411,15 @@ func (l *Listener) dispatch(ctx context.Context, conn net.Conn) {
 		return
 	}
 
-	handler(&trackedConn{Conn: tlsConn, ln: l})
+	handler(&trackedConn{Conn: tlsConn, ln: l, removed: removedPeer(l.cfg.Pin, tlsConn.ConnectionState())})
 }
 
 type trackedConn struct {
 	*tls.Conn
 
-	ln   *Listener
-	once sync.Once
+	ln      *Listener
+	once    sync.Once
+	removed bool
 }
 
 func (c *trackedConn) Close() error {

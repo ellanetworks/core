@@ -10,6 +10,7 @@ import (
 	"sort"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestReconcileDiff_EmptyBoth(t *testing.T) {
@@ -340,6 +341,38 @@ func TestReconciler_StartStopIsIdempotent(t *testing.T) {
 	r.Start() // second call is a no-op
 	r.Stop()
 	r.Stop() // no-op when not running
+}
+
+func TestReconciler_TriggerReconcilesWithoutLeaseEvent(t *testing.T) {
+	rib := newFakeRIB()
+	store := &fakeLeaseStore{leases: []Lease{{Address: netip.MustParseAddr("10.45.0.1"), IMSI: "imsi-old"}}}
+	r := NewReconciler(rib, store, "1", nil)
+	r.backstop = time.Hour
+	r.Start()
+	t.Cleanup(r.Stop)
+
+	waitForLease := func(prefix, owner string) {
+		t.Helper()
+
+		deadline := time.Now().Add(2 * time.Second)
+
+		for rib.Paths()[prefix] != owner {
+			if time.Now().After(deadline) {
+				t.Fatalf("path %s did not become %s after trigger: %v", prefix, owner, rib.Paths())
+			}
+
+			time.Sleep(time.Millisecond)
+		}
+	}
+
+	waitForLease("10.45.0.1/32", "imsi-old")
+	store.set([]Lease{{Address: netip.MustParseAddr("10.45.0.2"), IMSI: "imsi-new"}})
+	r.Trigger()
+	waitForLease("10.45.0.2/32", "imsi-new")
+
+	if paths := rib.Paths(); len(paths) != 1 {
+		t.Fatalf("stale lease still advertised after trigger: %v", paths)
+	}
 }
 
 // fakeRIB is an in-memory implementation of RIB for tests. Thread-safe.

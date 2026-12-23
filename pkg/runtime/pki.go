@@ -38,6 +38,7 @@ type pkiState struct {
 
 	bootstrapPins atomic.Pointer[map[string]string]
 	pins          atomic.Pointer[map[string]string]
+	removed       atomic.Pointer[map[string]string]
 }
 
 func (p *pkiState) activePins() map[string]string {
@@ -106,6 +107,23 @@ func newPKIState(nodeID string, clusterID, dataDir, bindAddress string) *pkiStat
 	}
 }
 
+func (p *pkiState) loadLeaf() error {
+	if !p.agent.HaveLeafOnDisk() {
+		return nil
+	}
+
+	if err := p.agent.Load(); err != nil {
+		return fmt.Errorf("load leaf: %w", err)
+	}
+
+	// Seed the in-memory pin map with at least our own
+	// fingerprint, so the listener can answer handshakes
+	// before raft replication of cluster_node_certs lands.
+	p.SeedPinsFromAgentDisk()
+
+	return nil
+}
+
 func (p *pkiState) LeafFunc() listener.LeafFunc {
 	return func() *tls.Certificate { return p.agent.Leaf() }
 }
@@ -115,11 +133,16 @@ func (p *pkiState) LeafFunc() listener.LeafFunc {
 func (p *pkiState) PinFunc() listener.PinFunc {
 	return func(fingerprint string) listener.PinResult {
 		m := p.activePins()
-		if m == nil {
-			return listener.PinResult{}
-		}
 
 		nid, ok := m[fingerprint]
+
+		var removed bool
+
+		if !ok {
+			if r := p.removed.Load(); r != nil {
+				nid, removed = (*r)[fingerprint]
+			}
+		}
 
 		known := make([]string, 0, len(m))
 		for _, n := range m {
@@ -128,11 +151,28 @@ func (p *pkiState) PinFunc() listener.PinFunc {
 
 		return listener.PinResult{
 			Found:        ok,
+			Removed:      removed,
 			NodeID:       nid,
 			CacheSize:    len(m),
 			KnownNodeIDs: known,
 		}
 	}
+}
+
+func (p *pkiState) selfRemoved() bool {
+	fp := p.leafFingerprint()
+	if fp == "" {
+		return false
+	}
+
+	r := p.removed.Load()
+	if r == nil {
+		return false
+	}
+
+	nid, ok := (*r)[fp]
+
+	return ok && nid == p.agent.NodeID
 }
 
 // SeedPinsFromAgentDisk installs the disk-resident pin map (the
@@ -169,6 +209,18 @@ func (p *pkiState) RefreshPins(ctx context.Context, dbInstance *db.Database) err
 	for _, r := range rows {
 		m[r.Fingerprint] = r.NodeID
 	}
+
+	tombstones, err := dbInstance.ListRemovedClusterNodes(ctx)
+	if err != nil {
+		return err
+	}
+
+	tombstoned := make(map[string]string, len(tombstones))
+	for _, r := range tombstones {
+		tombstoned[r.Fingerprint] = r.NodeID
+	}
+
+	p.removed.Store(&tombstoned)
 
 	prev := p.pins.Load()
 
@@ -228,6 +280,8 @@ func runPinRefresher(ctx context.Context, pki *pkiState, dbInstance *db.Database
 			if err := pki.RefreshPins(ctx, dbInstance); err != nil {
 				logger.EllaLog.Warn("periodic pin refresh failed", zap.Error(err))
 			}
+
+			fenceIfSelfRemoved(pki, dbInstance)
 		}
 	}
 }
@@ -245,6 +299,8 @@ func runPinSubscriber(ctx context.Context, pki *pkiState, dbInstance *db.Databas
 		logger.EllaLog.Warn("initial pin refresh failed", zap.Error(err))
 	}
 
+	fenceIfSelfRemoved(pki, dbInstance)
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -253,7 +309,15 @@ func runPinSubscriber(ctx context.Context, pki *pkiState, dbInstance *db.Databas
 			if err := pki.RefreshPins(ctx, dbInstance); err != nil {
 				logger.EllaLog.Warn("pin refresh on changefeed wakeup failed", zap.Error(err))
 			}
+
+			fenceIfSelfRemoved(pki, dbInstance)
 		}
+	}
+}
+
+func fenceIfSelfRemoved(pki *pkiState, dbInstance *db.Database) {
+	if pki.selfRemoved() {
+		dbInstance.MarkRemoved("the cluster recorded this node as removed")
 	}
 }
 
@@ -397,6 +461,10 @@ func runJoinFlow(ctx context.Context, agent *pkiagent.Agent, peers []string, tok
 					zap.String("peer", addr))
 
 				return nil
+			}
+
+			if errors.Is(err, pkiagent.ErrJoinRefused) {
+				return fmt.Errorf("peer %s: %w", addr, err)
 			}
 
 			errs = append(errs, fmt.Errorf("peer %s: %w", addr, err))

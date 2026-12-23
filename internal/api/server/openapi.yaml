@@ -47,6 +47,8 @@ tags:
     description: Login, token refresh, logout, and token validation.
   - name: Users
     description: Manage user accounts and API tokens.
+  - name: Single Sign-On
+    description: Sign-in to the UI through an OpenID Connect identity provider.
   - name: Subscribers
     description: Manage subscribers.
   - name: Roamers
@@ -482,6 +484,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Locked"
 
   /api/v1/auth/refresh:
     post:
@@ -501,6 +505,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Locked"
 
   /api/v1/auth/logout:
     post:
@@ -510,6 +516,12 @@ paths:
       description: Deletes the session and clears the session cookie.
       security: []
       responses:
+        "200":
+          description: Logged out of a single sign-on session. The browser continues to the identity provider's logout.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogoutResponseEnvelope"
         "204":
           description: Logged out.
 
@@ -546,6 +558,99 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /api/v1/auth/oidc:
+    get:
+      operationId: getOIDCLogin
+      tags: [Authentication]
+      summary: Get the single sign-on option
+      description: Tells the login page whether to show the button to sign in through the identity provider.
+      security: []
+      responses:
+        "200":
+          description: Single sign-on option.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OIDCLoginResponseEnvelope"
+
+  /api/v1/auth/oidc/login:
+    get:
+      operationId: startOIDCLogin
+      tags: [Authentication]
+      summary: Sign in through the identity provider
+      description: Redirects the browser to the identity provider. With link=1, links the identity provider account to the user of the session cookie.
+      security: []
+      parameters:
+        - name: link
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["1"]
+      responses:
+        "303":
+          description: Redirect to the identity provider, or to /login?error=<error>.
+
+  /api/v1/auth/oidc/callback:
+    get:
+      operationId: oidcCallback
+      tags: [Authentication]
+      summary: Return from the identity provider
+      description: Completes a login through the identity provider, sets the session cookie, and redirects to /, or to /login?error=<error>.
+      security: []
+      responses:
+        "303":
+          description: Redirect to / or to /login?error=<error>.
+
+  # -- Single Sign-On ------------------------------------------------------
+  /api/v1/oidc:
+    get:
+      operationId: getOIDC
+      tags: [Single Sign-On]
+      summary: Get the OIDC settings
+      description: Returns the OIDC settings, without the client secret.
+      responses:
+        "200":
+          description: OIDC settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OIDCSettingsResponseEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: updateOIDC
+      tags: [Single Sign-On]
+      summary: Update the OIDC settings
+      description: Replaces the OIDC settings. Disabling OIDC or changing the issuer ends every session started through the identity provider. Enabled settings are refused unless the identity provider's discovery document can be fetched.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOIDCParams"
+      responses:
+        "200":
+          description: Updated OIDC settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OIDCSettingsResponseEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "502":
+          description: The identity provider cannot be reached or cannot be used.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   # -- Users ---------------------------------------------------------------
   /api/v1/users/me:
@@ -712,7 +817,7 @@ paths:
       operationId: updateUser
       tags: [Users]
       summary: Update a user's role
-      description: Changes a user's role.
+      description: Sets a user's role. A role change ends the user's sessions.
       parameters:
         - $ref: "#/components/parameters/EmailPath"
       requestBody:
@@ -730,6 +835,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The role comes from the user's groups, or the user is the last admin with a password.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     delete:
       operationId: deleteUser
       tags: [Users]
@@ -744,6 +855,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The user is the last admin with a password.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/v1/users/{email}/password:
     put:
@@ -766,6 +883,46 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteUserPassword
+      tags: [Users]
+      summary: Remove a user's password (admin)
+      description: Removes a user's password, so the user signs in only through the identity provider, and ends the user's sessions.
+      parameters:
+        - $ref: "#/components/parameters/EmailPath"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The user has no password, or is the last admin with a password.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/users/{email}/oidc:
+    delete:
+      operationId: unlinkUser
+      tags: [Users]
+      summary: Unlink a user from the identity provider (admin)
+      description: Unlinks a user from their account at the identity provider, and ends the sessions started through it.
+      parameters:
+        - $ref: "#/components/parameters/EmailPath"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -867,6 +1024,16 @@ paths:
             type: string
             maxLength: 254
           description: Substring match on IMSI or description, ASCII case-insensitive.
+        - name: imsi
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 100
+            items:
+              type: string
+          description: Only the subscribers with these IMSIs. Repeat for each IMSI.
       responses:
         "200":
           description: Paginated list of subscribers.
@@ -3567,6 +3734,11 @@ paths:
           schema:
             type: string
           description: Filter by message type.
+        - name: subscriber_id
+          in: query
+          schema:
+            type: string
+          description: Filter by subscriber IMSI.
         - name: start
           in: query
           schema:
@@ -3633,12 +3805,46 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /api/v1/ran/events/settings:
+    get:
+      operationId: getRadioEventSettings
+      tags: [Radio Events]
+      summary: Get radio event settings
+      description: Returns whether radio events are stored.
+      responses:
+        "200":
+          description: Radio event settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RadioEventSettingsResponseEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      operationId: updateRadioEventSettings
+      tags: [Radio Events]
+      summary: Update radio event settings
+      description: Enables or disables storing radio events.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RadioEventSettings"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /api/v1/ran/events/{id}:
     get:
       operationId: getRadioEvent
       tags: [Radio Events]
       summary: Get a radio event
-      description: Returns a radio event with its raw and decoded message.
+      description: Returns a radio event with its raw and decoded message. Requires the Admin or Network Manager role.
       parameters:
         - name: id
           in: path
@@ -4091,6 +4297,26 @@ paths:
           $ref: "#/components/responses/Conflict"
         "421":
           $ref: "#/components/responses/NotLeader"
+
+  /api/v1/encryption/rotate:
+    post:
+      operationId: rotateEncryptionKeys
+      tags: [Cluster]
+      summary: Rotate the encryption keys
+      description: Creates a new root key and data key. Older values are re-encrypted in the background. Needs a login; API tokens are refused.
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "421":
+          $ref: "#/components/responses/NotLeader"
+        "503":
+          $ref: "#/components/responses/Locked"
 
   /api/v1/cluster/autopilot:
     get:
@@ -4707,6 +4933,17 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/NotLeaderResponse"
+    Locked:
+      description: This node has not unlocked the encryption keys.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
 
   schemas:
     # -- Common ----------------------------------------------------------
@@ -4755,6 +4992,7 @@ components:
         days:
           type: integer
           minimum: 1
+          maximum: 3650
           description: Number of days to retain data.
 
     RetentionPolicy:
@@ -4793,9 +5031,17 @@ components:
           type: string
           enum: [xdp-native, tcx, xdp-generic]
           description: Data plane attach mode.
+        datapathRevision:
+          type: integer
+          format: uint64
+          description: Last Raft log index this node's datapath enforces.
+        encryptionKey:
+          type: string
+          enum: [file, pkcs11]
+          description: Where this node's encryption key is, encryption.key.type from its configuration file.
         cluster:
           $ref: "#/components/schemas/ClusterStatus"
-      required: [version, revision, initialized, ready, schemaVersion, cluster]
+      required: [version, revision, initialized, ready, schemaVersion, datapathRevision, encryptionKey, cluster]
 
     StatusResponseEnvelope:
       type: object
@@ -4936,7 +5182,13 @@ components:
           type: integer
           description: "1 = Admin, 2 = ReadOnly, 3 = NetworkManager."
           enum: [1, 2, 3]
-      required: [email, role_id]
+        password_set:
+          type: boolean
+          description: The user has a password.
+        oidc_linked:
+          type: boolean
+          description: The user is linked to an account at the current identity provider.
+      required: [email, role_id, password_set, oidc_linked]
 
     UserResponseEnvelope:
       type: object
@@ -4967,13 +5219,14 @@ components:
 
     CreateUserParams:
       type: object
-      required: [email, password, role_id]
+      required: [email, role_id]
       properties:
         email:
           type: string
           format: email
         password:
           type: string
+          description: Without it, the user signs in only through the identity provider.
         role_id:
           type: integer
           description: "1 = Admin, 2 = ReadOnly, 3 = NetworkManager."
@@ -4986,6 +5239,139 @@ components:
         role_id:
           type: integer
           enum: [1, 2, 3]
+
+    # -- Single Sign-On --------------------------------------------------
+    LogoutResponse:
+      type: object
+      properties:
+        redirect_url:
+          type: string
+      required: [redirect_url]
+
+    LogoutResponseEnvelope:
+      type: object
+      properties:
+        result:
+          $ref: "#/components/schemas/LogoutResponse"
+
+    OIDCLoginResponse:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        display_name:
+          type: string
+      required: [enabled]
+
+    OIDCLoginResponseEnvelope:
+      type: object
+      properties:
+        result:
+          $ref: "#/components/schemas/OIDCLoginResponse"
+
+    OIDCGroupRole:
+      type: object
+      required: [group, role_id]
+      properties:
+        group:
+          type: string
+        role_id:
+          type: integer
+          enum: [1, 2, 3]
+
+    OIDCSettingsResponse:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        external_url:
+          type: string
+        redirect_url:
+          type: string
+        post_logout_redirect_url:
+          type: string
+        issuer:
+          type: string
+        client_id:
+          type: string
+        client_secret_set:
+          type: boolean
+        display_name:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        session_lifetime_seconds:
+          type: integer
+        trust_unverified_email:
+          type: boolean
+        ca_certificate:
+          type: string
+        ca_certificates:
+          type: array
+          items:
+            $ref: "#/components/schemas/OIDCCACertificate"
+        groups_claim:
+          type: string
+        group_roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/OIDCGroupRole"
+      required: [enabled, external_url, redirect_url, post_logout_redirect_url, issuer, client_id, client_secret_set, display_name, scopes, session_lifetime_seconds, trust_unverified_email, ca_certificate, ca_certificates, groups_claim, group_roles]
+
+    OIDCCACertificate:
+      type: object
+      properties:
+        subject:
+          type: string
+        not_after:
+          type: string
+          format: date-time
+      required: [subject, not_after]
+
+    OIDCSettingsResponseEnvelope:
+      type: object
+      properties:
+        result:
+          $ref: "#/components/schemas/OIDCSettingsResponse"
+
+    UpdateOIDCParams:
+      type: object
+      required: [enabled, scopes, session_lifetime_seconds]
+      properties:
+        enabled:
+          type: boolean
+        external_url:
+          type: string
+        issuer:
+          type: string
+        client_id:
+          type: string
+        client_secret:
+          type: string
+          description: Empty or absent keeps the stored secret, unless the issuer or the client ID changes.
+        display_name:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        session_lifetime_seconds:
+          type: integer
+          minimum: 300
+          maximum: 2592000
+        trust_unverified_email:
+          type: boolean
+        ca_certificate:
+          type: string
+        groups_claim:
+          type: string
+        group_roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/OIDCGroupRole"
+
 
     UpdatePasswordParams:
       type: object
@@ -5699,8 +6085,8 @@ components:
           enum: [5, 6, 7, 8, 9, 69, 70, 79, 80]
         arp:
           type: integer
-          description: "Allocation and Retention Priority."
-          minimum: 1
+          description: "Allocation and Retention Priority. ARP 1 is reserved for emergency sessions."
+          minimum: 2
           maximum: 15
         preemption_capability:
           type: string
@@ -5776,8 +6162,8 @@ components:
           enum: [5, 6, 7, 8, 9, 69, 70, 79, 80]
         arp:
           type: integer
-          description: "Allocation and Retention Priority."
-          minimum: 1
+          description: "Allocation and Retention Priority. ARP 1 is reserved for emergency sessions."
+          minimum: 2
           maximum: 15
         preemption_capability:
           type: string
@@ -5819,8 +6205,8 @@ components:
           enum: [5, 6, 7, 8, 9, 69, 70, 79, 80]
         arp:
           type: integer
-          description: "Allocation and Retention Priority."
-          minimum: 1
+          description: "Allocation and Retention Priority. ARP 1 is reserved for emergency sessions."
+          minimum: 2
           maximum: 15
         preemption_capability:
           type: string
@@ -5863,13 +6249,26 @@ components:
         result:
           $ref: "#/components/schemas/Profile"
 
+    ProfileListItem:
+      allOf:
+        - $ref: "#/components/schemas/Profile"
+        - type: object
+          properties:
+            subscriber_count:
+              type: integer
+              description: "Number of subscribers using this profile."
+            policy_count:
+              type: integer
+              description: "Number of policies in this profile."
+          required: [subscriber_count, policy_count]
+
     ListProfilesResponse:
       type: object
       properties:
         items:
           type: array
           items:
-            $ref: "#/components/schemas/Profile"
+            $ref: "#/components/schemas/ProfileListItem"
         page:
           type: integer
         per_page:
@@ -6499,111 +6898,37 @@ components:
             type: string
           description: "SIP or tel URIs the application server hosts. Replaces the current list."
 
-    IMSInitialFilterCriterion:
+    IMSServices:
       type: object
-      description: "An initial filter criterion (TS 29.228 Annex B.2.2). Without trigger it matches every request."
-      required: [applicationServerName]
+      description: "The application server of each built-in service the criteria consist of."
       properties:
-        priority:
-          type: integer
-          readOnly: true
-          description: "Index of the criterion in the profile's list. Ignored on writes."
-        applicationServerName:
+        mcptt:
           type: string
-          description: "Name of the IMS application server matching requests are sent to."
-        trigger:
-          $ref: "#/components/schemas/IMSTrigger"
-        profilePart:
+          description: "Name of the MCPTT application server."
+        smsOverIP:
           type: string
-          enum: [REGISTERED, UNREGISTERED]
-          description: "The part of the user profile the criterion belongs to. Omitted for both."
-        defaultHandling:
-          type: string
-          enum: [SESSION_CONTINUED, SESSION_TERMINATED]
-          description: "What the S-CSCF does when the application server cannot be reached."
-        serviceInfo:
-          type: string
-          description: "Passed transparently to the application server."
-        includeRegisterRequest:
-          type: boolean
-        includeRegisterResponse:
-          type: boolean
-
-    IMSTrigger:
-      type: object
-      required: [conditionsMatch, groups]
-      description: "Matches when any group matches if conditionsMatch is all, or when every group matches if conditionsMatch is any."
-      properties:
-        conditionsMatch:
-          type: string
-          enum: [all, any]
-          description: "Whether a group matches when all of its conditions match, or when any of them does."
-        groups:
-          type: array
-          minItems: 1
-          items:
-            $ref: "#/components/schemas/IMSConditionGroup"
-
-    IMSConditionGroup:
-      type: object
-      required: [conditions]
-      properties:
-        conditions:
-          type: array
-          minItems: 1
-          items:
-            $ref: "#/components/schemas/IMSCondition"
-
-    IMSCondition:
-      type: object
-      description: "Exactly one of requestURI, method, sipHeader, sessionCase and sessionDescription is set."
-      properties:
-        negated:
-          type: boolean
-        requestURI:
-          type: string
-          description: "Extended regular expression matched against the Request-URI."
-        method:
-          type: string
-        sipHeader:
-          type: object
-          required: [header]
-          properties:
-            header:
-              type: string
-            content:
-              type: string
-        sessionCase:
-          type: string
-          enum: [ORIGINATING_REGISTERED, TERMINATING_REGISTERED, TERMINATING_UNREGISTERED, ORIGINATING_UNREGISTERED, ORIGINATING_CDIV]
-        sessionDescription:
-          type: object
-          required: [line]
-          properties:
-            line:
-              type: string
-            content:
-              type: string
-        registrationTypes:
-          type: array
-          maxItems: 2
-          items:
-            type: string
-            enum: [INITIAL_REGISTRATION, RE-REGISTRATION, DE-REGISTRATION]
-          description: "Only with the REGISTER method."
+          description: "Name of the IP-SM-GW application server."
 
     IMSServiceProfile:
       type: object
       description: "An IMS service profile (TS 29.228 Annex B.2)."
-      required: [name, initialFilterCriteria]
+      required: [name, initialFilterCriteria, applicationServers, services]
       properties:
         name:
           type: string
         initialFilterCriteria:
+          type: string
+          description: "The initial filter criteria in the TS 29.228 user data XML format, in priority order, without Priority elements."
+        applicationServers:
           type: array
           items:
-            $ref: "#/components/schemas/IMSInitialFilterCriterion"
-          description: "In priority order."
+            type: string
+          description: "Names of the application servers the criteria use, in order of first use."
+        services:
+          oneOf:
+            - $ref: "#/components/schemas/IMSServices"
+            - type: "null"
+          description: "Set when the criteria are exactly those of the built-in MCPTT service, SMS over IP service, both (MCPTT first) or none. Null otherwise."
 
     ListIMSServiceProfilesResponseEnvelope:
       type: object
@@ -6634,20 +6959,15 @@ components:
           type: string
           minLength: 1
         initialFilterCriteria:
-          type: array
-          items:
-            $ref: "#/components/schemas/IMSInitialFilterCriterion"
-          description: "In priority order."
+          type: string
+          description: "Zero or more InitialFilterCriteria elements in the TS 29.228 user data XML format. Each ApplicationServer/ServerName must be the server name of an IMS application server. Priority may be omitted: criteria then apply in document order. Unknown, repeated or out-of-order elements are rejected."
 
     UpdateIMSServiceProfileParams:
       type: object
-      required: [initialFilterCriteria]
       properties:
         initialFilterCriteria:
-          type: array
-          items:
-            $ref: "#/components/schemas/IMSInitialFilterCriterion"
-          description: "In priority order. Replaces the current list."
+          type: string
+          description: "Zero or more InitialFilterCriteria elements in the TS 29.228 user data XML format. Each ApplicationServer/ServerName must be the server name of an IMS application server. Priority may be omitted: criteria then apply in document order. Unknown, repeated or out-of-order elements are rejected. Replaces the current criteria."
 
     ProfileIMSServiceProfiles:
       type: object
@@ -6723,6 +7043,9 @@ components:
         ims:
           type: boolean
           description: "Whether this is an IMS data network: phones get the P-CSCF addresses, traffic is NAT exempt and locally switched, and the Rx sessions of its UEs bind here. Voice over PS is offered only to subscribers with a policy on the IMS data network named ims, the IMS well-known APN."
+        emergency:
+          type: boolean
+          description: "Whether this data network carries emergency calls. At most one data network does. An emergency data network gets the IMS handling of an IMS data network, has no policies, and is served by one slice."
         status:
           $ref: "#/components/schemas/DataNetworkStatus"
         ip_allocation:
@@ -6731,7 +7054,7 @@ components:
         ipv6_allocation:
           $ref: "#/components/schemas/DataNetworkIPAllocation"
           description: IPv6 pool usage. Detail response only.
-      required: [name, ipv4_pool, dns, mtu, ims, status]
+      required: [name, ipv4_pool, dns, mtu, ims, emergency, status]
 
     DataNetworkResponseEnvelope:
       type: object
@@ -6846,6 +7169,9 @@ components:
         ims:
           type: boolean
           description: "Whether this is an IMS data network. Defaults to true for a data network named ims, false otherwise."
+        emergency:
+          type: boolean
+          description: "Default false. Whether this data network carries emergency calls. At most one data network does. An emergency data network gets the IMS handling of an IMS data network, has no policies, and is served by one slice."
 
     UpdateDataNetworkParams:
       type: object
@@ -6867,6 +7193,9 @@ components:
         ims:
           type: boolean
           description: "Whether this is an IMS data network. Enabling it requires every policy on the data network to use 5QI 5 or 69. Changing it releases the data network's sessions so that UEs reconnect. Omitting it leaves it unchanged."
+        emergency:
+          type: boolean
+          description: "Omitting it leaves it unchanged. Whether this data network carries emergency calls. At most one data network does. An emergency data network gets the IMS handling of an IMS data network, has no policies, and is served by one slice."
 
     IPAllocationItem:
       type: object
@@ -6877,6 +7206,9 @@ components:
         imsi:
           type: string
           description: Subscriber IMSI.
+        roaming_partner:
+          type: string
+          description: Roaming partner of a current roamer. Absent otherwise.
         type:
           type: string
           description: "Lease type (e.g. \"dynamic\")."
@@ -7398,6 +7730,9 @@ components:
       properties:
         subscriber:
           type: string
+        roamingPartner:
+          type: string
+          description: Roaming partner of a current roamer. Absent otherwise.
         prefix:
           type: string
         nextHop:
@@ -7462,6 +7797,19 @@ components:
       required: [prefix, source, description]
 
     # -- Flow Accounting -------------------------------------------------
+    RadioEventSettings:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+      required: [enabled]
+
+    RadioEventSettingsResponseEnvelope:
+      type: object
+      properties:
+        result:
+          $ref: "#/components/schemas/RadioEventSettings"
+
     FlowAccountingInfo:
       type: object
       properties:
@@ -7498,11 +7846,13 @@ components:
           type: array
           items:
             type: string
-        port:
+        ngap_port:
+          type: integer
+        s1ap_port:
           type: integer
         interface:
           type: string
-      required: [addresses, port]
+      required: [addresses, ngap_port, s1ap_port]
 
     N3Interface:
       type: object
@@ -7791,13 +8141,15 @@ components:
         radio_ref:
           type: string
           description: Radio `ref`. Empty when the radio had no identity yet.
+        subscriber_id:
+          type: string
+          description: IMSI of the subscriber the message belongs to. Absent when unknown.
+        roaming_partner:
+          type: string
+          description: Roaming partner of a current roamer. Absent otherwise.
         address:
           type: string
           description: Radio address.
-        raw:
-          type: string
-          format: byte
-          description: Raw message (base64).
         details:
           type: string
       required: [id, timestamp, protocol, message_type, direction, radio, radio_ref, address]
@@ -7885,6 +8237,9 @@ components:
         subscriber_id:
           type: string
           description: Subscriber IMSI.
+        roaming_partner:
+          type: string
+          description: Roaming partner of a current roamer. Absent otherwise.
         source_ip:
           type: string
         destination_ip:
@@ -8024,7 +8379,11 @@ components:
             nodeId:
               type: [string, integer]
               description: Identity of this node.
-          required: [enabled, nodeId]
+            appliedIndex:
+              type: integer
+              format: uint64
+              description: Last applied Raft log index.
+          required: [enabled, nodeId, appliedIndex]
           additionalProperties: false
         - title: Clustered
           type: object
@@ -8120,7 +8479,14 @@ components:
           type: string
           format: date-time
           description: Last drainState change (RFC 3339). Empty if never drained.
-      required: [nodeId, raftAddress, apiAddress, binaryVersion, suffrage, isLeader, drainState]
+        locked:
+          type: boolean
+          description: True when encryption at rest is initialized and this member has not unlocked the encryption keys.
+        localTerm:
+          type: integer
+          format: int64
+          description: Oldest data key term this member's own secrets use. 0 until the member reports it. Data keys of this term and newer are kept.
+      required: [nodeId, raftAddress, apiAddress, binaryVersion, suffrage, isLeader, drainState, locked, localTerm]
 
     ListClusterMembersResponseEnvelope:
       type: object

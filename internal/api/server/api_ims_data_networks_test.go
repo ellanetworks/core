@@ -121,7 +121,7 @@ func TestPolicyPreemption(t *testing.T) {
 	noPriority.PreemptionVulnerability = "preemptable"
 
 	status, resp, err = createPolicy(url, client, token, noPriority)
-	if err != nil || status != http.StatusBadRequest || resp.Error != "arp 15 means no priority on 4G, where pre-emption is ignored; use not_preempt and not_preemptable, or an arp between 1 and 14" {
+	if err != nil || status != http.StatusBadRequest || resp.Error != "arp 15 means no priority on 4G, where pre-emption is ignored; use not_preempt and not_preemptable, or an arp between 2 and 14" {
 		t.Fatalf("create with arp 15 and pre-emptable: status %d, response %+v, err %v", status, resp, err)
 	}
 

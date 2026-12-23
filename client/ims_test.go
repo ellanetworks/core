@@ -99,27 +99,14 @@ func TestIMSApplicationServerWrites(t *testing.T) {
 }
 
 func TestIMSServiceProfiles(t *testing.T) {
-	fake := imsFake(`{"name": "mc", "initialFilterCriteria": [
-		{"priority": 0, "applicationServerName": "mcptt", "trigger": {"conditionsMatch": "all", "groups": [{"conditions": [{"method": "REGISTER"}]}]},
-		 "defaultHandling": "SESSION_CONTINUED", "serviceInfo": "info", "includeRegisterRequest": true, "includeRegisterResponse": true},
-		{"priority": 1, "applicationServerName": "conf", "profilePart": "UNREGISTERED", "includeRegisterRequest": false, "includeRegisterResponse": false}]}`)
+	fake := imsFake(`{"name": "mc", "initialFilterCriteria": "<InitialFilterCriteria/>\n", "applicationServers": ["mcptt"], "services": {"mcptt": "mcptt"}}`)
 	c := &client.Client{Requester: fake}
 
-	register, handling, info, part := "REGISTER", "SESSION_CONTINUED", "info", "UNREGISTERED"
-	want := []client.IMSInitialFilterCriterion{
-		{
-			ApplicationServerName:   "mcptt",
-			Trigger:                 &client.IMSTrigger{ConditionsMatch: "all", Groups: []client.IMSConditionGroup{{Conditions: []client.IMSCondition{{Method: &register}}}}},
-			DefaultHandling:         &handling,
-			ServiceInfo:             &info,
-			IncludeRegisterRequest:  true,
-			IncludeRegisterResponse: true,
-		},
-		{Priority: 1, ApplicationServerName: "conf", ProfilePart: &part},
-	}
+	want := "<InitialFilterCriteria/>\n"
+	mcptt := "mcptt"
 
 	got, err := c.GetIMSServiceProfile(context.Background(), "mc")
-	if err != nil || got.Name != "mc" || !reflect.DeepEqual(got.InitialFilterCriteria, want) {
+	if err != nil || got.Name != "mc" || got.InitialFilterCriteria != want || !reflect.DeepEqual(got.ApplicationServers, []string{"mcptt"}) || !reflect.DeepEqual(got.Services, &client.IMSServices{MCPTT: &mcptt}) {
 		t.Fatalf("get = %+v, %v", got, err)
 	}
 
@@ -132,7 +119,7 @@ func TestIMSServiceProfiles(t *testing.T) {
 	}
 
 	body := decodeBody(t, fake.lastOpts.Body)
-	if fake.lastOpts.Method != "POST" || fake.lastOpts.Path != "api/v1/integrations/ims/service-profiles" || body["name"] != "mc" || !reflect.DeepEqual(body["initialFilterCriteria"], []any{}) {
+	if fake.lastOpts.Method != "POST" || fake.lastOpts.Path != "api/v1/integrations/ims/service-profiles" || body["name"] != "mc" || body["initialFilterCriteria"] != "" {
 		t.Fatalf("create via %s %s with %+v", fake.lastOpts.Method, fake.lastOpts.Path, body)
 	}
 
@@ -142,7 +129,7 @@ func TestIMSServiceProfiles(t *testing.T) {
 
 	var sent client.UpdateIMSServiceProfileOptions
 
-	if err := json.NewDecoder(fake.lastOpts.Body).Decode(&sent); err != nil || fake.lastOpts.Method != "PUT" || fake.lastOpts.Path != "api/v1/integrations/ims/service-profiles/mc" || !reflect.DeepEqual(sent.InitialFilterCriteria, want) {
+	if err := json.NewDecoder(fake.lastOpts.Body).Decode(&sent); err != nil || fake.lastOpts.Method != "PUT" || fake.lastOpts.Path != "api/v1/integrations/ims/service-profiles/mc" || sent.InitialFilterCriteria != want {
 		t.Fatalf("update via %s %s with %+v, %v", fake.lastOpts.Method, fake.lastOpts.Path, sent, err)
 	}
 

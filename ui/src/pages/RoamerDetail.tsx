@@ -165,6 +165,7 @@ const RoamerDetail: React.FC = () => {
 
               <SubscriberConnectionCard
                 status={mergeRegistrations(roamer.registrations)}
+                eventsFor={roamer.imsi}
               />
             </Box>
 

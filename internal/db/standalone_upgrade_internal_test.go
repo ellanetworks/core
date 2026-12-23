@@ -135,17 +135,10 @@ func TestStandaloneUpgradeKeepsSchemaAcrossRestart(t *testing.T) {
 }
 
 func TestStandaloneRestoreOfOlderBackupMigrates(t *testing.T) {
-	if SchemaVersion() <= baselineVersion+1 {
-		t.Skipf("needs a post-baseline migration (schema %d, baseline %d)", SchemaVersion(), baselineVersion)
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	old := newDatabaseAtVersion(t, baselineVersion+1)
-	if err := old.Initialize(ctx); err != nil {
-		t.Fatalf("seed older database: %v", err)
-	}
+	old := newDatabaseAtVersion(t, commandSchema-1)
 
 	backup, err := os.CreateTemp(t.TempDir(), "older-*.backup")
 	if err != nil {
@@ -317,11 +310,7 @@ func TestClusterConversionOfLegacyStandaloneStore(t *testing.T) {
 		t.Fatalf("close live database: %v", err)
 	}
 
-	cmd, err := ellaraft.NewCommand(ellaraft.CmdChangeset, &bytesPayload{
-		Operation:      "DeleteDynamicLeasesByNode",
-		RequiredSchema: 9,
-		CapturedSchema: liveSchema,
-	})
+	cmd, err := ellaraft.NewCommand(ellaraft.CmdChangeset, &bytesPayload{})
 	if err != nil {
 		t.Fatalf("build legacy changeset: %v", err)
 	}
@@ -371,29 +360,32 @@ func TestClusterConversionOfLegacyStandaloneStore(t *testing.T) {
 		}
 	}()
 
+	if err := database.raftManager.WaitForLeaderBarrier(ctx); err != nil {
+		t.Fatalf("wait for the sole-server checkpoint: %v", err)
+	}
+
 	for {
 		applied, err := database.CurrentSchemaVersion(ctx)
 		if err != nil {
 			t.Fatalf("read schema: %v", err)
 		}
 
-		if applied == SchemaVersion() {
-			break
-		}
-
 		if applied < liveSchema {
 			t.Fatalf("live schema rolled back to %d (want >= %d): conversion restored the legacy snapshot", applied, liveSchema)
 		}
 
+		servers := database.RaftServers()
+		realigned := len(servers) == 1 && servers[0].Address == addr
+
+		if applied == SchemaVersion() && realigned {
+			break
+		}
+
 		if ctx.Err() != nil {
-			t.Fatalf("schema stuck at %d after conversion, want %d", applied, SchemaVersion())
+			t.Fatalf("after conversion: schema %d (want %d), servers %+v (want the sole server at %s)", applied, SchemaVersion(), servers, addr)
 		}
 
 		time.Sleep(50 * time.Millisecond)
-	}
-
-	if servers := database.RaftServers(); len(servers) != 1 || servers[0].Address != addr {
-		t.Fatalf("sole server must be realigned to %s, got %+v", addr, servers)
 	}
 
 	closed = true

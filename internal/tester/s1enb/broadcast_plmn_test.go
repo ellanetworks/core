@@ -12,7 +12,7 @@ import (
 
 var (
 	testHomePLMN  = s1ap.PLMNIdentity{0x00, 0xf1, 0x10}
-	testOtherPLMN = s1ap.PLMNIdentity{0x13, 0x00, 0x62}
+	testOtherPLMN = s1ap.PLMNIdentity{0x13, 0x20, 0x06}
 )
 
 func multiPLMNENB(t *testing.T) *ENB {
@@ -91,13 +91,13 @@ func TestInitialUEMessageCarriesSelectedPLMNInTAI(t *testing.T) {
 		t.Fatalf("SelectPLMN: %v", err)
 	}
 
-	if string(ue.plmn) != string(testOtherPLMN[:]) {
-		t.Errorf("serving network = % x, want the selected PLMN", ue.plmn)
+	if want := []byte{0x13, 0x00, 0x62}; string(ue.plmn) != string(want) {
+		t.Errorf("serving network = % x, want % x", ue.plmn, want)
 	}
 
 	id := e.AllocateENBUEIDFor(ue)
 
-	b, err := e.buildInitialUEMessage(id, []byte{0x07, 0x41})
+	b, err := e.buildInitialUEMessage(id, s1ap.RRCCauseMOSignalling, []byte{0x07, 0x41})
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}

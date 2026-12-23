@@ -91,7 +91,7 @@ func assertAttach(res *s1enb.AttachResult, exp expectedAttach) error {
 // A secondary PDN carries no GUTI, so exp.RequireGUTI is ignored here.
 func assertPDN(pdn *s1enb.PDNResult, exp expectedAttach) error {
 	return assertBearer(bearerFields{
-		pdnType: uint8(pdn.PDNType), qci: pdn.QCI, arp: pdn.ARP, apn: pdn.APN, ueIPv4: pdn.UEIPv4,
+		pdnType: uint8(pdn.PDNType), qci: pdn.QCI, arp: pdn.ARP, apn: pdn.APN, ueIPv4: pdn.UEIPv4, ueIPv6: pdn.UEIPv6,
 		sessAmbrDLBps: pdn.SessAmbrDownlinkBps, sessAmbrULBps: pdn.SessAmbrUplinkBps,
 	}, exp)
 }

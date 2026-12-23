@@ -16,6 +16,7 @@ import (
 )
 
 type deregisterTestSmf struct {
+	ratChanges            []string
 	barredReleases        []string
 	releaseCalls          []string
 	releaseCauses         []models.SessionReleaseRequest
@@ -73,6 +74,8 @@ func (s *deregisterTestSmf) HandleN1N2TransferFailure(_ context.Context, _ etsi.
 	return nil
 }
 
+func (s *deregisterTestSmf) RATChanged(ref string) { s.ratChanges = append(s.ratChanges, ref) }
+
 func (s *deregisterTestSmf) ClearPagingSuppression(_ context.Context, _ etsi.SUPI, _ uint8) error {
 	s.clearSuppressionCalls++
 	return nil
@@ -101,8 +104,8 @@ func (s *deregisterTestSmf) UpdateSmContextN2InfoPduResSetupFail(context.Context
 	return nil
 }
 
-func (s *deregisterTestSmf) UpdateSmContextN2InfoPduResRelRsp(context.Context, string) (bool, error) {
-	return false, nil
+func (s *deregisterTestSmf) UpdateSmContextN2InfoPduResRelRsp(context.Context, string) error {
+	return nil
 }
 
 func (s *deregisterTestSmf) UpdateSmContextCauseDuplicatePDUSessionID(context.Context, string) ([]byte, error) {
@@ -433,3 +436,11 @@ func TestNetworkDeregistrationCauseAppliesOnlyWhileDeregistrationIsInitiated(t *
 		t.Fatalf("reason after a new registration began = %s, want the fallback", got.Reason)
 	}
 }
+
+func (*deregisterTestSmf) BindControlPlane(context.Context, string) error { return nil }
+
+func (*deregisterTestSmf) SessionControlPlaneOnly(string) bool { return false }
+
+func (*deregisterTestSmf) ReleaseForReactivation(context.Context, string) error { return nil }
+
+func (*deregisterTestSmf) SendUplinkData(context.Context, string, []byte) error { return nil }

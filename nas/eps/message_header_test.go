@@ -41,6 +41,7 @@ func TestESMHeaderAccessors(t *testing.T) {
 		&PDNDisconnectRequest{EPSBearerIdentity: bearer, PTI: pti},
 		&PDNDisconnectReject{EPSBearerIdentity: bearer, PTI: pti},
 		&ESMStatus{EPSBearerIdentity: bearer, PTI: pti},
+		&ESMDataTransport{EPSBearerIdentity: bearer, PTI: pti},
 	}
 
 	if len(msgs) != len(esmParsers) {

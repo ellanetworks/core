@@ -29,6 +29,7 @@ import (
 
 const (
 	SCTPReadBufferSize = 65535
+	N3ReadBufferBytes  = 16 << 20
 
 	n2DialAttempts = 5
 	n2DialBackoff  = 200 * time.Millisecond
@@ -163,6 +164,11 @@ type GnodeB struct {
 	n2Shutdown  bool
 	n2Change    chan struct{} // closed on every active-peer transition
 	n2SetupOpts NGSetupRequestOpts
+	connectAll  bool
+	servedGUAMI map[int][]ngap.GUAMI
+	ranPeers    map[int64]int
+	amfPeers    map[int64]int
+	ueGUAMIs    map[int64]ngap.GUAMI
 
 	selectedPLMNs map[int64]BroadcastPLMN
 }
@@ -570,6 +576,7 @@ type SCTPFrame struct {
 	Value         []byte
 	Data          []byte
 	Info          *sctp.SndRcvInfo
+	Peer          int
 }
 
 // NewGnodeB constructs a gNB around a single pre-dialed N2 conn, for ng-eNB
@@ -639,6 +646,7 @@ type StartOpts struct {
 	GnbN2Address    string
 	GnbN3Address    string
 	SignallingOnly  bool
+	ConnectAll      bool
 }
 
 // Start builds a gNB and establishes one active N2 SCTP association. The
@@ -685,6 +693,10 @@ func Start(opts *StartOpts) (*GnodeB, error) {
 			return nil, fmt.Errorf("could not listen on GTP-U UDP address %s: %v", opts.GnbN3Address, err)
 		}
 
+		if err := n3Conn.SetReadBuffer(N3ReadBufferBytes); err != nil {
+			return nil, fmt.Errorf("could not size the GTP-U receive buffer: %v", err)
+		}
+
 		gnbN3IPAddress, err = netip.ParseAddr(opts.GnbN3Address)
 		if err != nil {
 			return nil, fmt.Errorf("could not parse gNB N3 IP address: %v", err)
@@ -715,6 +727,7 @@ func Start(opts *StartOpts) (*GnodeB, error) {
 		n2Peers:           peers,
 		n2Active:          -1,
 		n2Change:          make(chan struct{}),
+		connectAll:        opts.ConnectAll,
 		n2SetupOpts: NGSetupRequestOpts{
 			GnbID:  opts.GnbID,
 			Mcc:    opts.MCC,
@@ -738,6 +751,10 @@ func Start(opts *StartOpts) (*GnodeB, error) {
 	defer g.n2Mu.Unlock()
 
 	var lastErr error
+
+	if opts.ConnectAll {
+		return g.connectAllPeersLocked(n3Conn)
+	}
 
 	for idx := 0; idx < len(peers); idx++ {
 		if err := g.n2DialAndActivateLocked(idx); err != nil {
@@ -866,6 +883,12 @@ func (g *GnodeB) runReceiver(idx int, conn *sctp.SCTPConn) {
 			continue
 		}
 
+		frame.Peer = idx
+
+		if g.connectAll {
+			g.bindIncoming(frame)
+		}
+
 		ranUEID, ok := frameRANUEID(frame)
 		if !ok {
 			// Node-level and context-creating procedures run inline, so nothing
@@ -892,6 +915,11 @@ func (g *GnodeB) promoteNextFromReceiver(failedIdx int, failedConn *sctp.SCTPCon
 	defer g.n2Mu.Unlock()
 
 	if g.n2Shutdown {
+		return
+	}
+
+	if g.connectAll {
+		g.dropPeerLocked(failedIdx, failedConn)
 		return
 	}
 
@@ -1233,6 +1261,10 @@ func (g *GnodeB) SendUplinkNAS(nasPDU []byte, amfUENGAPID int64, ranUENGAPID int
 	return nil
 }
 
+func (g *GnodeB) RAT() air.RAT {
+	return air.RATNR
+}
+
 func (g *GnodeB) SendInitialUEMessage(nasPDU []byte, ranUENGAPID int64, guti5G []byte, cause ngap.RRCEstablishmentCause) error {
 	selMcc, selMnc := g.explicitPLMN(ranUENGAPID)
 
@@ -1253,6 +1285,12 @@ func (g *GnodeB) SendInitialUEMessage(nasPDU []byte, ranUENGAPID int64, guti5G [
 	pkt, err := BuildInitialUEMessage(opts)
 	if err != nil {
 		return fmt.Errorf("couldn't build InitialUEMessage: %s", err.Error())
+	}
+
+	if u, err := g.LoadUE(ranUENGAPID); err == nil {
+		if n, ok := u.(air.ASKeyHolder); ok {
+			n.NoteInitialNAS(nasPDU)
+		}
 	}
 
 	err = g.SendToRan(pkt, NGAPProcedureInitialUEMessage)
@@ -1345,6 +1383,15 @@ func (g *GnodeB) QoSFlowFiveQI(ranUeID, pduSessionID int64, qfi uint8) (int64, b
 	fiveQI, ok := g.flowFiveQIs[ranUeID][pduSessionID][qfi]
 
 	return fiveQI, ok
+}
+
+func (g *GnodeB) QoSFlowQoS(ranUeID, pduSessionID int64, qfi uint8) (QoSFlowParams, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	params, ok := g.flowQoS[ranUeID][pduSessionID][qfi]
+
+	return params, ok
 }
 
 func (g *GnodeB) recordFlowFiveQIs(ranUeID, pduSessionID int64, fiveQIs map[uint8]int64) {

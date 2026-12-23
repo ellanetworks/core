@@ -46,16 +46,26 @@ func (e *ENB) OpenPDN(ue *UE, mmeUEID, enbUEID int64, apn string, pdnType uint8,
 	return e.OpenPDNAnnouncingN1Mode(ue, mmeUEID, enbUEID, apn, pdnType, 0, timeout)
 }
 
+func (e *ENB) OpenEmergencyPDN(ue *UE, mmeUEID, enbUEID int64, pdnType uint8, timeout time.Duration) (*PDNResult, error) {
+	return e.openPDN(ue, mmeUEID, enbUEID, &eps.PDNConnectivityRequest{
+		PTI:         ue.nextPTI(),
+		RequestType: eps.RequestTypeEmergency,
+		PDNType:     eps.PDNType(pdnType),
+	}, 0, timeout)
+}
+
 func (e *ENB) OpenPDNAnnouncingN1Mode(ue *UE, mmeUEID, enbUEID int64, apn string, pdnType, pduSessionID uint8,
 	timeout time.Duration,
 ) (*PDNResult, error) {
-	connectivity := &eps.PDNConnectivityRequest{
+	return e.openPDN(ue, mmeUEID, enbUEID, &eps.PDNConnectivityRequest{
 		PTI:             ue.nextPTI(),
 		RequestType:     1, // initial request
 		PDNType:         eps.PDNType(pdnType),
 		AccessPointName: new(eps.APN(apn)),
-	}
+	}, pduSessionID, timeout)
+}
 
+func (e *ENB) openPDN(ue *UE, mmeUEID, enbUEID int64, connectivity *eps.PDNConnectivityRequest, pduSessionID uint8, timeout time.Duration) (*PDNResult, error) {
 	if pduSessionID != 0 || ue.requestPCSCF {
 		pco := &nas.ProtocolConfigurationOptions{
 			ConfigProtocol: nas.PCOConfigProtocolPPP,
@@ -142,6 +152,10 @@ func (e *ENB) OpenPDNAnnouncingN1Mode(ue *UE, mmeUEID, enbUEID int64, apn string
 
 	if err := e.SendUplinkNASTransport(mmeUEID, enbUEID, accept); err != nil {
 		return nil, fmt.Errorf("send Activate Default EPS Bearer Context Accept: %w", err)
+	}
+
+	if connectivity.RequestType == eps.RequestTypeEmergency {
+		ue.emergencyBearer = uint8(act.EPSBearerIdentity)
 	}
 
 	res := &PDNResult{

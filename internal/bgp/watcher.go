@@ -5,11 +5,12 @@ package bgp
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"net/netip"
 	"time"
 
 	"github.com/ellanetworks/core/internal/kernel"
-	api "github.com/osrg/gobgp/v4/api"
 	"github.com/osrg/gobgp/v4/pkg/apiutil"
 	bgppacket "github.com/osrg/gobgp/v4/pkg/packet/bgp"
 	"go.uber.org/zap"
@@ -56,316 +57,123 @@ func (b *BGPService) syncRoutes(ctx context.Context) {
 	server := b.server
 	peers := b.peers
 	filter := b.filter
-	ownedPaths := b.paths
+	ownedPaths := maps.Clone(b.paths)
 	n6AddrV4 := b.n6AddrV4
 	b.mu.RUnlock()
 
-	prefixCache := b.preloadImportPrefixes(ctx, peers)
+	routes, err := b.collectRIBRoutes(ctx, server, peers, filter, ownedPaths, n6AddrV4)
+	if err != nil {
+		b.logger.Warn("failed to collect global RIB for route sync", zap.Error(err))
 
-	if ctx.Err() != nil {
 		return
 	}
 
-	type ribEntry struct {
-		prefix  netip.Prefix
-		nextHop netip.Addr
-		peer    string
-	}
-
-	var ribRoutes []ribEntry
-
-	for _, family := range []bgppacket.Family{bgppacket.RF_IPv4_UC, bgppacket.RF_IPv6_UC} {
-		err := server.ListPath(apiutil.ListPathRequest{
-			TableType: api.TableType_TABLE_TYPE_GLOBAL,
-			Family:    family,
-		}, func(_ bgppacket.NLRI, paths []*apiutil.Path) {
-			for _, path := range paths {
-				if path.Withdrawal {
-					continue
-				}
-
-				prefix, ok := extractPrefix(path)
-				if !ok {
-					b.logger.Debug("skipping route: no prefix in NLRI",
-						zap.String("peer", path.PeerAddress.String()))
-
-					continue
-				}
-
-				if _, owned := ownedPaths[prefix.Masked().String()]; owned {
-					b.logger.Debug("skipping route: locally originated",
-						zap.String("prefix", prefix.String()),
-						zap.String("peer", path.PeerAddress.String()))
-
-					continue
-				}
-
-				nextHop := extractNextHop(path)
-				if !nextHop.IsValid() || nextHop == n6AddrV4 {
-					b.logger.Debug("skipping route: invalid or own next-hop",
-						zap.String("prefix", prefix.String()),
-						zap.String("next_hop", nextHop.String()),
-						zap.String("peer", path.PeerAddress.String()))
-
-					continue
-				}
-
-				if filter.overlapsAny(prefix) {
-					b.logger.Debug("skipping route: rejected by safety filter",
-						zap.String("prefix", prefix.String()),
-						zap.String("peer", path.PeerAddress.String()))
-
-					continue
-				}
-
-				peerAddr := path.PeerAddress.String()
-				peerID := findPeerID(peers, peerAddr)
-
-				if peerID == 0 {
-					b.logger.Debug("skipping route: peer not found",
-						zap.String("prefix", prefix.String()),
-						zap.String("peer", peerAddr))
-
-					continue
-				}
-
-				entries := prefixCache[peerID]
-				if len(entries) == 0 || !matchesPrefixList(prefix, entries) {
-					b.logger.Debug("skipping route: not permitted by import policy",
-						zap.String("prefix", prefix.String()),
-						zap.String("peer", peerAddr))
-
-					continue
-				}
-
-				b.logger.Debug("accepting route from peer",
-					zap.String("prefix", prefix.String()),
-					zap.String("next_hop", nextHop.String()),
-					zap.String("peer", peerAddr))
-
-				ribRoutes = append(ribRoutes, ribEntry{
-					prefix:  prefix,
-					nextHop: nextHop,
-					peer:    peerAddr,
-				})
-			}
-		})
-		if err != nil {
-			b.logger.Warn("failed to list global RIB for route sync", zap.Error(err))
-
-			return
-		}
-	}
-
-	if ctx.Err() != nil {
-		return
-	}
-
-	ribSet := make(map[string]ribEntry, len(ribRoutes))
-	for _, r := range ribRoutes {
-		ribSet[r.prefix.String()] = r
-	}
-
-	b.learnedMu.Lock()
-	defer b.learnedMu.Unlock()
-
-	// Remove routes no longer in the RIB.
-	for prefixStr, lr := range b.learnedRoutes {
-		if _, inRIB := ribSet[prefixStr]; !inRIB {
-			b.logger.Debug("route withdrawn from RIB, removing from kernel",
-				zap.String("prefix", prefixStr), zap.String("peer", lr.peer))
-
-			err := b.kernel.DeleteRoute(ctx, lr.prefix, lr.gateway, bgpRouteMetric, kernel.N6)
-			if err != nil {
-				b.logger.Warn("failed to remove withdrawn BGP route",
-					zap.String("prefix", prefixStr), zap.Error(err))
-			}
-
-			delete(b.learnedRoutes, prefixStr)
-
-			b.logger.Info("removed BGP route (withdrawn)",
-				zap.String("prefix", prefixStr), zap.String("peer", lr.peer))
-		}
-	}
-
-	// Update routes whose gateway or peer changed.
-	for prefixStr, lr := range b.learnedRoutes {
-		r, ok := ribSet[prefixStr]
-		if !ok {
-			continue
-		}
-
-		if lr.gateway == r.nextHop && lr.peer == r.peer {
-			continue
-		}
-
-		b.logger.Debug("route changed, updating in kernel",
-			zap.String("prefix", prefixStr),
-			zap.String("old_next_hop", lr.gateway.String()),
-			zap.String("new_next_hop", r.nextHop.String()),
-			zap.String("peer", r.peer))
-
-		err := b.kernel.ReplaceRoute(ctx, r.prefix, r.nextHop, bgpRouteMetric, kernel.N6)
-		if err != nil {
-			b.logger.Warn("failed to update BGP route",
-				zap.String("prefix", prefixStr), zap.Error(err))
-
-			continue
-		}
-
-		b.learnedRoutes[prefixStr] = learnedRoute{
-			prefix:  r.prefix,
-			gateway: r.nextHop,
-			peer:    r.peer,
-		}
-
-		b.logger.Info("updated BGP route",
-			zap.String("prefix", prefixStr),
-			zap.String("next_hop", r.nextHop.String()),
-			zap.String("peer", r.peer),
-		)
-	}
-
-	// Install new routes, respecting per-peer limits.
-	peerCounts := make(map[string]int)
-	for _, lr := range b.learnedRoutes {
-		peerCounts[lr.peer]++
-	}
-
-	for _, r := range ribRoutes {
-		prefixStr := r.prefix.String()
-
-		if _, exists := b.learnedRoutes[prefixStr]; exists {
-			continue
-		}
-
-		if peerCounts[r.peer] >= MaxLearnedRoutesPerPeer {
-			b.logger.Debug("skipping route: peer limit reached",
-				zap.String("prefix", prefixStr),
-				zap.String("peer", r.peer),
-				zap.Int("count", peerCounts[r.peer]))
-
-			continue
-		}
-
-		b.logger.Debug("installing new route to kernel",
-			zap.String("prefix", prefixStr),
-			zap.String("next_hop", r.nextHop.String()),
-			zap.String("peer", r.peer))
-
-		err := b.kernel.ReplaceRoute(ctx, r.prefix, r.nextHop, bgpRouteMetric, kernel.N6)
-		if err != nil {
-			b.logger.Warn("failed to install BGP route",
-				zap.String("prefix", prefixStr), zap.Error(err))
-
-			continue
-		}
-
-		b.learnedRoutes[prefixStr] = learnedRoute{
-			prefix:  r.prefix,
-			gateway: r.nextHop,
-			peer:    r.peer,
-		}
-
-		peerCounts[r.peer]++
-
-		b.logger.Info("installed BGP route",
-			zap.String("prefix", prefixStr),
-			zap.String("next_hop", r.nextHop.String()),
-			zap.String("peer", r.peer),
-		)
-	}
+	b.reconcileRIBRoutes(ctx, routes, true)
 }
 
 // cleanStaleRoutes removes leftover metric-200 routes from a prior crash.
 // Called before the BGP speaker starts so we begin with a clean slate.
-func (b *BGPService) cleanStaleRoutes(ctx context.Context) {
-	managed, err := b.kernel.ListManagedRoutes(ctx, kernel.N6)
+func (b *BGPService) cleanStaleRoutes(ctx context.Context) error {
+	staticRoutes, err := b.loadN6StaticRoutes(ctx)
 	if err != nil {
-		b.logger.Warn("failed to list stale BGP routes", zap.Error(err))
-
-		return
+		return fmt.Errorf("list N6 static routes: %w", err)
 	}
 
-	var count int
+	staticSet := make(map[StaticRoute]struct{}, len(staticRoutes))
+	for _, route := range staticRoutes {
+		staticSet[route] = struct{}{}
+	}
+
+	legacy, err := b.kernel.ListManagedRoutes(ctx, kernel.N6)
+	if err != nil {
+		return fmt.Errorf("list legacy Ella routes: %w", err)
+	}
+
+	for _, r := range legacy {
+		if r.Priority != RouteMetric {
+			continue
+		}
+
+		if _, static := staticSet[StaticRoute{Prefix: r.Destination, Gateway: r.Gateway, Metric: r.Priority}]; static {
+			continue
+		}
+
+		if err := b.kernel.DeleteRoute(ctx, r.Destination, r.Gateway, r.Priority, kernel.N6); err != nil {
+			return fmt.Errorf("delete legacy route %s via %s metric %d on N6: %w", r.Destination, r.Gateway, r.Priority, err)
+		}
+
+		b.logger.Info("removed unmatched legacy Ella route",
+			zap.String("prefix", r.Destination.String()), zap.String("gateway", r.Gateway.String()),
+			zap.Int("metric", r.Priority), zap.String("interface", "n6"), zap.Int("table", r.Table))
+	}
+
+	managed, err := b.kernel.ListBGPRoutes(ctx, kernel.N6)
+	if err != nil {
+		return fmt.Errorf("list stale BGP routes: %w", err)
+	}
 
 	for _, r := range managed {
-		if r.Priority != bgpRouteMetric {
-			continue
+		if err := b.kernel.DeleteBGPRoute(ctx, r.Destination, r.Gateway, r.Priority, kernel.N6); err != nil {
+			return fmt.Errorf("delete BGP route %s via %s metric %d on N6: %w", r.Destination, r.Gateway, r.Priority, err)
 		}
 
-		err := b.kernel.DeleteRoute(ctx, r.Destination, r.Gateway, r.Priority, kernel.N6)
-		if err != nil {
-			b.logger.Warn("failed to remove stale BGP route",
-				zap.String("prefix", r.Destination.String()),
-				zap.String("gateway", r.Gateway.String()), zap.Error(err))
+		b.learnedMu.Lock()
 
-			continue
+		prefix := r.Destination.String()
+		if route, ok := b.learnedRoutes[prefix]; ok && route.gateway == r.Gateway {
+			delete(b.learnedRoutes, prefix)
 		}
+		b.learnedMu.Unlock()
 
-		count++
+		b.logger.Info("removed stale BGP route",
+			zap.String("prefix", r.Destination.String()), zap.String("gateway", r.Gateway.String()),
+			zap.Int("metric", r.Priority), zap.String("interface", "n6"), zap.Int("table", r.Table))
 	}
 
-	if count > 0 {
-		b.logger.Info("cleaned stale BGP routes from prior run",
-			zap.Int("count", count))
-	}
+	return nil
 }
 
-// removeAllLearnedRoutes removes all learned routes from the kernel and
-// clears the in-memory map. Called during Stop().
+func (b *BGPService) loadN6StaticRoutes(ctx context.Context) ([]StaticRoute, error) {
+	if b.staticStore == nil {
+		return nil, fmt.Errorf("N6 static route store is not configured")
+	}
+
+	return b.staticStore.ListN6StaticRoutes(ctx)
+}
+
+// removeAllLearnedRoutes removes learned routes from the kernel during Stop().
+// Failed deletions remain in the in-memory map for retry.
 func (b *BGPService) removeAllLearnedRoutes(ctx context.Context) {
 	b.learnedMu.Lock()
 	defer b.learnedMu.Unlock()
 
-	for prefixStr, lr := range b.learnedRoutes {
-		dst := lr.prefix
-
-		err := b.kernel.DeleteRoute(ctx, dst, lr.gateway, bgpRouteMetric, kernel.N6)
-		if err != nil {
-			b.logger.Warn("failed to remove learned BGP route on stop",
-				zap.String("prefix", prefixStr), zap.Error(err))
-		}
+	for prefix, route := range b.learnedRoutes {
+		b.deleteLearnedRoute(ctx, prefix, route)
 	}
-
-	if len(b.learnedRoutes) > 0 {
-		b.logger.Info("removed all BGP-learned routes",
-			zap.Int("count", len(b.learnedRoutes)))
-	}
-
-	b.learnedRoutes = make(map[string]learnedRoute)
 }
 
-// removeLearnedRoutesForPeer removes all learned routes from the kernel
-// that were advertised by the given peer address and removes them from
-// the in-memory map. Called when a peer is removed during reconciliation.
+func (b *BGPService) CleanupStoppedRoutes(ctx context.Context) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+
+	if b.running || b.kernel == nil {
+		return
+	}
+
+	b.removeAllLearnedRoutes(ctx)
+}
+
+// removeLearnedRoutesForPeer removes learned routes from the kernel
+// that were advertised by the given peer address and removes successfully
+// deleted routes from the in-memory map. Called when a peer is removed during reconciliation.
 func (b *BGPService) removeLearnedRoutesForPeer(ctx context.Context, peerAddr string) {
 	b.learnedMu.Lock()
 	defer b.learnedMu.Unlock()
 
-	removed := 0
-
-	for prefixStr, lr := range b.learnedRoutes {
-		if lr.peer != peerAddr {
-			continue
+	for prefix, route := range b.learnedRoutes {
+		if route.peer == peerAddr {
+			b.deleteLearnedRoute(ctx, prefix, route)
 		}
-
-		dst := lr.prefix
-
-		err := b.kernel.DeleteRoute(ctx, dst, lr.gateway, bgpRouteMetric, kernel.N6)
-		if err != nil {
-			b.logger.Warn("failed to remove learned BGP route for deleted peer",
-				zap.String("prefix", prefixStr), zap.String("peer", peerAddr), zap.Error(err))
-		}
-
-		delete(b.learnedRoutes, prefixStr)
-
-		removed++
-	}
-
-	if removed > 0 {
-		b.logger.Info("removed BGP-learned routes for deleted peer",
-			zap.String("peer", peerAddr), zap.Int("count", removed))
 	}
 }
 
@@ -381,46 +189,12 @@ func (b *BGPService) reEvaluateLearnedRoutes(ctx context.Context, peers []BGPPee
 	b.learnedMu.Lock()
 	defer b.learnedMu.Unlock()
 
-	removed := 0
-
-	for prefixStr, lr := range b.learnedRoutes {
+	for prefix, route := range b.learnedRoutes {
+		peerID := findPeerID(peers, route.peer)
 		// Check safety filter first.
-		dst := lr.prefix
-
-		if b.filter.overlapsAny(dst) {
-			err := b.kernel.DeleteRoute(ctx, dst, lr.gateway, bgpRouteMetric, kernel.N6)
-			if err != nil {
-				b.logger.Warn("failed to remove route rejected by updated filter",
-					zap.String("prefix", prefixStr), zap.Error(err))
-			}
-
-			delete(b.learnedRoutes, prefixStr)
-
-			removed++
-
-			continue
+		if b.filter.overlapsAny(route.prefix) || !matchesPrefixList(route.prefix, prefixCache[peerID]) {
+			b.deleteLearnedRoute(ctx, prefix, route)
 		}
-
-		// Check per-peer import prefix list.
-		peerID := findPeerID(peers, lr.peer)
-		entries := prefixCache[peerID]
-
-		if len(entries) == 0 || !matchesPrefixList(dst, entries) {
-			err := b.kernel.DeleteRoute(ctx, dst, lr.gateway, bgpRouteMetric, kernel.N6)
-			if err != nil {
-				b.logger.Warn("failed to remove route no longer matching import policy",
-					zap.String("prefix", prefixStr), zap.Error(err))
-			}
-
-			delete(b.learnedRoutes, prefixStr)
-
-			removed++
-		}
-	}
-
-	if removed > 0 {
-		b.logger.Info("re-evaluated learned routes after reconfigure",
-			zap.Int("removed", removed), zap.Int("remaining", len(b.learnedRoutes)))
 	}
 }
 
@@ -431,147 +205,14 @@ func (b *BGPService) reEvaluateLearnedRoutes(ctx context.Context, peers []BGPPee
 // only removes routes.
 // Must be called with mu held (for server, peers, filter, paths access).
 func (b *BGPService) replayGlobalRIB(ctx context.Context, peers []BGPPeer) {
-	prefixCache := b.preloadImportPrefixes(ctx, peers)
+	routes, err := b.collectRIBRoutes(ctx, b.server, peers, b.filter, b.paths, b.n6AddrV4)
+	if err != nil {
+		b.logger.Warn("failed to collect global RIB for replay", zap.Error(err))
 
-	b.learnedMu.Lock()
-	defer b.learnedMu.Unlock()
-
-	// Build per-peer counts from existing learned routes for limit enforcement.
-	peerCounts := make(map[string]int)
-
-	for _, lr := range b.learnedRoutes {
-		peerCounts[lr.peer]++
+		return
 	}
 
-	installed := 0
-
-	for _, family := range []bgppacket.Family{bgppacket.RF_IPv4_UC, bgppacket.RF_IPv6_UC} {
-		err := b.server.ListPath(apiutil.ListPathRequest{
-			TableType: api.TableType_TABLE_TYPE_GLOBAL,
-			Family:    family,
-		}, func(nlri bgppacket.NLRI, paths []*apiutil.Path) {
-			for _, path := range paths {
-				if path.Withdrawal {
-					continue
-				}
-
-				prefix, ok := extractPrefix(path)
-				if !ok {
-					b.logger.Debug("skipping route during replay: no prefix in NLRI",
-						zap.String("peer", path.PeerAddress.String()))
-
-					continue
-				}
-
-				prefixStr := prefix.String()
-
-				// Skip if already learned.
-				if _, exists := b.learnedRoutes[prefixStr]; exists {
-					continue
-				}
-
-				// Skip locally-originated routes.
-				if _, owned := b.paths[prefix.Masked().String()]; owned {
-					b.logger.Debug("skipping route during replay: locally originated",
-						zap.String("prefix", prefixStr),
-						zap.String("peer", path.PeerAddress.String()))
-
-					continue
-				}
-
-				nextHop := extractNextHop(path)
-				if !nextHop.IsValid() {
-					b.logger.Debug("skipping route during replay: invalid next-hop",
-						zap.String("prefix", prefixStr),
-						zap.String("next_hop", nextHop.String()),
-						zap.String("peer", path.PeerAddress.String()))
-
-					continue
-				}
-
-				// Skip routes with our own next-hop.
-				if nextHop == b.n6AddrV4 {
-					b.logger.Debug("skipping route during replay: own next-hop",
-						zap.String("prefix", prefixStr),
-						zap.String("next_hop", nextHop.String()),
-						zap.String("peer", path.PeerAddress.String()))
-
-					continue
-				}
-
-				// Safety filter.
-				if b.filter.overlapsAny(prefix) {
-					b.logger.Debug("skipping route during replay: rejected by safety filter",
-						zap.String("prefix", prefixStr),
-						zap.String("peer", path.PeerAddress.String()))
-
-					continue
-				}
-
-				peerAddr := path.PeerAddress.String()
-				peerID := findPeerID(peers, peerAddr)
-
-				if peerID == 0 {
-					b.logger.Debug("skipping route during replay: peer not found",
-						zap.String("prefix", prefixStr),
-						zap.String("peer", peerAddr))
-
-					continue
-				}
-
-				entries := prefixCache[peerID]
-
-				if len(entries) == 0 || !matchesPrefixList(prefix, entries) {
-					b.logger.Debug("skipping route during replay: not permitted by import policy",
-						zap.String("prefix", prefixStr),
-						zap.String("peer", peerAddr))
-
-					continue
-				}
-
-				if peerCounts[peerAddr] >= MaxLearnedRoutesPerPeer {
-					b.logger.Debug("skipping route during replay: peer limit reached",
-						zap.String("prefix", prefixStr),
-						zap.String("peer", peerAddr),
-						zap.Int("count", peerCounts[peerAddr]))
-
-					continue
-				}
-
-				b.logger.Debug("installing route during RIB replay",
-					zap.String("prefix", prefixStr),
-					zap.String("next_hop", nextHop.String()),
-					zap.String("peer", peerAddr))
-
-				err := b.kernel.ReplaceRoute(ctx, prefix, nextHop, bgpRouteMetric, kernel.N6)
-				if err != nil {
-					b.logger.Warn("failed to install route during RIB replay",
-						zap.String("prefix", prefixStr), zap.Error(err))
-
-					continue
-				}
-
-				b.learnedRoutes[prefixStr] = learnedRoute{
-					prefix:  prefix,
-					gateway: nextHop,
-					peer:    peerAddr,
-				}
-
-				peerCounts[peerAddr]++
-				installed++
-			}
-		})
-		if err != nil {
-			b.logger.Warn("failed to list global RIB for replay", zap.Error(err))
-
-			return
-		}
-	}
-
-	if installed > 0 {
-		b.logger.Info("installed routes from RIB replay after policy change",
-			zap.Int("installed", installed), zap.Int("total", len(b.learnedRoutes)))
-	}
+	b.reconcileRIBRoutes(ctx, routes, false)
 }
 
 // preloadImportPrefixes loads and parses import prefix lists for all peers
@@ -606,16 +247,18 @@ func (b *BGPService) loadImportPrefixes(ctx context.Context, peerID int) ([]Impo
 	for _, raw := range rawEntries {
 		network, err := netip.ParsePrefix(raw.Prefix)
 		if err != nil {
-			b.logger.Warn("skipping invalid import prefix",
-				zap.String("prefix", raw.Prefix), zap.Error(err))
+			b.logger.Warn("skipping invalid import prefix", zap.String("prefix", raw.Prefix), zap.Error(err))
 
 			continue
 		}
 
-		entries = append(entries, ImportPrefix{
-			Prefix:    network,
-			MaxLength: raw.MaxLength,
-		})
+		if !validRoutePrefix(network) {
+			b.logger.Warn("skipping IPv4-mapped IPv6 import prefix", zap.String("prefix", raw.Prefix))
+
+			continue
+		}
+
+		entries = append(entries, ImportPrefix{Prefix: network.Masked(), MaxLength: raw.MaxLength})
 	}
 
 	return entries, nil
@@ -633,17 +276,32 @@ func findPeerID(peers []BGPPeer, address string) int {
 }
 
 // extractPrefix returns the route destination from a path's NLRI.
-func extractPrefix(path *apiutil.Path) (netip.Prefix, bool) {
-	if path.Nlri == nil {
+func extractPrefix(path *apiutil.Path, family bgppacket.Family) (netip.Prefix, bool) {
+	if path == nil || path.Family != family {
 		return netip.Prefix{}, false
 	}
 
 	ipPrefix, ok := path.Nlri.(*bgppacket.IPAddrPrefix)
-	if !ok {
+	if !ok || ipPrefix == nil || !validRoutePrefix(ipPrefix.Prefix) {
 		return netip.Prefix{}, false
 	}
 
-	return ipPrefix.Prefix, true
+	prefix := ipPrefix.Prefix
+
+	switch family {
+	case bgppacket.RF_IPv4_UC:
+		if !prefix.Addr().Is4() {
+			return netip.Prefix{}, false
+		}
+	case bgppacket.RF_IPv6_UC:
+		if !prefix.Addr().Is6() {
+			return netip.Prefix{}, false
+		}
+	default:
+		return netip.Prefix{}, false
+	}
+
+	return prefix.Masked(), true
 }
 
 // extractNextHop returns the next-hop address from a path's attributes.

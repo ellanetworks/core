@@ -21,11 +21,7 @@ import TextControl from "@/components/form/TextControl";
 import NumberControl from "@/components/form/NumberControl";
 import { isHostAddress, isHostName } from "@/utils/ip";
 import { msisdnRegex } from "@/components/subscriberIdentity";
-import {
-  ORIGIN_HOST_HELP,
-  ORIGIN_HOST_LABEL,
-  fqdnRegex,
-} from "@/components/originHost";
+import { ORIGIN_HOST_LABEL, fqdnRegex } from "@/components/originHost";
 
 interface SMSCModalProps {
   open: boolean;
@@ -215,61 +211,65 @@ const SMSCModal: React.FC<SMSCModalProps> = ({
         Diameter Peers
       </Typography>
       {fields.map((field, index) => (
-        <Box key={field.id} sx={{ mb: 1 }}>
-          <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <TextControl<FormValues>
-                name={`nodes.${index}.address`}
-                label="Address"
-                placeholder="192.0.2.10"
-                slotProps={{
-                  htmlInput: {
-                    "aria-label": `Diameter peer ${index + 1} address`,
-                  },
-                }}
-              />
-            </Box>
-            <Box sx={{ width: 110, flexShrink: 0 }}>
-              <NumberControl<FormValues>
-                name={`nodes.${index}.port`}
-                label="Port"
-                min={1}
-                max={65535}
-                slotProps={{
-                  htmlInput: {
-                    "aria-label": `Diameter peer ${index + 1} port`,
-                  },
-                }}
-              />
-            </Box>
-            <Tooltip title="Remove Diameter peer" arrow>
-              <span>
-                <IconButton
-                  aria-label={`Remove Diameter peer ${index + 1}`}
-                  onClick={() => remove(index)}
-                  disabled={fields.length === 1}
-                  sx={{ mt: 3 }}
-                >
-                  <DeleteIcon
-                    fontSize="small"
-                    color={fields.length === 1 ? "disabled" : "primary"}
-                  />
-                </IconButton>
-              </span>
-            </Tooltip>
+        <Box
+          key={field.id}
+          sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}
+        >
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <TextControl<FormValues>
+              name={`nodes.${index}.address`}
+              label="Address"
+              placeholder="192.0.2.10"
+              margin="dense"
+              slotProps={{
+                htmlInput: {
+                  "aria-label": `Diameter peer ${index + 1} address`,
+                },
+              }}
+            />
           </Box>
-          <TextControl<FormValues>
-            name={`nodes.${index}.originHost`}
-            label={ORIGIN_HOST_LABEL}
-            placeholder="smsc1.example.org"
-            helperText={ORIGIN_HOST_HELP}
-            margin="dense"
-            slotProps={{
-              htmlInput: {
-                "aria-label": `Diameter peer ${index + 1} Origin-Host`,
-              },
-            }}
-          />
+          <Box sx={{ width: 110, flexShrink: 0 }}>
+            <NumberControl<FormValues>
+              name={`nodes.${index}.port`}
+              label="Port"
+              min={1}
+              max={65535}
+              margin="dense"
+              slotProps={{
+                htmlInput: {
+                  "aria-label": `Diameter peer ${index + 1} port`,
+                },
+              }}
+            />
+          </Box>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <TextControl<FormValues>
+              name={`nodes.${index}.originHost`}
+              label={`${ORIGIN_HOST_LABEL} (optional)`}
+              placeholder="smsc1.example.org"
+              margin="dense"
+              slotProps={{
+                htmlInput: {
+                  "aria-label": `Diameter peer ${index + 1} Origin-Host`,
+                },
+              }}
+            />
+          </Box>
+          <Tooltip title="Remove Diameter peer" arrow>
+            <span>
+              <IconButton
+                aria-label={`Remove Diameter peer ${index + 1}`}
+                onClick={() => remove(index)}
+                disabled={fields.length === 1}
+                sx={{ mt: 2 }}
+              >
+                <DeleteIcon
+                  fontSize="small"
+                  color={fields.length === 1 ? "disabled" : "primary"}
+                />
+              </IconButton>
+            </span>
+          </Tooltip>
         </Box>
       ))}
       {nodesError && (

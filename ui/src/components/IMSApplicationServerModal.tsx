@@ -2,11 +2,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import React from "react";
-import { useFieldArray, useForm, useWatch } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
-import { Box, Button, IconButton, Tooltip, Typography } from "@mui/material";
-import { Add as AddIcon, Delete as DeleteIcon } from "@mui/icons-material";
 import {
   createIMSApplicationServer,
   isSIPURI,
@@ -22,7 +20,6 @@ interface IMSApplicationServerModalProps {
   onClose: () => void;
   onSuccess: () => void;
   applicationServer?: IMSApplicationServer;
-  homeDomain?: string;
 }
 
 const sipURI = (required: string) =>
@@ -36,13 +33,21 @@ const sipURI = (required: string) =>
       (v) => !v?.trim() || isSIPURI(v),
     );
 
-const duplicateIdentityMessage = (
-  rows: { value?: string }[],
-): string | undefined => {
-  const values = rows.map((r) => (r.value ?? "").trim()).filter(Boolean);
-  return new Set(values).size === values.length
-    ? undefined
-    : "An identity is listed twice";
+export const splitIdentities = (value: string | undefined): string[] => {
+  const identities: string[] = [];
+  let current = "";
+  let inWildcard = false;
+  for (const c of value ?? "") {
+    if (c === "!") inWildcard = !inWildcard;
+    if (!inWildcard && (c === "," || /\s/.test(c))) {
+      identities.push(current);
+      current = "";
+    } else {
+      current += c;
+    }
+  }
+  identities.push(current);
+  return identities.filter(Boolean);
 };
 
 const schema = yup.object({
@@ -52,12 +57,19 @@ const schema = yup.object({
     .test("required", "Name is required", (v) => !!v?.trim()),
   serverName: sipURI("Server name is required"),
   psis: yup
-    .array()
-    .of(yup.object({ value: sipURI("Enter an identity or remove the row") }))
-    .default([])
-    .test("unique", (rows, ctx) => {
-      const message = duplicateIdentityMessage(rows ?? []);
-      return message ? ctx.createError({ message }) : true;
+    .string()
+    .default("")
+    .test("identities", (value, ctx) => {
+      const identities = splitIdentities(value);
+      const invalid = identities.find((i) => !isSIPURI(i));
+      if (invalid)
+        return ctx.createError({
+          message: `${invalid} is not a SIP URI, for example sip:conference@ims.example.org`,
+        });
+      const duplicate = identities.find((i, n) => identities.indexOf(i) !== n);
+      if (duplicate)
+        return ctx.createError({ message: `${duplicate} is listed twice` });
+      return true;
     }),
 });
 
@@ -68,7 +80,6 @@ const IMSApplicationServerModal: React.FC<IMSApplicationServerModalProps> = ({
   onClose,
   onSuccess,
   applicationServer,
-  homeDomain,
 }) => {
   const { accessToken } = useAuth();
   const editing = !!applicationServer;
@@ -78,34 +89,14 @@ const IMSApplicationServerModal: React.FC<IMSApplicationServerModalProps> = ({
     values: {
       name: applicationServer?.name ?? "",
       serverName: applicationServer?.serverName ?? "",
-      psis: (applicationServer?.publicServiceIdentities ?? []).map((value) => ({
-        value,
-      })),
+      psis: (applicationServer?.publicServiceIdentities ?? []).join(", "),
     },
   });
-  const { fields, append, remove, replace } = useFieldArray({
-    control: form.control,
-    name: "psis",
-  });
-  const psis = useWatch({ control: form.control, name: "psis" });
-  const psisError = duplicateIdentityMessage(psis ?? []);
-
-  const fillEllaMCPTT = () => {
-    const options = {
-      shouldDirty: true,
-      shouldTouch: true,
-      shouldValidate: true,
-    };
-    form.setValue("name", "mcptt", options);
-    form.setValue("serverName", `sip:mcptt.${homeDomain}`, options);
-    replace([]);
-  };
-
   const submit = async (values: FormValues) => {
     if (!accessToken) return false;
     const input = {
       serverName: values.serverName.trim(),
-      publicServiceIdentities: values.psis.map((p) => p.value.trim()),
+      publicServiceIdentities: splitIdentities(values.psis),
     };
     if (applicationServer) {
       await updateIMSApplicationServer(
@@ -138,16 +129,6 @@ const IMSApplicationServerModal: React.FC<IMSApplicationServerModalProps> = ({
       submitLabel={editing ? "Update" : "Add"}
       submittingLabel={editing ? "Updating..." : "Adding..."}
     >
-      {!editing && homeDomain && (
-        <Button
-          variant="outlined"
-          size="small"
-          onClick={fillEllaMCPTT}
-          sx={{ mt: 2 }}
-        >
-          Fill for Ella IMS MCPTT
-        </Button>
-      )}
       <TextControl<FormValues>
         name="name"
         label="Name"
@@ -162,43 +143,12 @@ const IMSApplicationServerModal: React.FC<IMSApplicationServerModalProps> = ({
         helperText="SIP URI the S-CSCF sends requests to."
         autoFocus={editing}
       />
-      <Typography variant="subtitle2" sx={{ mt: 2 }}>
-        Public Service Identities
-      </Typography>
-      <Typography variant="body2" color="textSecondary">
-        SIP URIs this server hosts. Use !.*! as a wildcard. Optional.
-      </Typography>
-      {fields.map((field, index) => (
-        <Box key={field.id} sx={{ display: "flex", alignItems: "center" }}>
-          <TextControl<FormValues>
-            name={`psis.${index}.value`}
-            label={`Identity ${index + 1}`}
-            placeholder="sip:!.*!@mcptt.ims.example.org"
-          />
-          <Tooltip title="Remove identity" arrow>
-            <IconButton
-              aria-label={`Remove identity ${index + 1}`}
-              onClick={() => remove(index)}
-              sx={{ ml: 1 }}
-            >
-              <DeleteIcon fontSize="small" color="primary" />
-            </IconButton>
-          </Tooltip>
-        </Box>
-      ))}
-      {psisError && (
-        <Typography variant="body2" color="error" sx={{ mt: 1 }}>
-          {psisError}
-        </Typography>
-      )}
-      <Button
-        size="small"
-        startIcon={<AddIcon />}
-        onClick={() => append({ value: "" })}
-        sx={{ mt: 1 }}
-      >
-        Add Identity
-      </Button>
+      <TextControl<FormValues>
+        name="psis"
+        label="Public Service Identities"
+        placeholder="sip:conference@ims.example.org"
+        helperText="SIP URIs this server hosts, separated by commas. Use !.*! as a wildcard. Leave empty for none."
+      />
     </FormDialog>
   );
 };

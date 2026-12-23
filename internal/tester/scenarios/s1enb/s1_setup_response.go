@@ -9,7 +9,7 @@ import (
 
 	"github.com/ellanetworks/core/internal/tester/s1enb"
 	"github.com/ellanetworks/core/internal/tester/scenarios"
-	"github.com/ellanetworks/core/nas"
+	"github.com/ellanetworks/core/per/ap"
 	"github.com/ellanetworks/core/s1ap"
 	"github.com/spf13/pflag"
 )
@@ -173,13 +173,13 @@ func validateS1SetupResponse(resp *s1ap.S1SetupResponse, expMCC, expMNC string) 
 		return out, fmt.Errorf("served PLMNs: got %d entries, want 1", len(item.ServedPLMNs))
 	}
 
-	plmn, err := nas.ParsePLMN([3]byte(item.ServedPLMNs[0]))
+	mcc, mnc, err := ap.DecodePLMNIdentity([3]byte(item.ServedPLMNs[0]))
 	if err != nil {
 		return out, fmt.Errorf("decode served PLMN: %w", err)
 	}
 
-	if plmn.MCC != expMCC || plmn.MNC != expMNC {
-		return out, fmt.Errorf("served PLMN: got %s/%s, want %s/%s", plmn.MCC, plmn.MNC, expMCC, expMNC)
+	if mcc != expMCC || mnc != expMNC {
+		return out, fmt.Errorf("served PLMN: got %s/%s, want %s/%s", mcc, mnc, expMCC, expMNC)
 	}
 
 	if len(item.ServedGroupIDs) != 1 {

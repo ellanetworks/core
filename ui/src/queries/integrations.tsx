@@ -72,10 +72,6 @@ export const MAX_PCSCF_ADDRESSES_PER_FAMILY = 5;
 
 export const MAX_PCSCF_ADDRESSES = 2 * MAX_PCSCF_ADDRESSES_PER_FAMILY;
 
-export const primaryHomeDomain = (
-  ims?: Pick<IMSSettings, "homeDomain" | "derivedHomeDomain"> | null,
-): string => ims?.homeDomain || ims?.derivedHomeDomain || "";
-
 export interface IMSPeerInput {
   originHost: string;
   realm: string;

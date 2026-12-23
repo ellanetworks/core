@@ -21,6 +21,7 @@ type ActivateDefaultEPSBearerContextRequest struct {
 	APNAMBR                              *APNAMBR
 	Cause                                *ESMCause
 	ProtocolConfigurationOptions         *nas.ProtocolConfigurationOptions
+	ControlPlaneOnly                     bool
 	ExtendedProtocolConfigurationOptions *nas.ProtocolConfigurationOptions
 	Unrecognized                         []nas.RawIE
 }
@@ -85,6 +86,10 @@ func (m *ActivateDefaultEPSBearerContextRequest) AppendBinary(b []byte) ([]byte,
 		}
 
 		o.TLV(ieiProtocolConfigurationOptions, raw)
+	}
+
+	if m.ControlPlaneOnly {
+		o.TV1(ieiControlPlaneOnlyIndication, 0x01)
 	}
 
 	if m.ExtendedProtocolConfigurationOptions != nil {
@@ -170,6 +175,13 @@ func ParseActivateDefaultEPSBearerContextRequest(b []byte) (*ActivateDefaultEPSB
 			}
 
 			m.ProtocolConfigurationOptions = &parsed
+		case ieiControlPlaneOnlyIndication:
+			v := tv1Value(value)
+			if v == nil || *v&0x01 == 0 {
+				return false, nil
+			}
+
+			m.ControlPlaneOnly = true
 		case ieiExtendedProtocolConfigurationOptions:
 			parsed, err := nas.ParseExtendedProtocolConfigurationOptions(value, nas.PCONetworkToMS)
 			if err != nil {

@@ -87,7 +87,7 @@ func dispositionForNAS(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeConn
 		}
 
 		if resolved == nil {
-			if isServiceRequest(nasPdu) {
+			if isServiceRequest(nasPdu) || isControlPlaneServiceRequest(nasPdu) {
 				rejectBareServiceRequest(ctx, ue, fgs.GMMCauseUEIdentityCannotBeDerived)
 
 				return nasreply.Handled(), nil
@@ -121,6 +121,10 @@ func dispositionForNAS(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeConn
 	}
 
 	integrityVerified := result.IntegrityVerified
+
+	if integrityVerified && ue.SentFrom5GMMIdle() {
+		amfUe.PinKgNBFreshness(ue)
+	}
 
 	msgTypeName := amf.GmmMessageTypeName(result.MessageType)
 
@@ -200,6 +204,11 @@ func isRegistrationRequest(payload []byte) bool {
 func isServiceRequest(payload []byte) bool {
 	mt, ok := peekInitialGmmType(payload)
 	return ok && mt == uint8(fgs.MsgServiceRequest)
+}
+
+func isControlPlaneServiceRequest(payload []byte) bool {
+	mt, ok := peekInitialGmmType(payload)
+	return ok && mt == uint8(fgs.MsgControlPlaneServiceRequest)
 }
 
 func decodesAsServiceRequest(ctx context.Context, payload []byte) bool {

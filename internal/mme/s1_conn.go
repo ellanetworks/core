@@ -49,6 +49,10 @@ type UeConn struct {
 	logFields                 atomic.Pointer[[]zap.Field]
 	baseLogFields             atomic.Pointer[[]zap.Field]
 	supi                      atomic.Pointer[string]
+	eventSince                atomic.Int64
+	lastEventAt               atomic.Int64
+	identitySince             atomic.Int64
+	taggedIMSI                atomic.Pointer[string]
 	ue                        atomic.Pointer[UeContext]
 	ServingTAI                s1ap.TAI
 	locMu                     sync.Mutex
@@ -60,9 +64,16 @@ type UeConn struct {
 	AuthVector                *udm.EPSAV
 	AuthEksi                  nas.KeySetIdentifier
 	ESMRequest                ESMRequest
+	PowerSavingRequest        PowerSavingRequest
+	CEModeBSupported          bool
+	CEModeBReported           bool
+	EDTSession                bool
+	NBIoT                     bool
+	SMSOnlyRequested          bool
 	HashMMERequired           bool
 	esmInfoWait               atomic.Pointer[ESMInfoWait]
 	resyncTried               atomic.Bool
+	releaseAfterDownlink      atomic.Bool
 	releaseCause              atomic.Pointer[s1ap.Cause]
 	AttachRequestPlain        []byte
 	AttachAcceptPlain         []byte

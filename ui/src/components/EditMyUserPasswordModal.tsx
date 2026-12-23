@@ -63,7 +63,6 @@ const EditMyUserPasswordModal: React.FC<EditMyUserPasswordModalProps> = ({
       formatError={stripStatusPrefix}
       submitLabel="Update"
       submittingLabel="Updating..."
-      fullWidth={false}
     >
       <TextControl<FormValues>
         name="currentPassword"

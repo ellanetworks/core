@@ -27,6 +27,7 @@ type MemberOverrides = {
   drainState?: "active" | "draining" | "drained";
   isLeader?: boolean;
   binaryVersion?: string;
+  locked?: boolean;
 };
 
 const member = (o: MemberOverrides) => ({
@@ -38,6 +39,7 @@ const member = (o: MemberOverrides) => ({
   suffrage: "voter",
   isLeader: o.isLeader ?? false,
   drainState: o.drainState ?? "active",
+  ...(o.locked === undefined ? {} : { locked: o.locked }),
 });
 
 const seedJoin = (state = "unavailable", error?: string) =>
@@ -375,8 +377,45 @@ describe("Cluster page Diameter identity", () => {
   });
 });
 
+describe("Cluster page nodes table", () => {
+  it("shows only the columns that fit and flags non-default states by the name", async () => {
+    seedStatus();
+    seedAutopilot();
+    api.get(MEMBERS, () => [
+      member({ nodeId: 1, isLeader: true, displayName: "core-1" }),
+      member({ nodeId: 2, drainState: "draining" }),
+      { ...member({ nodeId: 3 }), suffrage: "nonvoter" },
+    ]);
+
+    await renderCluster();
+
+    const grid = await screen.findByRole("grid");
+    await within(grid).findByText("core-1");
+    expect(
+      within(grid)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent),
+    ).toEqual([
+      "Node",
+      "Cluster Address",
+      "Origin-Host",
+      "Version",
+      "Healthy",
+      "Actions",
+    ]);
+    expect(within(grid).getByRole("link", { name: "core-1" })).toHaveAttribute(
+      "href",
+      "10.0.0.1:5002",
+    );
+    expect(within(grid).getByText("Draining")).toBeInTheDocument();
+    expect(within(grid).getByText("Nonvoter")).toBeInTheDocument();
+    expect(within(grid).queryByText("Active")).not.toBeInTheDocument();
+    expect(within(grid).queryByText("voter")).not.toBeInTheDocument();
+  });
+});
+
 describe("Cluster page row actions", () => {
-  it("offers only the actions that apply to each node", async () => {
+  it("disables the actions that do not apply to each node", async () => {
     seedStatus();
     seedAutopilot();
     api.get(MEMBERS, () => [
@@ -387,31 +426,37 @@ describe("Cluster page row actions", () => {
 
     await renderCluster();
 
+    const item = (menu: HTMLElement, name: RegExp) =>
+      within(menu).getByRole("menuitem", { name });
+
     const active = await openActions(await waitFor(() => row(1)));
-    expect(
-      within(active).getByRole("menuitem", { name: /Drain this node/ }),
-    ).toBeInTheDocument();
-    expect(
-      within(active).queryByRole("menuitem", { name: /Resume/ }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(active).queryByRole("menuitem", { name: /Promote/ }),
-    ).not.toBeInTheDocument();
+    expect(item(active, /Drain this node/)).not.toHaveAttribute(
+      "aria-disabled",
+    );
+    expect(item(active, /Resume this node/)).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(item(active, /Promote to Voter/)).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     await closeMenu();
 
     const drained = await openActions(row(2));
-    expect(
-      within(drained).getByRole("menuitem", { name: /Resume this node/ }),
-    ).toBeInTheDocument();
-    expect(
-      within(drained).queryByRole("menuitem", { name: /Drain/ }),
-    ).not.toBeInTheDocument();
+    expect(item(drained, /Resume this node/)).not.toHaveAttribute(
+      "aria-disabled",
+    );
+    expect(item(drained, /Drain this node/)).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     await closeMenu();
 
     const nonvoter = await openActions(row(3));
-    expect(
-      within(nonvoter).getByRole("menuitem", { name: /Promote to Voter/ }),
-    ).toBeInTheDocument();
+    expect(item(nonvoter, /Promote to Voter/)).not.toHaveAttribute(
+      "aria-disabled",
+    );
   });
 });
 
@@ -485,6 +530,62 @@ describe("Cluster page node health", () => {
         name: /The leader has not reported on this node yet/,
       }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Cluster page locked nodes", () => {
+  const healthyServer = (nodeId: number) => ({
+    nodeId,
+    raftAddress: `10.0.0.${nodeId}:7000`,
+    nodeStatus: "alive",
+    healthy: true,
+    isLeader: nodeId === 1,
+    hasVotingRights: true,
+  });
+
+  it("shows a node that cannot unlock its encryption keys as locked", async () => {
+    const user = userEvent.setup();
+    seedStatus();
+    seedAutopilot({
+      servers: [healthyServer(1), healthyServer(2), healthyServer(3)],
+    });
+    api.get(MEMBERS, () => [
+      member({ nodeId: 1, isLeader: true, locked: false }),
+      member({ nodeId: 2, locked: true }),
+      member({ nodeId: 3 }),
+    ]);
+
+    await renderCluster();
+
+    const chip = await waitFor(() => within(row(2)).getByText("Locked"));
+    expect(within(row(2)).queryByText("Healthy")).not.toBeInTheDocument();
+    expect(within(row(1)).getByText("Healthy")).toBeInTheDocument();
+    expect(within(row(1)).queryByText("Locked")).not.toBeInTheDocument();
+    expect(within(row(3)).getByText("Healthy")).toBeInTheDocument();
+    expect(within(row(3)).queryByText("Locked")).not.toBeInTheDocument();
+
+    await user.hover(chip);
+    expect(
+      await screen.findByRole("tooltip", {
+        name: /This node cannot unlock its encryption keys.*Its logs give the reason\./,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a locked node as locked before the leader reports on it", async () => {
+    seedStatus();
+    seedAutopilot({ servers: [] });
+    api.get(MEMBERS, () => [
+      member({ nodeId: 1, isLeader: true }),
+      member({ nodeId: 2, locked: true }),
+    ]);
+
+    await renderCluster();
+
+    await waitFor(() =>
+      expect(within(row(2)).getByText("Locked")).toBeInTheDocument(),
+    );
+    expect(within(row(1)).getByText("—")).toBeInTheDocument();
   });
 });
 

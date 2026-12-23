@@ -193,6 +193,67 @@ func TestUpdateN6AddressesKeepsRunningWhenIPv4Disappears(t *testing.T) {
 	}
 }
 
+func TestWithdrawAfterN6AddressLossDoesNotRestoreReleasedRoute(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		released netip.Prefix
+		retained netip.Prefix
+	}{
+		{
+			name:     "ipv4",
+			released: netip.MustParsePrefix("10.45.0.2/32"),
+			retained: netip.MustParsePrefix("2001:db8:45::/64"),
+		},
+		{
+			name:     "ipv6",
+			released: netip.MustParsePrefix("2001:db8:45::/64"),
+			retained: netip.MustParsePrefix("10.45.0.2/32"),
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			svc := startedService(t)
+
+			if err := svc.Announce(test.released, "imsi-released"); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := svc.Announce(test.retained, "imsi-retained"); err != nil {
+				t.Fatal(err)
+			}
+
+			v4, v6 := svc.N6Addresses()
+			if test.released.Addr().Is4() {
+				if err := svc.UpdateN6Addresses(netip.Addr{}, v6); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := svc.UpdateN6Addresses(v4, netip.Addr{}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := svc.Withdraw(test.released); err != nil {
+				t.Fatalf("withdraw without a next hop: %v", err)
+			}
+
+			if _, ok := svc.Paths()[test.released.String()]; ok {
+				t.Fatalf("released route %s remains desired", test.released)
+			}
+
+			if err := svc.UpdateN6Addresses(v4, v6); err != nil {
+				t.Fatal(err)
+			}
+
+			routes := routesByPrefix(t, svc)
+			if _, ok := routes[test.released.String()]; ok {
+				t.Fatalf("released route %s was re-advertised after address recovery", test.released)
+			}
+
+			if _, ok := routes[test.retained.String()]; !ok {
+				t.Fatalf("retained route %s was not advertised", test.retained)
+			}
+		})
+	}
+}
+
 // The N6 addresses became mutable when the watcher started tracking the
 // interface, so every reader has to hold the lock. Run with -race.
 func TestN6AddressReadersAreRaceFreeWhileUpdating(t *testing.T) {

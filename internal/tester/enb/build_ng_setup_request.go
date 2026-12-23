@@ -20,6 +20,7 @@ type NGSetupRequestOpts struct {
 	Sd    string
 
 	AdditionalPLMNs []gnb.BroadcastPLMN
+	NBIoT           bool
 }
 
 // ngENBIDBits is the macroNgENB-ID width this simulator advertises, and the
@@ -77,6 +78,10 @@ func BuildNGSetupRequest(opts *NGSetupRequestOpts) ([]byte, error) {
 			BroadcastPLMNList: bplmns,
 		}},
 		DefaultPagingDRX: ngap.Ptr(ngap.PagingDRXv128),
+	}
+
+	if opts.NBIoT {
+		req.SupportedTAList[0].RATInformation = ngap.Ptr(ngap.RATInformationNBIoT)
 	}
 
 	return req.Marshal()

@@ -64,6 +64,8 @@ func FuzzParseMessage(f *testing.F) {
 	f.Add(mustHex("07440fa1"))
 	f.Add(mustHex("074b165f0122"))
 	f.Add(mustHex("074b0fa1"))
+	f.Add(mustHex("5200eb0002aabbf1"))
+	f.Add(mustHex("074d1978000552" + "00eb0000570220" + "00d1290101280101"))
 
 	f.Fuzz(func(t *testing.T, b []byte) {
 		for _, dir := range []nas.Direction{nas.DirectionUplink, nas.DirectionDownlink} {
@@ -131,6 +133,9 @@ var ieCodecs = []func(*testing.T, []byte){
 		roundTrip(t, "PCO uplink", func(v []byte) (nas.ProtocolConfigurationOptions, error) {
 			return nas.ParseProtocolConfigurationOptions(v, nas.PCOMSToNetwork)
 		}, b)
+	},
+	func(t *testing.T, b []byte) {
+		roundTrip(t, "NetworkFeatureSupport", ParseNetworkFeatureSupport, b)
 	},
 }
 

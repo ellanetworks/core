@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import React, { useState } from "react";
-import { Button, Stack, TextField } from "@mui/material";
+import { Button, Stack, TextField, Tooltip } from "@mui/material";
 import { useController, useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
@@ -116,20 +116,23 @@ const EditBGPPeerModal: React.FC<EditBGPPeerModalProps> = ({
               : "TCP MD5 authentication password"
           }
         />
-        {peer.hasPassword && (
-          <Button
-            size="small"
-            variant="outlined"
-            color={clearPassword ? "primary" : "error"}
-            onClick={() => {
-              setClearPassword((value) => !value);
-              if (!clearPassword) form.setValue("password", "");
-            }}
-            sx={{ mt: "16px", minWidth: 70, height: 56 }}
-          >
-            {clearPassword ? "Undo" : "Clear"}
-          </Button>
-        )}
+        <Tooltip title={peer.hasPassword ? "" : "No password set"}>
+          <span>
+            <Button
+              disabled={!peer.hasPassword}
+              size="small"
+              variant="outlined"
+              color={clearPassword ? "primary" : "error"}
+              onClick={() => {
+                setClearPassword((value) => !value);
+                if (!clearPassword) form.setValue("password", "");
+              }}
+              sx={{ mt: "16px", minWidth: 70, height: 56 }}
+            >
+              {clearPassword ? "Undo" : "Clear"}
+            </Button>
+          </span>
+        </Tooltip>
       </Stack>
       <TextControl<FormValues> name="description" label="Description" />
       <ImportPrefixEditor control={form.control} name="importPrefixes" />

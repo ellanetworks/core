@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -146,6 +147,7 @@ func continueDefaultBearer(ctx context.Context, m *mme.MME, ue *mme.UeContext, u
 		RequestedPDNType:  ueConn.ESMRequest.PDNType,
 		RequestType:       ueConn.ESMRequest.Type,
 		Subscription:      subscription,
+		ControlPlaneOnly:  ue.CIoT().ControlPlane,
 	})
 	if err != nil {
 		logger.From(ctx, logger.MmeLog).Info("attach rejected: default bearer setup failed", zap.Error(err))
@@ -178,7 +180,13 @@ func continueDefaultBearer(ctx context.Context, m *mme.MME, ue *mme.UeContext, u
 
 	// Drop any stored UE Radio Capability and omit it from the Initial Context
 	// Setup, so the eNB re-fetches it from the UE (TS 23.401).
-	ue.RadioCapability = nil
+	ue.DeleteRadioCapability()
+
+	if p := m.DefaultPDN(ue); p != nil && p.ControlPlaneOnly {
+		sendControlPlaneAttachAccept(ctx, m, ue, ueConn, p, plain)
+
+		return
+	}
 
 	ics, carrier, ok := buildInitialContextSetup(ctx, m, ue, ueConn, ue.RANUEAMBR())
 	if !ok {
@@ -275,6 +283,8 @@ func buildInitialContextSetup(ctx context.Context, m *mme.MME, ue *mme.UeContext
 
 	carrier := uint8(0)
 
+	pdns = slices.DeleteFunc(pdns, func(p *mme.PdnConnection) bool { return p.ControlPlaneOnly })
+
 	for _, p := range pdns {
 		if carrier == 0 || p.Ebi < carrier {
 			carrier = p.Ebi
@@ -332,7 +342,8 @@ func buildInitialContextSetup(ctx context.Context, m *mme.MME, ue *mme.UeContext
 		ERABToBeSetup:             erabs,
 		UESecurityCapabilities:    mme.S1apSecurityCapabilities(uecap),
 		SecurityKey:               kenb,
-		UERadioCapability:         ue.RadioCapability,
+		UERadioCapability:         ue.CurrentRadioCapability(),
+		CEModeBRestricted:         ue.CEModeBRestricted(),
 	}
 
 	// Log the AS-key inputs so an eNB RRC-reconfiguration failure from a key or
@@ -397,7 +408,7 @@ func buildAttachAccept(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 		return nil, err
 	}
 
-	ue.AllocateRegistrationArea(served)
+	ue.AllocateRegistrationArea(m.RegistrationAreaFor(ue, served))
 
 	taiList, err := registrationAreaTAIList(ue.RegistrationArea())
 	if err != nil {
@@ -416,7 +427,10 @@ func buildAttachAccept(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 		return nil, fmt.Errorf("encode T3412: %w", err)
 	}
 
-	nfs := m.NetworkFeatureSupport(ue.UeNetCap(), m.DecideIMSVoPS(ctx, ue))
+	nfs := m.NetworkFeatureSupport(ue.UeNetCap(), ue.CIoT(), m.DecideIMSVoPS(ctx, ue), m.DecideEmergencySupport(ctx, ue))
+
+	powerSaving, grant := mme.DecidePowerSaving(ueConn.PowerSavingRequest, ue.PowerSaving().NBS1DRX, p.Emergency, ue.NBIoT())
+	ue.SetPowerSaving(powerSaving)
 
 	accept := &eps.AttachAccept{
 		EPSAttachResult:       eps.AttachResultEPS,
@@ -425,11 +439,15 @@ func buildAttachAccept(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueCon
 		ESMMessageContainer:   esm,
 		GUTI:                  &guti,
 		NetworkFeatureSupport: nfs,
+		PowerSavingGrant:      grant,
 	}
 
-	if ue.CombinedAttach {
+	switch {
+	case ue.CombinedAttach:
 		accept.EPSAttachResult, accept.NonEPSServices, accept.Cause = combinedResult(ctx, m, ue, plmn, eps.AttachResultCombined, eps.AttachResultEPS)
-	} else {
+	case ue.NBIoT() && ueConn.SMSOnlyRequested:
+		accept.NonEPSServices = nbIoTSMSOnlyResult(ctx, m, ue)
+	default:
 		m.DecideSMS(ctx, ue, false)
 	}
 
@@ -536,7 +554,8 @@ func buildActivateDefaultESM(ctx context.Context, p *mme.PdnConnection, bearer m
 		PDNAddress:        pdnAddr,
 		// Signal the per-APN Session-AMBR so the UE can enforce its uplink share
 		// (TS 24.301 §8.3.6.7; the P-GW/UPF also enforces both directions).
-		APNAMBR: &apnAMBR,
+		APNAMBR:          &apnAMBR,
+		ControlPlaneOnly: p.ControlPlaneOnly,
 	}
 
 	// Advertise DNS and, for IPv4-capable bearers, the IPv4 Link MTU in the PCO
@@ -586,4 +605,19 @@ func buildActivateDefaultESM(ctx context.Context, p *mme.PdnConnection, bearer m
 	}
 
 	return activate.MarshalBinary()
+}
+
+func sendControlPlaneAttachAccept(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn *mme.UeConn, p *mme.PdnConnection, plain []byte) {
+	if err := ueConn.SendProtectedNASTransport(ctx, plain, eps.SHTIntegrityProtectedCiphered); err != nil {
+		mme.ReportProtectFailure(ctx, ueConn, "Attach Accept", err)
+		m.ReleasePDN(ctx, ue, p, models.ReleaseFor(models.ReleaseEstablishmentFailure))
+
+		return
+	}
+
+	ue.AdvanceRegStep(mme.RegStepContextSetup)
+
+	ueConn.AttachAcceptPlain = plain
+
+	ueConn.ArmNASGuard(ctx, "Attach Accept", plain, eps.SHTIntegrityProtectedCiphered)
 }

@@ -52,6 +52,8 @@ const (
 	ieiDNN                uint8 = 0x25
 	ieiAlwaysOnIndication uint8 = 0x80 // type 1
 
+	ieiControlPlaneOnlyIndication uint8 = 0xC0
+
 	ieiRQTimerValue           uint8 = 0x56 // GPRS timer (TS 24.501 §9.11.2.3)
 	ieiMappedEPSBearerContext uint8 = 0x75
 	ieiEAPMessageSession      uint8 = 0x78 // EAP message (same octet as the 5GMM EAP message)

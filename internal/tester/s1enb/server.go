@@ -56,6 +56,7 @@ type Frame struct {
 	Value         []byte
 	ENBUES1APID   int64            // target eNB-UE-S1AP-ID; NoUEID for non-UE-associated frames
 	Info          *sctp.SndRcvInfo // SCTP receive metadata (PPID, stream), nil if absent
+	Peer          int
 }
 
 // NoUEID tags a frame (and a wait) that is not associated with a specific UE
@@ -92,9 +93,11 @@ type StartOpts struct {
 	// run a user-plane datapath. Off by default: signalling-only scenarios skip
 	// it, and several eNBs can then share one N3 address without a port clash.
 	EnableDatapath bool
+	NBIoT          bool
 	// SkipS1SetupWait sends the S1 Setup Request but returns without waiting for
 	// the response, so a scenario can assert an S1 Setup Failure (TS 36.413).
 	SkipS1SetupWait bool
+	ConnectAll      bool
 
 	AdditionalPLMNs []nas.PLMN
 }
@@ -107,6 +110,7 @@ type ENB struct {
 	enbIDKind ENBIDKind
 	name      string
 	plmn      s1ap.PLMNIdentity
+	snID      [3]byte
 	bplmns    s1ap.BPLMNs
 	tac       uint16
 	n3Addr    net.IP // eNB S1-U endpoint reported in bearer setup
@@ -137,16 +141,24 @@ type ENB struct {
 
 	UERadioCapability  []byte
 	capabilityReported map[int64]bool
+	CEModeB            bool
+	LTEM               bool
+	nbIoT              bool
 
 	// S1-MME peer management. Ordered list of MME endpoints; the eNB keeps
 	// exactly one active SCTP association at a time, starting with index 0
 	// and falling through on read/dial/S1-Setup failure. Guarded by mmeMu.
-	mmeLocal    *sctp.SCTPAddr
-	mmeMu       sync.RWMutex
-	peers       []*mmePeer
-	active      int           // index into peers; -1 when no active peer
-	mmeShutdown bool          // set by Close; suppresses failover promotion
-	mmeChange   chan struct{} // closed on every active-peer transition
+	mmeLocal      *sctp.SCTPAddr
+	mmeMu         sync.RWMutex
+	peers         []*mmePeer
+	active        int           // index into peers; -1 when no active peer
+	mmeShutdown   bool          // set by Close; suppresses failover promotion
+	mmeChange     chan struct{} // closed on every active-peer transition
+	connectAll    bool
+	servedGUMMEI  map[int][]s1ap.GUMMEI
+	enbPeers      map[int64]int
+	mmePeers      map[int64]int
+	sourceGUMMEIs map[int64]s1ap.GUMMEI
 }
 
 // mmePeer is one ordered S1-MME endpoint.
@@ -172,6 +184,11 @@ func Start(opts *StartOpts) (*ENB, error) {
 	plmn, err := plmnOctets(opts.MCC, opts.MNC)
 	if err != nil {
 		return nil, err
+	}
+
+	snID, err := nas.PLMN{MCC: opts.MCC, MNC: opts.MNC}.Octets()
+	if err != nil {
+		return nil, fmt.Errorf("s1enb: invalid MCC/MNC %q/%q: %w", opts.MCC, opts.MNC, err)
 	}
 
 	tac, err := parseTAC(opts.TAC)
@@ -219,9 +236,11 @@ func Start(opts *StartOpts) (*ENB, error) {
 		enbIDKind:         opts.ENBIDKind,
 		name:              opts.Name,
 		plmn:              plmn,
+		snID:              snID,
 		bplmns:            bplmns,
 		selected:          make(map[int64]s1ap.PLMNIdentity),
 		tac:               tac,
+		nbIoT:             opts.NBIoT,
 		n3Addr:            n3IP,
 		tunnels:           make(map[uint32]*tunnel),
 		endMarkers:        make(map[uint32]int),
@@ -234,6 +253,7 @@ func Start(opts *StartOpts) (*ENB, error) {
 		peers:             peers,
 		active:            -1,
 		mmeChange:         make(chan struct{}),
+		connectAll:        opts.ConnectAll,
 	}
 	e.cond = sync.NewCond(&e.mu)
 
@@ -258,7 +278,16 @@ func Start(opts *StartOpts) (*ENB, error) {
 
 	activated := false
 
+	if opts.ConnectAll {
+		lastErr = e.connectAllPeersLocked()
+		activated = lastErr == nil
+	}
+
 	for idx := range e.peers {
+		if opts.ConnectAll {
+			break
+		}
+
 		if err := e.dialAndActivateLocked(idx); err != nil {
 			lastErr = err
 			continue
@@ -290,6 +319,11 @@ func Start(opts *StartOpts) (*ENB, error) {
 	}
 
 	e.s1SetupFrame = setupResp
+
+	if err := e.awaitRemainingS1Setups(); err != nil {
+		_ = e.Close()
+		return nil, err
+	}
 
 	logger.GnbLogger.Debug("S1 Setup complete", zap.String("enb", opts.Name), zap.Uint32("enb-id", opts.ENBID))
 
@@ -379,6 +413,11 @@ func (e *ENB) promoteNextFromReceiver(failedIdx int, failedConn *sctp.SCTPConn) 
 	defer e.mmeMu.Unlock()
 
 	if e.mmeShutdown {
+		return
+	}
+
+	if e.connectAll {
+		e.dropPeerLocked(failedIdx, failedConn)
 		return
 	}
 
@@ -559,6 +598,10 @@ func (e *ENB) dropCapabilityReport(enbUEID int64) {
 }
 
 func (e *ENB) SendMessage(pdu []byte, ueAssociated bool) error {
+	if e.connectAll {
+		return e.sendToServingMME(pdu, ueAssociated)
+	}
+
 	e.mmeMu.RLock()
 
 	var conn *sctp.SCTPConn
@@ -715,6 +758,12 @@ func (e *ENB) runReceiver(idx int, conn *sctp.SCTPConn) {
 			continue
 		}
 
+		f.Peer = idx
+
+		if e.connectAll {
+			e.bindIncoming(raw, f)
+		}
+
 		e.mu.Lock()
 		if e.receivedFrames[f.Category] == nil {
 			e.receivedFrames[f.Category] = make(map[s1ap.ProcedureCode][]Frame)
@@ -792,6 +841,10 @@ func frameENBUEID(f Frame) int64 {
 		}
 	case f.Category == Successful && f.ProcedureCode == s1ap.ProcPathSwitchRequest:
 		if m, err := s1ap.ParsePathSwitchRequestAcknowledge(f.Value); err == nil && m.ENBUES1APID != nil {
+			return int64(*m.ENBUES1APID)
+		}
+	case f.Category == Initiating && f.ProcedureCode == s1ap.ProcConnectionEstablishmentIndication:
+		if m, err := s1ap.ParseConnectionEstablishmentIndication(f.Value); err == nil && m.ENBUES1APID != nil {
 			return int64(*m.ENBUES1APID)
 		}
 	case f.Category == Initiating && f.ProcedureCode == s1ap.ProcTraceStart:

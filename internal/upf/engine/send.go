@@ -18,6 +18,7 @@ type SMFReportHandler interface {
 	HandleErrorIndicationReport(context.Context, *models.ErrorIndicationReport) error
 	SendFlowReports(context.Context, []*models.FlowReportRequest) error
 	UserPlaneSessionCleaned(ctx context.Context, seid uint64)
+	HandleControlPlaneDownlink(ctx context.Context, seid uint64, packet []byte)
 }
 
 func (conn *SessionEngine) SendDownlinkDataReport(ctx context.Context, smf SMFReportHandler, localSeid uint64, pdrid uint16, qfi uint8) error {

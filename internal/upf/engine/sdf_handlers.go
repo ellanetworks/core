@@ -43,6 +43,14 @@ func updateFiltersRule(rule models.FilterRule) ebpf.SdfRule {
 
 // The caller holds filterMu until it has applied the index: a slot released in
 // between is reissued to the next policy.
+func policyFilterIndex(policyID string, spdr SPDRInfo, idx uint32) uint32 {
+	if policyID == models.EmergencyPolicyID && len(spdr.SDF) > 0 {
+		return ebpf.NoFilterIndex
+	}
+
+	return idx
+}
+
 func (conn *SessionEngine) resolveFilterIndexLocked(policyID string, direction models.Direction) uint32 {
 	if policyID == "" {
 		return ebpf.NoFilterIndex
@@ -86,6 +94,10 @@ func (conn *SessionEngine) UpdateFilters(_ context.Context, policyID string, dir
 // one if the pair has none, and points the matching PDRs at it. Caller holds
 // filterMu for writing.
 func (conn *SessionEngine) installFilter(policyID string, direction models.Direction, key string, rules []models.FilterRule) error {
+	if len(rules) > ebpf.MaxRulesPerFilter {
+		return fmt.Errorf("%d filter rules for policy %s, at most %d", len(rules), policyID, ebpf.MaxRulesPerFilter)
+	}
+
 	sdfRules := make([]ebpf.SdfRule, 0, len(rules))
 	for _, r := range rules {
 		sdfRules = append(sdfRules, updateFiltersRule(r))
@@ -181,7 +193,7 @@ func (conn *SessionEngine) propagateFilterIndex(policyID string, direction model
 			continue
 		}
 
-		if err := conn.applyFilterIndexToSession(session, isUplink, idx); err != nil {
+		if err := conn.applyFilterIndexToSession(session, policyID, isUplink, idx); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -192,7 +204,7 @@ func (conn *SessionEngine) propagateFilterIndex(policyID string, direction model
 // applyFilterIndexToSession updates FilterMapIndex on one session's matching
 // PDRs under its operation lock, so it cannot interleave with a modify or delete
 // of the same session.
-func (conn *SessionEngine) applyFilterIndexToSession(session *Session, isUplink bool, idx uint32) error {
+func (conn *SessionEngine) applyFilterIndexToSession(session *Session, policyID string, isUplink bool, idx uint32) error {
 	session.opMu.Lock()
 	defer session.opMu.Unlock()
 
@@ -208,7 +220,7 @@ func (conn *SessionEngine) applyFilterIndexToSession(session *Session, isUplink 
 			continue
 		}
 
-		spdrInfo.PdrInfo.FilterMapIndex = idx
+		spdrInfo.PdrInfo.FilterMapIndex = policyFilterIndex(policyID, spdrInfo, idx)
 		session.PutPDR(pdrID, spdrInfo)
 
 		if conn.BpfObjects != nil {

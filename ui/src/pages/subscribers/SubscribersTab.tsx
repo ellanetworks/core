@@ -16,6 +16,7 @@ import ClearIcon from "@mui/icons-material/Clear";
 import { useSnackbar } from "@/contexts/SnackbarContext";
 import { useTheme } from "@mui/material/styles";
 import { GridColDef, GridRenderCellParams } from "@mui/x-data-grid";
+import GridLink from "@/components/grid/GridLink";
 import EntityGrid from "@/components/grid/EntityGrid";
 import { Link } from "react-router-dom";
 import {
@@ -159,6 +160,16 @@ const SubscribersTab: React.FC = () => {
         headerName: "Profile",
         flex: 0.8,
         minWidth: 100,
+        renderCell: (params: GridRenderCellParams<APISubscriberSummary>) =>
+          params.row.profile_name ? (
+            <GridLink
+              to={`/profiles/${encodeURIComponent(params.row.profile_name)}`}
+            >
+              {params.row.profile_name}
+            </GridLink>
+          ) : (
+            "—"
+          ),
       },
       {
         field: "last_seen_radio",
@@ -254,7 +265,7 @@ const SubscribersTab: React.FC = () => {
     setHasSubscribers(unfilteredHasRows);
   }
 
-  const showSearch = appliedSearch !== "" || hasSubscribers;
+  const canSearch = appliedSearch !== "" || hasSubscribers;
 
   return (
     <Box sx={{ mt: 3 }}>
@@ -264,44 +275,43 @@ const SubscribersTab: React.FC = () => {
         description={descriptionText}
         variant="section"
         filters={
-          showSearch && (
-            <TextField
-              label="Search"
-              type="search"
-              placeholder="IMSI, MSISDN or description"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              size="small"
-              sx={{
-                minWidth: 260,
-                '& input[type="search"]::-webkit-search-cancel-button': {
-                  display: "none",
-                },
-              }}
-              slotProps={{
-                htmlInput: { maxLength: MAX_SEARCH_LENGTH },
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon fontSize="small" />
-                    </InputAdornment>
-                  ),
-                  endAdornment: searchInput ? (
-                    <InputAdornment position="end">
-                      <IconButton
-                        aria-label="Clear search"
-                        size="small"
-                        edge="end"
-                        onClick={() => setSearchInput("")}
-                      >
-                        <ClearIcon fontSize="small" />
-                      </IconButton>
-                    </InputAdornment>
-                  ) : null,
-                },
-              }}
-            />
-          )
+          <TextField
+            disabled={!canSearch}
+            label="Search"
+            type="search"
+            placeholder="IMSI, MSISDN or description"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            size="small"
+            sx={{
+              minWidth: 340,
+              '& input[type="search"]::-webkit-search-cancel-button': {
+                display: "none",
+              },
+            }}
+            slotProps={{
+              htmlInput: { maxLength: MAX_SEARCH_LENGTH },
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" />
+                  </InputAdornment>
+                ),
+                endAdornment: searchInput ? (
+                  <InputAdornment position="end">
+                    <IconButton
+                      aria-label="Clear search"
+                      size="small"
+                      edge="end"
+                      onClick={() => setSearchInput("")}
+                    >
+                      <ClearIcon fontSize="small" />
+                    </IconButton>
+                  </InputAdornment>
+                ) : null,
+              },
+            }}
+          />
         }
         action={
           canEdit && (

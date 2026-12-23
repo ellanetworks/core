@@ -56,8 +56,15 @@ type SMContext struct {
 	EstablishedAt time.Time
 	Dnn           string
 	Snssai        *models.Snssai
-	Tunnel        *UPTunnel
-	PolicyData    *Policy
+	Emergency     bool
+
+	ControlPlaneOnly bool
+
+	emergencyMedia           bool
+	emergencyInactivityTimer *time.Timer
+	emergencyInactivityGen   uint64
+	Tunnel                   *UPTunnel
+	PolicyData               *Policy
 
 	roamingHPLMN    models.PlmnID
 	hplmn           atomic.Pointer[hplmnBinding]
@@ -108,6 +115,7 @@ type SMContext struct {
 	unrecoverableRelease     bool
 	release                  *models.SessionReleaseRequest
 	activating               bool
+	reconcileDeferred        bool
 	userPlaneStale           bool
 	n1Released               bool
 	n2Released               bool

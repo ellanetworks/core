@@ -77,6 +77,10 @@ func (a *smfDBAdapter) ResolveDNN(ctx context.Context, dnn string) (smf.DNNStore
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "get data network failed")
 
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, fmt.Errorf("get data network: %w: %w", smf.ErrDNNNotFound, err)
+		}
+
 		return nil, fmt.Errorf("get data network: %w", err)
 	}
 
@@ -118,10 +122,9 @@ func (s *smfDNNStore) AllocateIP(ctx context.Context, imsi string, pduSessionID 
 		return netip.Addr{}, fmt.Errorf("resolve pool: %w", err)
 	}
 
-	// AllocateIPLease runs the SELECT-then-INSERT atomically on the
-	// leader inside leaderCaptureAndPropose's proposeMu, so concurrent
-	// allocations from any node serialise correctly. The legacy
-	// pre-pick-on-follower path is gone.
+	// AllocateIPLease runs the SELECT-then-INSERT atomically in the
+	// command's apply, so concurrent allocations from any node serialise
+	// in log order.
 	addr, err := s.a.db.AllocateIPLease(ctx, pool.ID, pool.IPVersion, imsi, int(pduSessionID), s.a.db.RaftID())
 	if err != nil {
 		span.RecordError(err)
@@ -353,6 +356,14 @@ func (a *smfUPFAdapter) UnregisterIPv6Session(_ context.Context, ulTEID uint32) 
 	return nil
 }
 
+func (a *smfUPFAdapter) InjectUplink(teid uint32, qfi uint8, s1u bool, packet []byte) error {
+	if a.upf == nil {
+		return errors.New("no UPF")
+	}
+
+	return a.upf.InjectUplink(teid, qfi, s1u, packet)
+}
+
 // ---------------------------------------------------------------------------
 // smfAMFAdapter adapts AMF methods to smf.AMFCallback.
 // ---------------------------------------------------------------------------
@@ -397,6 +408,26 @@ func (a *smfAMFAdapter) ReleaseEPSBearerIdentities(supi etsi.SUPI, pduSessionID 
 	a.amf.ReleaseEPSBearerIdentities(supi, pduSessionID, ref, ebis)
 }
 
+func (a *smfAMFAdapter) ExtendedNASTimers(supi etsi.SUPI) bool {
+	return a.amf.ExtendedNASTimers(supi)
+}
+
+func (a *smfAMFAdapter) NBIoT(supi etsi.SUPI) bool {
+	return a.amf.NBIoT(supi)
+}
+
+func (a *smfAMFAdapter) ControlPlaneOnly(supi etsi.SUPI) bool {
+	return a.amf.ControlPlaneOnly(supi)
+}
+
+func (a *smfAMFAdapter) PageForControlPlaneData(ctx context.Context, supi etsi.SUPI, pduSessionID uint8) error {
+	return a.amf.PageForControlPlaneData(ctx, supi, pduSessionID)
+}
+
+func (a *smfAMFAdapter) DeliverDownlinkData(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, packet []byte) error {
+	return a.amf.DeliverDownlinkData(ctx, supi, pduSessionID, packet)
+}
+
 func (a *smfAMFAdapter) ReleaseSession(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, n1Msg, n2Transfer []byte) error {
 	err := a.amf.ReleaseSessionMessage(ctx, supi, pduSessionID, n1Msg, n2Transfer)
 	if errors.Is(err, amfContext.ErrUENotReachable) {
@@ -425,8 +456,8 @@ func (a *smfAMFAdapter) N2TransferOrPage(ctx context.Context, supi etsi.SUPI, pd
 	})
 }
 
-func (a *smfAMFAdapter) SessionDropped(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, ref string, n2Transfer []byte) {
-	a.amf.SessionDropped(ctx, supi, pduSessionID, ref, n2Transfer)
+func (a *smfAMFAdapter) SMContextStatusNotifyRelease(ctx context.Context, supi etsi.SUPI, pduSessionID uint8, ref string, n2Transfer []byte) {
+	a.amf.SMContextStatusNotifyRelease(ctx, supi, pduSessionID, ref, n2Transfer)
 }
 
 type smfMMEAdapter struct {
@@ -451,6 +482,10 @@ func (a *smfMMEAdapter) ModifyDedicatedBearer(ctx context.Context, imsi string, 
 
 func (a *smfMMEAdapter) DeactivateDedicatedBearer(ctx context.Context, imsi string, ebi uint8, sgwTEID uint32) error {
 	return mmeReachability(a.MME.DeactivateDedicatedBearer(ctx, imsi, ebi, sgwTEID))
+}
+
+func (a *smfMMEAdapter) DeliverDownlinkData(ctx context.Context, imsi string, ebi uint8, packet []byte) error {
+	return a.MME.DeliverDownlinkData(ctx, imsi, ebi, packet)
 }
 
 func mmeReachability(err error) error {
@@ -494,7 +529,8 @@ func (s *smfDNNStore) Config(ctx context.Context, snssai models.Snssai) (smf.Dat
 		MTU:              uint16(s.dn.MTU),
 		IPv4Pool:         s.dn.IPv4Pool,
 		IPv6Pool:         s.dn.IPv6Pool,
-		IMS:              s.dn.IMS,
+		IMS:              s.dn.ServesIMS(),
+		Emergency:        s.dn.Emergency,
 		NAT:              forwarding.NAT,
 		LocalSwitch:      forwarding.LocalSwitch,
 		SliceDataNetwork: forwarding.Key(),
@@ -531,7 +567,7 @@ func (a *smfDBAdapter) sliceDataNetworkForwarding(ctx context.Context, snssai mo
 }
 
 func (a *smfDBAdapter) pcscfAddresses(ctx context.Context, dn *db.DataNetwork) ([]netip.Addr, error) {
-	if !dn.IMS {
+	if !dn.ServesIMS() {
 		return nil, nil
 	}
 

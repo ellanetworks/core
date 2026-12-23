@@ -50,8 +50,14 @@ func HandleInitialUEMessage(ctx context.Context, m *mme.MME, radio *mme.Radio, v
 		return
 	}
 
+	c.OpenedBy(ctx)
+
 	c.ServingTAI = msg.TAI
 	c.SetRRCEstablishmentCause(msg.RRCEstablishmentCause)
+	c.CEModeBSupported = msg.CEmodeBSupportIndicator != nil
+	c.CEModeBReported = true
+	c.EDTSession = msg.EDTSession != nil
+	c.NBIoT = m.NBIoTTAI(msg.TAI)
 
 	if msg.EUTRANCGI != nil {
 		c.UpdateLocation(*msg.EUTRANCGI, msg.TAI)
@@ -97,6 +103,13 @@ func HandleInitialUEMessage(ctx context.Context, m *mme.MME, radio *mme.Radio, v
 			logger.ENBUeS1apID(uint32(msg.ENBUES1APID)), logger.Cause(cause.String()))
 		c.SendDownlinkMessage(ctx, &eps.TrackingAreaUpdateReject{Cause: cause})
 
+		m.ReleaseAnsweredBareConn(ctx, c, mme.CauseNASUnspecified)
+
+		return
+	}
+
+	if initialEMMMessageIs(nas, eps.MsgControlPlaneServiceRequest) {
+		c.SendDownlinkMessage(ctx, &eps.ServiceReject{Cause: eps.EMMCauseUEIdentityCannotBeDerived})
 		m.ReleaseAnsweredBareConn(ctx, c, mme.CauseNASUnspecified)
 
 		return
@@ -149,6 +162,10 @@ func ownOldGUTIMTMSI(ctx context.Context, m *mme.MME, nas []byte) (uint32, bool)
 }
 
 func isTrackingAreaUpdate(nas []byte) bool {
+	return initialEMMMessageIs(nas, eps.MsgTrackingAreaUpdateRequest)
+}
+
+func initialEMMMessageIs(nas []byte, want eps.MessageType) bool {
 	if len(nas) < 2 {
 		return false
 	}
@@ -162,7 +179,7 @@ func isTrackingAreaUpdate(nas []byte) bool {
 
 	switch nas[0] >> 4 {
 	case uint8(eps.SHTPlain):
-	case uint8(eps.SHTIntegrityProtected):
+	case uint8(eps.SHTIntegrityProtected), uint8(eps.SHTIntegrityProtectedPartiallyCiphered):
 		if len(nas) < 6 {
 			return false
 		}
@@ -174,5 +191,5 @@ func isTrackingAreaUpdate(nas []byte) bool {
 
 	mt, err := eps.PeekMessageType(body)
 
-	return err == nil && mt == eps.MsgTrackingAreaUpdateRequest
+	return err == nil && mt == want
 }

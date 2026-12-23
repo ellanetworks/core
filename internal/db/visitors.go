@@ -24,6 +24,7 @@ const (
 	deleteUERegistrationsOfIMSISQL    = "DELETE FROM " + UERegistrationsTableName + " WHERE imsi==?"
 	deleteLeasesOfIMSISQL             = "DELETE FROM " + IPLeasesTableName + " WHERE imsi==?"
 	setVisitorDeregisteringSQL        = "UPDATE " + VisitorsTableName + " SET deregisterUntil=? WHERE imsi==?"
+	listVisitorPartnerNamesSQL        = "SELECT v.imsi, p.name" + visitorSource + " WHERE v.imsi IN (SELECT value FROM json_each(?))"
 	listVisitorRegistrationsOfNodeSQL = "SELECT imsi, type, nodeID, purged, version FROM " + UERegistrationsTableName + " WHERE nodeID==? AND purged==0 AND imsi IN (SELECT imsi FROM " + VisitorsTableName + ") ORDER BY imsi, type"
 )
 
@@ -114,7 +115,7 @@ type visitorMSISDNPayload struct {
 	Msisdn string `json:"msisdn"`
 }
 
-var opSetVisitorMSISDN = registerChangesetOp("SetVisitorMSISDN", (*Database).applySetVisitorMSISDN, RequireSchema(roamingSchema))
+var opSetVisitorMSISDN = registerChangesetOp("SetVisitorMSISDN", (*Database).applySetVisitorMSISDN)
 
 func (db *Database) GetSubscriberOrVisitor(ctx context.Context, imsi string) (_ *Subscriber, err error) {
 	ctx, finish := startDBQueryNamed(ctx, "SELECT "+VisitorsTableName+" (subscriber or visitor)", VisitorsTableName, "SELECT")
@@ -127,10 +128,6 @@ func (db *Database) GetSubscriberOrVisitor(ctx context.Context, imsi string) (_ 
 
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("query failed: %w", err)
-	}
-
-	if !db.appliedSchemaAtLeast(ctx, roamingSchema) {
-		return nil, ErrNotFound
 	}
 
 	visitor, err := db.getVisitor(ctx, db.reader(), imsi)
@@ -147,20 +144,45 @@ func (db *Database) GetVisitor(ctx context.Context, imsi string) (_ *Visitor, er
 	ctx, finish := startDBQueryNamed(ctx, "SELECT "+VisitorsTableName+" (visitor)", VisitorsTableName, "SELECT")
 	defer func() { finish(err) }()
 
-	if !db.appliedSchemaAtLeast(ctx, roamingSchema) {
-		return nil, ErrNotFound
+	return db.getVisitor(ctx, db.reader(), imsi)
+}
+
+type visitorPartnerName struct {
+	imsi    string
+	partner string
+}
+
+func (db *Database) VisitorPartnerNames(ctx context.Context, imsis []string) (_ map[string]string, err error) {
+	names := make(map[string]string)
+
+	if len(imsis) == 0 {
+		return names, nil
 	}
 
-	return db.getVisitor(ctx, db.reader(), imsi)
+	ctx, finish := startDBQueryNamed(ctx, "SELECT "+VisitorsTableName+" (partner names)", VisitorsTableName, "SELECT")
+	defer func() { finish(err) }()
+
+	rows, err := queryAll(ctx, db.reader(), listVisitorPartnerNamesSQL, func(row scanner) (visitorPartnerName, error) {
+		var v visitorPartnerName
+
+		err := row.Scan(&v.imsi, &v.partner)
+
+		return v, err
+	}, jsonArray(imsis))
+	if err != nil {
+		return nil, fmt.Errorf("query failed: %w", err)
+	}
+
+	for _, v := range rows {
+		names[v.imsi] = v.partner
+	}
+
+	return names, nil
 }
 
 func (db *Database) ListVisitorsPage(ctx context.Context, filters *VisitorFilters, page int, perPage int) (_ []Visitor, _ int, err error) {
 	ctx, finish := startDBQueryNamed(ctx, "SELECT "+VisitorsTableName+" (paged)", VisitorsTableName, "SELECT")
 	defer func() { finish(err) }()
-
-	if !db.appliedSchemaAtLeast(ctx, roamingSchema) {
-		return nil, 0, nil
-	}
 
 	filterArgs := filters.args()
 
@@ -223,10 +245,6 @@ func (db *Database) SetVisitorMSISDN(ctx context.Context, imsi, msisdn string) (
 }
 
 func (db *Database) ListVisitorRegistrationsOfNode(ctx context.Context, nodeID string) ([]UERegistration, error) {
-	if !db.appliedSchemaAtLeast(ctx, roamingSchema) {
-		return nil, nil
-	}
-
 	regs, err := queryAll(ctx, db.reader(), listVisitorRegistrationsOfNodeSQL, scanUERegistration, nodeID)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
@@ -258,10 +276,6 @@ func (db *Database) imsiKnown(ctx context.Context, imsi string) (bool, error) {
 		return false, fmt.Errorf("query failed: %w", err)
 	}
 
-	if !db.appliedSchemaAtLeast(ctx, roamingSchema) {
-		return false, nil
-	}
-
 	if _, err := db.getVisitor(ctx, db.runner(ctx), imsi); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return false, nil
@@ -291,7 +305,7 @@ func (db *Database) applyRegisterVisitorUE(ctx context.Context, p *registerVisit
 }
 
 func (db *Database) insertVisitorIfAbsent(ctx context.Context, imsi string, partner *RoamingPartner) error {
-	now := time.Now()
+	now := applyTime(ctx)
 
 	existing, err := db.getVisitor(ctx, db.runner(ctx), imsi)
 
@@ -325,13 +339,13 @@ func (db *Database) insertVisitorIfAbsent(ctx context.Context, imsi string, part
 		return err
 	}
 
-	visitor := Visitor{Imsi: imsi, PartnerID: partner.ID, Since: time.Now().Unix()}
+	visitor := Visitor{Imsi: imsi, PartnerID: partner.ID, Since: now.Unix()}
 
 	if _, err := db.runner(ctx).ExecContext(ctx, insertVisitorSQL, visitor.Imsi, visitor.PartnerID, visitor.Msisdn, visitor.Since); err != nil {
 		return fmt.Errorf("insert visitor: %w", err)
 	}
 
-	return nil
+	return db.addSubscriberCount(ctx, 1)
 }
 
 func (db *Database) applySetVisitorMSISDN(ctx context.Context, p *visitorMSISDNPayload) (any, error) {
@@ -380,6 +394,10 @@ func (db *Database) deleteVisitorIfUnregistered(ctx context.Context, imsi string
 
 	if deleted == 0 {
 		return nil
+	}
+
+	if err := db.addSubscriberCount(ctx, -deleted); err != nil {
+		return err
 	}
 
 	return db.deleteIMSIState(ctx, imsi)

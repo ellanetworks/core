@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ellanetworks/core/internal/dbwriter"
@@ -16,180 +17,17 @@ import (
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/pki"
 	ellaraft "github.com/ellanetworks/core/internal/raft"
-	"github.com/google/uuid"
 	hraft "github.com/hashicorp/raft"
 	"go.uber.org/zap"
 )
 
-func applyIntent[P any](ctx context.Context, db *Database, cmd *ellaraft.Command, apply func(*Database, context.Context, *P) error) (any, error) {
-	if err := db.assertAppliedSchema(ctx, intentMinSchemaForCmd(cmd.Type), cmd.Type.String()); err != nil {
-		return nil, err
-	}
-
-	payload, err := unmarshalPayload[P](cmd.Payload)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := apply(db, ctx, payload); err != nil {
-		return nil, err
-	}
-
-	db.publishOpTopics(topicsForIntentCmd(cmd.Type))
-
-	return nil, nil
-}
-
-func (db *Database) applyChangesetBatchCommand(ctx context.Context, cmd *ellaraft.Command, logIndex, logTerm uint64) error {
-	if err := db.assertAppliedSchema(ctx, changesetBatchMinSchema, cmd.Type.String()); err != nil {
-		return err
-	}
-
-	payload, err := unmarshalPayload[changesetBatchPayload](cmd.Payload)
-	if err != nil {
-		return err
-	}
-
-	for _, e := range payload.Entries {
-		if err := db.assertAppliedSchema(ctx, e.RequiredSchema, fmt.Sprintf("changeset %q", e.Operation)); err != nil {
-			return err
-		}
-	}
-
-	if err := db.assertCapturedSchema(ctx, payload.CapturedSchema, cmd.Type.String()); err != nil {
-		return err
-	}
-
-	if err := db.applyChangesetBatch(ctx, payload, logIndex, logTerm); err != nil {
-		return err
-	}
-
-	topics := make(map[Topic]struct{})
-	migrationCheck := false
-
-	for _, e := range payload.Entries {
-		if e.Operation == "UpsertClusterMember" {
-			migrationCheck = true
-		}
-
-		for _, t := range topicsForChangesetOp(e.Operation) {
-			topics[t] = struct{}{}
-		}
-	}
-
-	if migrationCheck {
-		db.signalMigrationCheck()
-	}
-
-	unique := make([]Topic, 0, len(topics))
-	for t := range topics {
-		unique = append(unique, t)
-	}
-
-	db.publishOpTopics(unique)
-
-	return nil
-}
-
 // Compile-time check that *Database implements ellaraft.Applier.
 var _ ellaraft.Applier = (*Database)(nil)
 
-// ApplyCommand dispatches a Raft command to its applyX method on
-// every node. assertAppliedSchema gates each dispatch on the
-// per-command minSchema (RequiredSchema for CmdChangeset, intent op
-// minSchema for the rest); a violation returns an error and the FSM
-// panics, matching the contract for any other apply failure. The gate
-// is defensive — Raft applies in log order and the leader proposes
-// CmdMigrateShared(N) before any v=N op, so it only fires on leader
-// misbehavior or skip-version upgrades (already a non-goal).
+var errPreCommandEntry = errors.New("this log entry predates replicated commands (Ella Core v1.23); upgrade every node to v1.23 before upgrading to this version")
+
 func (db *Database) ApplyCommand(ctx context.Context, cmd *ellaraft.Command, logIndex, logTerm uint64) (any, error) {
 	switch cmd.Type {
-	case ellaraft.CmdChangeset:
-		payload, err := unmarshalPayload[bytesPayload](cmd.Payload)
-		if err != nil {
-			return nil, err
-		}
-
-		if err := db.assertAppliedSchema(ctx, payload.RequiredSchema, fmt.Sprintf("changeset %q", payload.Operation)); err != nil {
-			return nil, err
-		}
-
-		if err := db.assertCapturedSchema(ctx, payload.CapturedSchema, fmt.Sprintf("changeset %q", payload.Operation)); err != nil {
-			return nil, err
-		}
-
-		applyErr := db.applyChangeset(ctx, payload, logIndex, logTerm)
-		if applyErr == nil {
-			if payload.Operation == "UpsertClusterMember" {
-				db.signalMigrationCheck()
-			}
-
-			db.publishOpTopics(topicsForChangesetOp(payload.Operation))
-		}
-
-		return nil, applyErr
-
-	case ellaraft.CmdChangesetBatch:
-		return nil, db.applyChangesetBatchCommand(ctx, cmd, logIndex, logTerm)
-
-	case ellaraft.CmdDeleteOldAuditLogs:
-		return nil, nil
-
-	case ellaraft.CmdDeleteOldDailyUsage:
-		if err := db.assertAppliedSchema(ctx, intentMinSchemaForCmd(cmd.Type), cmd.Type.String()); err != nil {
-			return nil, err
-		}
-
-		payload, err := unmarshalPayload[int64Payload](cmd.Payload)
-		if err != nil {
-			return nil, err
-		}
-
-		applyErr := db.applyDeleteOldDailyUsage(ctx, payload)
-		if applyErr == nil {
-			db.publishOpTopics(topicsForIntentCmd(cmd.Type))
-		}
-
-		return nil, applyErr
-
-	case ellaraft.CmdDeleteAllDynamicLeases:
-		if err := db.assertAppliedSchema(ctx, intentMinSchemaForCmd(cmd.Type), cmd.Type.String()); err != nil {
-			return nil, err
-		}
-
-		applyErr := db.applyDeleteAllDynamicLeases(ctx)
-		if applyErr == nil {
-			db.publishOpTopics(topicsForIntentCmd(cmd.Type))
-		}
-
-		return nil, applyErr
-
-	case ellaraft.CmdDeleteExpiredSessions:
-		if err := db.assertAppliedSchema(ctx, intentMinSchemaForCmd(cmd.Type), cmd.Type.String()); err != nil {
-			return nil, err
-		}
-
-		payload, err := unmarshalPayload[int64Payload](cmd.Payload)
-		if err != nil {
-			return nil, err
-		}
-
-		result, applyErr := db.applyDeleteExpiredSessions(ctx, payload)
-		if applyErr == nil {
-			db.publishOpTopics(topicsForIntentCmd(cmd.Type))
-		}
-
-		return result, applyErr
-
-	case ellaraft.CmdRotateJWTSecret:
-		return applyIntent(ctx, db, cmd, (*Database).applyRotateJWTSecret)
-
-	case ellaraft.CmdPutCellPosition:
-		return applyIntent(ctx, db, cmd, (*Database).applyPutCellPosition)
-
-	case ellaraft.CmdDeleteCellPosition:
-		return applyIntent(ctx, db, cmd, (*Database).applyDeleteCellPosition)
-
 	case ellaraft.CmdMigrateShared:
 		payload, err := unmarshalPayload[migrateSharedPayload](cmd.Payload)
 		if err != nil {
@@ -208,6 +46,11 @@ func (db *Database) ApplyCommand(ctx context.Context, cmd *ellaraft.Command, log
 
 		return result, applyErr
 
+	case ellaraft.CmdChangeset, ellaraft.CmdChangesetBatch, ellaraft.CmdDeleteOldAuditLogs, ellaraft.CmdDeleteOldDailyUsage,
+		ellaraft.CmdDeleteAllDynamicLeases, ellaraft.CmdDeleteExpiredSessions, ellaraft.CmdRotateJWTSecret,
+		ellaraft.CmdPutCellPosition, ellaraft.CmdDeleteCellPosition:
+		return nil, fmt.Errorf("%s at index %d: %w", cmd.Type, logIndex, errPreCommandEntry)
+
 	default:
 		return nil, fmt.Errorf("unknown command type: %s", cmd.Type)
 	}
@@ -215,13 +58,17 @@ func (db *Database) ApplyCommand(ctx context.Context, cmd *ellaraft.Command, log
 
 // publishOpTopics fans out wakeup events for every topic an op
 // declared via AffectsTopic. Safe to call with a nil/empty slice.
-func (db *Database) publishOpTopics(topics []Topic) {
+func (db *Database) publishOpTopics(topics []Topic, index uint64) {
+	if slices.Contains(topics, TopicEncryption) {
+		db.encryption.invalidate()
+	}
+
 	if db.changefeed == nil || len(topics) == 0 {
 		return
 	}
 
 	for _, t := range topics {
-		db.changefeed.Publish(t)
+		db.changefeed.Publish(t, index)
 	}
 }
 
@@ -266,13 +113,24 @@ func (db *Database) Reopen(ctx context.Context) error {
 
 	db.connector.retireConnections()
 	db.readConnector.retireConnections()
+	db.forgetPurge()
 
 	if err := db.refreshAppliedSchema(ctx); err != nil {
 		return fmt.Errorf("refresh applied-schema cache after reopen: %w", err)
 	}
 
+	if err := db.loadAppliedLeaderTime(ctx); err != nil {
+		return err
+	}
+
 	if db.changefeed != nil {
-		db.changefeed.PublishAll()
+		var lastApplied uint64
+
+		if err := sqlConn.QueryRowContext(ctx, "SELECT lastApplied FROM fsm_state WHERE id = 1").Scan(&lastApplied); err != nil {
+			return fmt.Errorf("read lastApplied after reopen: %w", err)
+		}
+
+		db.changefeed.PublishAll(lastApplied)
 	}
 
 	db.signalMigrationCheck()
@@ -307,19 +165,7 @@ type (
 		Value bool `json:"value"`
 	}
 	bytesPayload struct {
-		Value          []byte `json:"value"`
-		Operation      string `json:"operation,omitempty"`
-		RequiredSchema int    `json:"requiredSchema,omitempty"`
-		CapturedSchema int    `json:"capturedSchema,omitempty"`
-	}
-	changesetBatchEntry struct {
-		Value          []byte `json:"value"`
-		Operation      string `json:"operation"`
-		RequiredSchema int    `json:"requiredSchema,omitempty"`
-	}
-	changesetBatchPayload struct {
-		Entries        []changesetBatchEntry `json:"entries"`
-		CapturedSchema int                   `json:"capturedSchema,omitempty"`
+		Value []byte `json:"value"`
 	}
 	auditLogPayload struct {
 		ID        string `json:"id"`
@@ -336,11 +182,6 @@ type (
 		NAT           *bool `json:"nat,omitempty"`
 	}
 )
-
-// proposeChangeset and proposeIntent were removed in favour of the typed-op
-// dispatch layer (internal/db/operations.go, operations_register.go). Every
-// replicated write now goes through a registered ChangesetOp or intentOp,
-// which handles leader capture + propose or follower forwarding.
 
 // isTransientRaftErr reports whether a Raft apply error is transient —
 // the caller should retry or surface a 503.
@@ -391,23 +232,45 @@ func (db *Database) checkMSISDNAvailable(ctx context.Context, s *Subscriber) err
 }
 
 func (db *Database) applyCreateSubscriber(ctx context.Context, s *Subscriber) (any, error) {
+	return db.createSubscriber(ctx, &createSubscriberPayload{Subscriber: *s})
+}
+
+func (db *Database) applyCreateSubscriberEncrypted(ctx context.Context, p *createSubscriberPayload) (any, error) {
+	if err := requireKeyring(ctx, db.runner(ctx)); err != nil {
+		return nil, err
+	}
+
+	return db.createSubscriber(ctx, p)
+}
+
+func (db *Database) createSubscriber(ctx context.Context, p *createSubscriberPayload) (any, error) {
+	s := &p.Subscriber
+
 	if err := db.checkMSISDNAvailable(ctx, s); err != nil {
 		return nil, err
 	}
 
-	if db.appliedSchemaAtLeast(ctx, roamingSchema) {
-		if _, err := db.getVisitor(ctx, db.runner(ctx), s.Imsi); err == nil {
-			return nil, fmt.Errorf("%w: IMSI %s is a visitor", ErrAlreadyExists, s.Imsi)
-		} else if !errors.Is(err, ErrNotFound) {
-			return nil, err
-		}
+	if _, err := db.getVisitor(ctx, db.runner(ctx), s.Imsi); err == nil {
+		return nil, fmt.Errorf("%w: IMSI %s is a visitor", ErrAlreadyExists, s.Imsi)
+	} else if !errors.Is(err, ErrNotFound) {
+		return nil, err
 	}
 
 	if err := db.checkSubscriberCapacity(ctx); err != nil {
 		return nil, err
 	}
 
-	_, err := db.runner(ctx).ExecContext(ctx, createSubscriberSQL, s.ID, s.Imsi, s.SequenceNumber, s.PermanentKey, s.Opc, s.ProfileID, s.Description, s.Msisdn)
+	k, err := storedText(ctx, db.runner(ctx), s.PermanentKey, p.SealedPermanentKey, permanentKeyColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	opc, err := storedText(ctx, db.runner(ctx), s.Opc, p.SealedOpc, opcColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = db.runner(ctx).ExecContext(ctx, createSubscriberSQL, s.ID, s.Imsi, s.SequenceNumber, k, opc, s.ProfileID, s.Description, s.Msisdn)
 	if err != nil {
 		if isUniqueNameError(err) {
 			return nil, ErrAlreadyExists
@@ -416,7 +279,7 @@ func (db *Database) applyCreateSubscriber(ctx context.Context, s *Subscriber) (a
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
-	return nil, nil
+	return nil, db.addSubscriberCount(ctx, 1)
 }
 
 func (db *Database) applyUpdateSubscriberProfile(ctx context.Context, s *Subscriber) (any, error) {
@@ -474,8 +337,8 @@ func (db *Database) applyDeleteSubscriber(ctx context.Context, p *stringPayload)
 		return nil, ErrNotFound
 	}
 
-	if !db.appliedSchemaAtLeast(ctx, roamingSchema) {
-		return nil, nil
+	if err := db.addSubscriberCount(ctx, -rowsAffected); err != nil {
+		return nil, err
 	}
 
 	if err := db.deleteIMSIState(ctx, p.Value); err != nil {
@@ -498,18 +361,12 @@ func (db *Database) requireKnownIMSI(ctx context.Context, imsi string) error {
 	return nil
 }
 
-func (db *Database) incrementDailyUsageQuery(ctx context.Context, du *DailyUsage) (string, []any) {
-	if !db.appliedSchemaAtLeast(ctx, roamingSchema) {
-		return incrementDailyUsagePreV27SQL, []any{du.EpochDay, du.IMSI, du.BytesUplink, du.BytesDownlink, du.BytesUplink, du.BytesDownlink}
-	}
-
-	return incrementDailyUsageSQL, []any{du.EpochDay, du.IMSI, du.Mcc, du.Mnc, du.BytesUplink, du.BytesDownlink}
+func incrementDailyUsageArgs(du *DailyUsage) []any {
+	return []any{du.EpochDay, du.IMSI, du.Mcc, du.Mnc, du.BytesUplink, du.BytesDownlink}
 }
 
 func (db *Database) applyIncrementDailyUsage(ctx context.Context, du *DailyUsage) (any, error) {
-	query, args := db.incrementDailyUsageQuery(ctx, du)
-
-	_, err := db.runner(ctx).ExecContext(ctx, query, args...)
+	_, err := db.runner(ctx).ExecContext(ctx, incrementDailyUsageSQL, incrementDailyUsageArgs(du)...)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
@@ -523,9 +380,7 @@ func (db *Database) applyIncrementDailyUsageBatch(ctx context.Context, batch *Da
 	runner := db.runner(ctx)
 
 	for i := range batch.Rows {
-		query, args := db.incrementDailyUsageQuery(ctx, &batch.Rows[i])
-
-		_, err := runner.ExecContext(ctx, query, args...)
+		_, err := runner.ExecContext(ctx, incrementDailyUsageSQL, incrementDailyUsageArgs(&batch.Rows[i])...)
 		if err == nil {
 			continue
 		}
@@ -554,12 +409,7 @@ func (db *Database) applyClearDailyUsage(ctx context.Context) error {
 }
 
 func (db *Database) applyDeleteOldDailyUsage(ctx context.Context, p *int64Payload) error {
-	query := deleteOldDailyUsageSQL
-	if !db.appliedSchemaAtLeast(ctx, roamingSchema) {
-		query = deleteOldDailyUsagePreV27SQL
-	}
-
-	_, err := db.runner(ctx).ExecContext(ctx, query, p.Value)
+	_, err := db.runner(ctx).ExecContext(ctx, deleteOldDailyUsageSQL, p.Value)
 	if err != nil {
 		return fmt.Errorf("query failed: %w", err)
 	}
@@ -572,16 +422,14 @@ func (db *Database) applyCreateLease(ctx context.Context, lease *IPLease) (any, 
 		return nil, err
 	}
 
-	if lease.ID == "" {
-		id, err := uuid.NewV7()
-		if err != nil {
-			return nil, fmt.Errorf("generate lease id: %w", err)
-		}
-
-		lease.ID = id.String()
+	id, err := payloadID(ctx, lease.ID, "lease")
+	if err != nil {
+		return nil, err
 	}
 
-	_, err := db.runner(ctx).ExecContext(ctx, createLeaseSQL, lease.ID, lease.PoolID, lease.PoolType, lease.AddressBin, lease.IMSI, lease.SessionID, lease.Type, lease.CreatedAt, lease.NodeID)
+	lease.ID = id
+
+	_, err = db.runner(ctx).ExecContext(ctx, createLeaseSQL, lease.ID, lease.PoolID, lease.PoolType, lease.AddressBin, lease.IMSI, lease.SessionID, lease.Type, lease.CreatedAt, lease.NodeID)
 	if err != nil {
 		if isUniqueNameError(err) {
 			return nil, ErrAlreadyExists
@@ -639,8 +487,8 @@ func (db *Database) applyUpdateLeaseNode(ctx context.Context, lease *IPLease) (a
 }
 
 // applyCreateStaticLease inserts an admin-pinned reservation. The
-// SELECT-then-INSERT runs under proposeMu, so the one-per-(imsi, pool,
-// family) check is race-free; a duplicate address is caught by
+// SELECT-then-INSERT runs in the command's apply, in log order, so the
+// one-per-(imsi, pool, family) check is race-free; a duplicate address is caught by
 // UNIQUE(poolID, addressBin).
 func (db *Database) applyCreateStaticLease(ctx context.Context, lease *IPLease) (any, error) {
 	if _, err := db.getOwnSubscriber(ctx, db.runner(ctx), lease.IMSI); err != nil {
@@ -663,7 +511,7 @@ func (db *Database) applyCreateStaticLease(ctx context.Context, lease *IPLease) 
 	lease.Type = "static"
 	lease.SessionID = nil
 	lease.NodeID = ""
-	lease.CreatedAt = time.Now().Unix()
+	lease.CreatedAt = applyTime(ctx).Unix()
 
 	return db.applyCreateLease(ctx, lease)
 }
@@ -722,7 +570,7 @@ type releaseIPLeasePayload struct {
 
 func (db *Database) applyReleaseIPLease(ctx context.Context, p *releaseIPLeasePayload) (any, error) {
 	if p.IMSI == "" {
-		return nil, fmt.Errorf("IMSI required")
+		return nil, invalidCommand(errors.New("IMSI required"))
 	}
 
 	sessionID := p.SessionID
@@ -762,41 +610,39 @@ func (db *Database) applyReleaseIPLease(ctx context.Context, p *releaseIPLeasePa
 
 // allocateIPLeasePayload is the wire payload for AllocateIPLease. The
 // caller does not pre-resolve the address — that is the whole point of
-// this op. The leader's apply function picks the address atomically
-// inside leaderCaptureAndPropose's proposeMu.
+// this op. The apply function picks the address atomically, in log order.
 type allocateIPLeasePayload struct {
 	PoolID    string     `json:"poolId"`
 	PoolType  string     `json:"poolType"`
 	IMSI      string     `json:"imsi"`
 	SessionID int        `json:"sessionId"`
 	NodeID    pki.NodeID `json:"nodeId"`
+	LeaseID   string     `json:"leaseId,omitempty"`
 }
 
 // applyAllocateIPLease atomically resolves an IP for (poolID, IMSI,
-// sessionID, nodeID) and inserts the lease. Runs under
-// leaderCaptureAndPropose's proposeMu and inside captureChangeset's
-// pinned connection, so the scan for a free address and the
-// INSERT are serialised against every other replicated write — no
-// other allocation can race in between.
+// sessionID, nodeID) and inserts the lease. Runs in the command's apply on
+// the pinned connection, so the scan for a free address and the INSERT are
+// serialised against every other replicated write — no other allocation
+// can race in between.
 //
 // Every query and write goes through db.runner(ctx) so they target the
-// pinned SQLite connection set up by applyWithPinnedConn. Calling the
-// public DB methods (GetDataNetworkByID, GetLeaseBySession, etc.) here
-// would dispatch to the reader pool, which cannot see the capture's
-// uncommitted writes.
+// pinned SQLite connection of the apply. Calling the public DB methods
+// (GetDataNetworkByID, GetLeaseBySession, etc.) here would dispatch to the
+// reader pool, which cannot see the apply's uncommitted writes.
 func (db *Database) applyAllocateIPLease(ctx context.Context, p *allocateIPLeasePayload) (any, error) {
 	if p.IMSI == "" {
-		return nil, fmt.Errorf("IMSI required")
+		return nil, invalidCommand(errors.New("IMSI required"))
 	}
 
 	runner := db.runner(ctx)
 
 	// Resolve the pool's CIDR. Inlined query against the pinned runner;
 	// see function comment.
-	dn, err := scanDataNetwork(db.runner(ctx).QueryRowContext(ctx, getDataNetworkByIDSQL, p.PoolID))
+	dn, err := scanDataNetwork(db.runner(ctx).QueryRowContext(ctx, db.dataNetworkSQL(getDataNetworkByIDSQL), p.PoolID))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("data network %s not found", p.PoolID)
+			return nil, invalidCommand(fmt.Errorf("data network %s not found", p.PoolID))
 		}
 
 		return nil, fmt.Errorf("get data network %s: %w", p.PoolID, err)
@@ -808,12 +654,12 @@ func (db *Database) applyAllocateIPLease(ctx context.Context, p *allocateIPLease
 	case "ipv6":
 		pool, err = ipam.NewPool6(dn.ID, dn.IPv6Pool, 64)
 		if err != nil {
-			return nil, fmt.Errorf("parse ipv6 pool %q: %w", dn.IPv6Pool, err)
+			return nil, invalidCommand(fmt.Errorf("parse ipv6 pool %q: %w", dn.IPv6Pool, err))
 		}
 	default:
 		pool, err = ipam.NewPool(dn.ID, dn.IPv4Pool)
 		if err != nil {
-			return nil, fmt.Errorf("parse pool %q: %w", dn.IPv4Pool, err)
+			return nil, invalidCommand(fmt.Errorf("parse pool %q: %w", dn.IPv4Pool, err))
 		}
 	}
 
@@ -882,16 +728,22 @@ func (db *Database) applyAllocateIPLease(ctx context.Context, p *allocateIPLease
 		return nil, err
 	}
 
+	leaseID, err := payloadID(ctx, p.LeaseID, "lease")
+	if err != nil {
+		return nil, err
+	}
+
 	addr := pool.AddressAtOffset(offset)
 	bin := addr.As16()
 	lease := &IPLease{
+		ID:         leaseID,
 		PoolID:     p.PoolID,
 		PoolType:   p.PoolType,
 		AddressBin: bin[:],
 		IMSI:       p.IMSI,
 		SessionID:  &sessionID,
 		Type:       "dynamic",
-		CreatedAt:  time.Now().Unix(),
+		CreatedAt:  applyTime(ctx).Unix(),
 		NodeID:     string(p.NodeID),
 	}
 
@@ -907,7 +759,12 @@ func (db *Database) findFreeLeaseOffset(ctx context.Context, runner querier, poo
 	last := first + pool.Size() - 1
 	start := first
 
-	newest, err := scanLeaseAddress(runner.QueryRowContext(ctx, getNewestLeaseInPoolSQL, pool.ID, poolType))
+	newestSQL := getNewestLeaseInPoolSQL
+	if _, ok := applyInfoFrom(ctx); ok {
+		newestSQL = getLatestLeaseInPoolSQL
+	}
+
+	newest, err := scanLeaseAddress(runner.QueryRowContext(ctx, newestSQL, pool.ID, poolType))
 	switch {
 	case err == nil:
 		if offset := pool.OffsetOf(newest.Address()); offset >= first && offset < last {
@@ -987,78 +844,6 @@ func (db *Database) applyInsertAuditLog(ctx context.Context, p *auditLogPayload)
 
 	if _, err := db.runner(ctx).ExecContext(ctx, insertAuditLogSQL, log.ID, log.Timestamp, log.Level, log.Actor, log.Action, log.IP, log.Details); err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
-	}
-
-	return nil, nil
-}
-
-func (db *Database) applyCreateUser(ctx context.Context, u *User) (any, error) {
-	res, err := db.runner(ctx).ExecContext(ctx, createUserSQL, u.ID, u.Email, u.RoleID, u.HashedPassword)
-	if err != nil {
-		if isUniqueNameError(err) {
-			return nil, ErrAlreadyExists
-		}
-
-		return nil, fmt.Errorf("query failed: %w", err)
-	}
-
-	id, err := res.LastInsertId()
-	if err != nil {
-		return nil, fmt.Errorf("last insert id: %w", err)
-	}
-
-	return id, nil
-}
-
-func (db *Database) applyUpdateUser(ctx context.Context, u *User) (any, error) {
-	res, err := db.runner(ctx).ExecContext(ctx, editUserSQL, u.RoleID, u.Email)
-	if err != nil {
-		return nil, fmt.Errorf("query failed: %w", err)
-	}
-
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return nil, fmt.Errorf("rows affected: %w", err)
-	}
-
-	if rowsAffected == 0 {
-		return nil, ErrNotFound
-	}
-
-	return nil, nil
-}
-
-func (db *Database) applyUpdateUserPassword(ctx context.Context, u *User) (any, error) {
-	res, err := db.runner(ctx).ExecContext(ctx, editUserPasswordSQL, u.HashedPassword, u.Email)
-	if err != nil {
-		return nil, fmt.Errorf("query failed: %w", err)
-	}
-
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return nil, fmt.Errorf("rows affected: %w", err)
-	}
-
-	if rowsAffected == 0 {
-		return nil, ErrNotFound
-	}
-
-	return nil, nil
-}
-
-func (db *Database) applyDeleteUser(ctx context.Context, p *stringPayload) (any, error) {
-	res, err := db.runner(ctx).ExecContext(ctx, deleteUserSQL, p.Value)
-	if err != nil {
-		return nil, fmt.Errorf("query failed: %w", err)
-	}
-
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return nil, fmt.Errorf("rows affected: %w", err)
-	}
-
-	if rowsAffected == 0 {
-		return nil, ErrNotFound
 	}
 
 	return nil, nil
@@ -1251,15 +1036,20 @@ func (db *Database) applyDeleteNetworkSlice(ctx context.Context, p *stringPayloa
 }
 
 func (db *Database) applyCreateDataNetwork(ctx context.Context, dn *DataNetwork) (any, error) {
-	current, err := db.dataNetworkSchemaCurrent(ctx, dn)
-	if err != nil {
-		return nil, err
-	}
+	return db.insertDataNetwork(ctx, createDataNetworkSQL, dn.ID, dn.Name, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS, dn.Emergency)
+}
 
-	query, args := createDataNetworkQuery(dn, current)
+func (db *Database) applyCreateDataNetworkV31(ctx context.Context, dn *dataNetworkV31) (any, error) {
+	return db.insertDataNetwork(ctx, createDataNetworkV31SQL, dn.ID, dn.Name, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS)
+}
 
-	_, err = db.runner(ctx).ExecContext(ctx, query, args...)
+func (db *Database) insertDataNetwork(ctx context.Context, query string, args ...any) (any, error) {
+	_, err := db.runner(ctx).ExecContext(ctx, query, args...)
 	if err != nil {
+		if isOneEmergencyError(err) {
+			return nil, ErrEmergencyDataNetworkExists
+		}
+
 		if isUniqueNameError(err) {
 			return nil, ErrAlreadyExists
 		}
@@ -1271,15 +1061,20 @@ func (db *Database) applyCreateDataNetwork(ctx context.Context, dn *DataNetwork)
 }
 
 func (db *Database) applyUpdateDataNetwork(ctx context.Context, dn *DataNetwork) (any, error) {
-	current, err := db.dataNetworkSchemaCurrent(ctx, dn)
-	if err != nil {
-		return nil, err
-	}
+	return db.editDataNetwork(ctx, editDataNetworkSQL, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS, dn.Emergency, dn.Name)
+}
 
-	query, args := editDataNetworkQuery(dn, current)
+func (db *Database) applyUpdateDataNetworkV31(ctx context.Context, dn *dataNetworkV31) (any, error) {
+	return db.editDataNetwork(ctx, editDataNetworkV31SQL, dn.IPv4Pool, dn.IPv6Pool, dn.DNS, dn.MTU, dn.IMS, dn.Name)
+}
 
+func (db *Database) editDataNetwork(ctx context.Context, query string, args ...any) (any, error) {
 	res, err := db.runner(ctx).ExecContext(ctx, query, args...)
 	if err != nil {
+		if isOneEmergencyError(err) {
+			return nil, ErrEmergencyDataNetworkExists
+		}
+
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
@@ -1320,14 +1115,7 @@ func (db *Database) applyDeleteDataNetwork(ctx context.Context, p *stringPayload
 func (db *Database) applyCreatePolicy(ctx context.Context, p *Policy) (any, error) {
 	p.defaultPreemption()
 
-	current, err := db.policySchemaCurrent(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-
-	query, args := createPolicyQuery(p, current)
-
-	_, err = db.runner(ctx).ExecContext(ctx, query, args...)
+	_, err := db.runner(ctx).ExecContext(ctx, createPolicySQL, createPolicyArgs(p)...)
 	if err != nil {
 		if isUniqueNameError(err) {
 			return nil, ErrAlreadyExists
@@ -1356,14 +1144,7 @@ func (db *Database) applySetDefaultPolicy(ctx context.Context, p *Policy) (any, 
 func (db *Database) applyUpdatePolicy(ctx context.Context, p *Policy) (any, error) {
 	p.defaultPreemption()
 
-	current, err := db.policySchemaCurrent(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-
-	query, args := editPolicyQuery(p, current)
-
-	res, err := db.runner(ctx).ExecContext(ctx, query, args...)
+	res, err := db.runner(ctx).ExecContext(ctx, editPolicySQL, p.ProfileID, p.SliceID, p.DataNetworkID, p.Var5qi, p.Arp, p.PreemptionCapability, p.PreemptionVulnerability, p.SessionAmbrUplink, p.SessionAmbrDownlink, p.Name)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
@@ -1456,7 +1237,26 @@ func (db *Database) applyDeleteNetworkRulesByPolicy(ctx context.Context, p *stri
 }
 
 func (db *Database) applyCreateHomeNetworkKey(ctx context.Context, k *HomeNetworkKey) (any, error) {
-	_, err := db.runner(ctx).ExecContext(ctx, createHomeNetworkKeySQL, k.ID, k.KeyIdentifier, k.Scheme, k.PrivateKey)
+	return db.createHomeNetworkKey(ctx, &homeNetworkKeyPayload{HomeNetworkKey: *k})
+}
+
+func (db *Database) applyCreateHomeNetworkKeyEncrypted(ctx context.Context, p *homeNetworkKeyPayload) (any, error) {
+	if err := requireKeyring(ctx, db.runner(ctx)); err != nil {
+		return nil, err
+	}
+
+	return db.createHomeNetworkKey(ctx, p)
+}
+
+func (db *Database) createHomeNetworkKey(ctx context.Context, p *homeNetworkKeyPayload) (any, error) {
+	k := &p.HomeNetworkKey
+
+	privateKey, err := storedText(ctx, db.runner(ctx), k.PrivateKey, p.SealedPrivateKey, homeNetworkKeyColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = db.runner(ctx).ExecContext(ctx, createHomeNetworkKeySQL, k.ID, k.KeyIdentifier, k.Scheme, privateKey)
 	if err != nil {
 		if isUniqueNameError(err) {
 			return nil, ErrAlreadyExists
@@ -1486,8 +1286,15 @@ func (db *Database) applyDeleteHomeNetworkKey(ctx context.Context, p *stringPayl
 	return nil, nil
 }
 
-func (db *Database) applyCreateBGPPeer(ctx context.Context, p *BGPPeer) (any, error) {
-	res, err := db.runner(ctx).ExecContext(ctx, createBGPPeerSQL, p.Address, p.RemoteAS, p.HoldTime, p.Password, p.Description)
+func (db *Database) applyCreateBGPPeer(ctx context.Context, w *bgpPeerWrite) (any, error) {
+	p := w.peer
+	query, args := createBGPPeerSQL, []any{p.Address, p.RemoteAS, p.HoldTime, w.password, p.Description}
+
+	if db.bgpPeersHaveCipherID() {
+		query, args = createBGPPeerV32SQL, append(args, w.cipherID)
+	}
+
+	res, err := db.runner(ctx).ExecContext(ctx, query, args...)
 	if err != nil {
 		if isUniqueNameError(err) {
 			return nil, ErrAlreadyExists
@@ -1504,8 +1311,15 @@ func (db *Database) applyCreateBGPPeer(ctx context.Context, p *BGPPeer) (any, er
 	return int(id), nil
 }
 
-func (db *Database) applyUpdateBGPPeer(ctx context.Context, p *BGPPeer) (any, error) {
-	res, err := db.runner(ctx).ExecContext(ctx, updateBGPPeerSQL, p.Address, p.RemoteAS, p.HoldTime, p.Password, p.Description, p.ID)
+func (db *Database) applyUpdateBGPPeer(ctx context.Context, w *bgpPeerWrite) (any, error) {
+	p := w.peer
+	query, args := updateBGPPeerSQL, []any{p.Address, p.RemoteAS, p.HoldTime, w.password, p.Description, p.ID}
+
+	if db.bgpPeersHaveCipherID() {
+		query, args = updateBGPPeerV32SQL, []any{p.Address, p.RemoteAS, p.HoldTime, w.password, p.Description, w.cipherID, p.ID}
+	}
+
+	res, err := db.runner(ctx).ExecContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
@@ -1577,7 +1391,26 @@ func (db *Database) applySetRetentionPolicy(ctx context.Context, rp *RetentionPo
 }
 
 func (db *Database) applyInitializeOperator(ctx context.Context, op *Operator) (any, error) {
-	_, err := db.runner(ctx).ExecContext(ctx, initializeOperatorSQL, op.Mcc, op.Mnc, op.OperatorCode, op.SupportedTACs, op.Ciphering, op.Integrity, op.ClusterID)
+	return db.initializeOperator(ctx, &operatorPayload{Operator: *op}, initializeOperatorSQL)
+}
+
+func (db *Database) applyInitializeOperatorEncrypted(ctx context.Context, p *operatorPayload) (any, error) {
+	if err := requireKeyring(ctx, db.runner(ctx)); err != nil {
+		return nil, err
+	}
+
+	return db.initializeOperator(ctx, p, initializeOperatorIfAbsentSQL)
+}
+
+func (db *Database) initializeOperator(ctx context.Context, p *operatorPayload, insert string) (any, error) {
+	op := &p.Operator
+
+	code, err := storedText(ctx, db.runner(ctx), op.OperatorCode, p.SealedOperatorCode, operatorCodeColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = db.runner(ctx).ExecContext(ctx, insert, op.Mcc, op.Mnc, code, op.SupportedTACs, op.Ciphering, op.Integrity, op.ClusterID)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
@@ -1623,7 +1456,24 @@ func (db *Database) applyUpdateOperatorID(ctx context.Context, op *Operator) (an
 }
 
 func (db *Database) applyUpdateOperatorCode(ctx context.Context, op *Operator) (any, error) {
-	_, err := db.runner(ctx).ExecContext(ctx, updateOperatorCodeSQL, op.OperatorCode)
+	return db.updateOperatorCode(ctx, &operatorPayload{Operator: *op})
+}
+
+func (db *Database) applyUpdateOperatorCodeEncrypted(ctx context.Context, p *operatorPayload) (any, error) {
+	if err := requireKeyring(ctx, db.runner(ctx)); err != nil {
+		return nil, err
+	}
+
+	return db.updateOperatorCode(ctx, p)
+}
+
+func (db *Database) updateOperatorCode(ctx context.Context, p *operatorPayload) (any, error) {
+	code, err := storedText(ctx, db.runner(ctx), p.OperatorCode, p.SealedOperatorCode, operatorCodeColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = db.runner(ctx).ExecContext(ctx, updateOperatorCodeSQL, code)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
@@ -1668,7 +1518,12 @@ func (db *Database) applyUpdateOperatorClusterID(ctx context.Context, op *Operat
 }
 
 func (db *Database) applySetJWTSecret(ctx context.Context, p *bytesPayload) (any, error) {
-	_, err := db.runner(ctx).ExecContext(ctx, upsertJWTSecretSQL, p.Value)
+	secret, err := storedBytes(ctx, db.runner(ctx), p.Value, jwtSecretColumn)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = db.runner(ctx).ExecContext(ctx, upsertJWTSecretSQL, secret)
 	if err != nil {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
@@ -1677,7 +1532,12 @@ func (db *Database) applySetJWTSecret(ctx context.Context, p *bytesPayload) (any
 }
 
 func (db *Database) applyRotateJWTSecret(ctx context.Context, p *bytesPayload) error {
-	if _, err := db.runner(ctx).ExecContext(ctx, upsertJWTSecretSQL, p.Value); err != nil {
+	secret, err := storedBytes(ctx, db.runner(ctx), p.Value, jwtSecretColumn)
+	if err != nil {
+		return err
+	}
+
+	if _, err := db.runner(ctx).ExecContext(ctx, upsertJWTSecretSQL, secret); err != nil {
 		return fmt.Errorf("upsert secret: %w", err)
 	}
 
@@ -1813,27 +1673,14 @@ func (db *Database) applyDeleteRoute(ctx context.Context, p *int64Payload) (any,
 
 // applyUpsertClusterMember allocates the member's AMF Pointer and writes
 // the row. The caller does not pre-resolve the pointer: like
-// applyAllocateIPLease, the leader picks it here, inside
-// leaderCaptureAndPropose's proposeMu, so concurrent joins see a stable
-// view and the chosen value replicates in the changeset bytes.
+// applyAllocateIPLease, the apply picks it here, in log order, so
+// concurrent joins see a stable view and every node picks the same value.
 //
 // resolveAMFPointer returns any pointer the member already holds, so the
 // write-back below is a no-op for an existing row. That ordering is what
 // makes amfPointer=excluded.amfPointer safe in the conflict clause;
 // reversing it would renumber live nodes.
 func (db *Database) applyUpsertClusterMember(ctx context.Context, m *ClusterMember) (any, error) {
-	if !db.appliedSchemaAtLeast(ctx, clusterMemberIdentitySchema) {
-		if err := db.requireIdentitySchemaFor(ctx, m.NodeID); err != nil {
-			return nil, err
-		}
-
-		if _, err := db.runner(ctx).ExecContext(ctx, upsertClusterMemberPreV20SQL, m.NodeID, m.APIAddress, m.BinaryVersion, m.APIAddress, m.BinaryVersion); err != nil {
-			return nil, fmt.Errorf("query failed: %w", err)
-		}
-
-		return nil, nil
-	}
-
 	pointer, err := db.resolveAMFPointer(ctx, m.NodeID)
 	if err != nil {
 		return nil, err
@@ -1849,16 +1696,12 @@ func (db *Database) applyUpsertClusterMember(ctx context.Context, m *ClusterMemb
 }
 
 func (db *Database) applyDeleteClusterMember(ctx context.Context, p *nodeIDPayload) (any, error) {
-	seppID := 0
-
-	if db.appliedSchemaAtLeast(ctx, roamingSchema) {
-		member, err := scanClusterMember(db.runner(ctx).QueryRowContext(ctx, getClusterMemberSQL, string(p.Value)))
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("query failed: %w", err)
-		}
-
-		seppID = member.AMFPointer
+	member, err := scanClusterMember(db.runner(ctx).QueryRowContext(ctx, getClusterMemberSQL, string(p.Value)))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("query failed: %w", err)
 	}
+
+	seppID := member.AMFPointer
 
 	res, err := db.runner(ctx).ExecContext(ctx, deleteClusterMemberSQL, string(p.Value))
 	if err != nil {
@@ -1878,15 +1721,13 @@ func (db *Database) applyDeleteClusterMember(ctx context.Context, p *nodeIDPaylo
 		return nil, err
 	}
 
-	if db.appliedSchemaAtLeast(ctx, roamingSchema) {
-		if err := db.deleteUnregisteredVisitors(ctx); err != nil {
-			return nil, err
-		}
+	if err := db.deleteUnregisteredVisitors(ctx); err != nil {
+		return nil, err
+	}
 
-		if ValidSEPPID(seppID) {
-			if err := db.deleteGeneratedSEPPIdentity(ctx, seppID); err != nil {
-				return nil, err
-			}
+	if ValidSEPPID(seppID) {
+		if err := db.deleteGeneratedSEPPIdentity(ctx, seppID); err != nil {
+			return nil, err
 		}
 	}
 

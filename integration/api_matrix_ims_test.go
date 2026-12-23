@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ellanetworks/core/client"
+	"github.com/ellanetworks/core/diameter/cx"
 )
 
 type imsState struct {
@@ -83,44 +84,42 @@ func cleanupIMS(ctx context.Context, t *testing.T, c *client.Client, profile str
 	}
 }
 
-func imsMatrixMCPTTCriteria(as string) []client.IMSInitialFilterCriterion {
-	register, originating, header, icsi := "REGISTER", "ORIGINATING_REGISTERED", "^P-Asserted-Service$", `^urn:urn-7:3gpp-service\.ims\.icsi\.mcptt$`
-
-	return []client.IMSInitialFilterCriterion{
-		{
-			ApplicationServerName:   as,
-			Trigger:                 &client.IMSTrigger{ConditionsMatch: "all", Groups: []client.IMSConditionGroup{{Conditions: []client.IMSCondition{{Method: &register}}}}},
-			DefaultHandling:         new("SESSION_CONTINUED"),
-			IncludeRegisterRequest:  true,
-			IncludeRegisterResponse: true,
-		},
-		{
-			ApplicationServerName: as,
-			Trigger: &client.IMSTrigger{ConditionsMatch: "all", Groups: []client.IMSConditionGroup{{Conditions: []client.IMSCondition{
-				{SessionCase: &originating},
-				{SIPHeader: &client.IMSHeaderMatch{Header: header, Content: &icsi}},
-			}}}},
-			DefaultHandling: new("SESSION_TERMINATED"),
-		},
-	}
+func imsMatrixMCPTTCriteria(serverName string) string {
+	return `<InitialFilterCriteria>
+  <TriggerPoint><ConditionTypeCNF>0</ConditionTypeCNF><SPT><Group>0</Group><Method>REGISTER</Method></SPT></TriggerPoint>
+  <ApplicationServer><ServerName>` + serverName + `</ServerName><DefaultHandling>0</DefaultHandling><Extension><IncludeRegisterRequest/><IncludeRegisterResponse/></Extension></ApplicationServer>
+</InitialFilterCriteria>
+<InitialFilterCriteria>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><SIPHeader><Header>^P-Asserted-Service$</Header><Content>^urn:urn-7:3gpp-service\.ims\.icsi\.mcptt$</Content></SIPHeader></SPT>
+  </TriggerPoint>
+  <ApplicationServer><ServerName>` + serverName + `</ServerName><DefaultHandling>1</DefaultHandling></ApplicationServer>
+</InitialFilterCriteria>
+`
 }
 
-func imsMatrixConferenceCriterion(as, uri string) client.IMSInitialFilterCriterion {
-	return client.IMSInitialFilterCriterion{
-		ApplicationServerName: as,
-		Trigger:               &client.IMSTrigger{ConditionsMatch: "all", Groups: []client.IMSConditionGroup{{Conditions: []client.IMSCondition{{RequestURI: &uri}}}}},
-		DefaultHandling:       new("SESSION_TERMINATED"),
-	}
+func imsMatrixConferenceCriterion(serverName, uri string) string {
+	return `<InitialFilterCriteria>
+  <TriggerPoint><ConditionTypeCNF>0</ConditionTypeCNF><SPT><Group>0</Group><RequestURI>` + uri + `</RequestURI></SPT></TriggerPoint>
+  <ApplicationServer><ServerName>` + serverName + `</ServerName><DefaultHandling>1</DefaultHandling></ApplicationServer>
+</InitialFilterCriteria>
+`
 }
 
-func prioritized(ifcs ...client.IMSInitialFilterCriterion) []client.IMSInitialFilterCriterion {
-	out := make([]client.IMSInitialFilterCriterion, len(ifcs))
-	for i, ifc := range ifcs {
-		ifc.Priority = i
-		out[i] = ifc
+func canonicalIMSFilterCriteria(text string) string {
+	criteria, err := cx.ParseInitialFilterCriteria([]byte(text))
+	if err != nil {
+		panic(err)
 	}
 
-	return out
+	out, err := cx.MarshalInitialFilterCriteria(criteria)
+	if err != nil {
+		panic(err)
+	}
+
+	return string(out)
 }
 
 type imsMatrixStep struct {
@@ -142,16 +141,20 @@ func imsMatrixSteps(ctx context.Context, profile string) []imsMatrixStep {
 	servers := []client.IMSApplicationServer{asConf, asMCPTT}
 	serversUpdated := []client.IMSApplicationServer{asConfUpdated, asMCPTT}
 
-	mcptt := imsMatrixMCPTTCriteria(mcpttAS)
-	conf := imsMatrixConferenceCriterion(confAS, "^sip:conference@.*$")
-	confUpdated := imsMatrixConferenceCriterion(confAS, "^sip:conf@.*$")
+	mcptt := imsMatrixMCPTTCriteria(asMCPTT.ServerName)
+	conf := imsMatrixConferenceCriterion(asConfUpdated.ServerName, "^sip:conference@.*$")
+	confUpdated := imsMatrixConferenceCriterion(asConfUpdated.ServerName, "^sip:conf@.*$")
 	none := []client.IMSServiceProfile{}
 	unassigned := client.ProfileIMSServiceProfiles{}
 	assigned := client.ProfileIMSServiceProfiles{MCPTT: &sp}
 
-	serviceProfile := func(ifcs ...client.IMSInitialFilterCriterion) []client.IMSServiceProfile {
-		return []client.IMSServiceProfile{{Name: sp, InitialFilterCriteria: prioritized(ifcs...)}}
+	serviceProfile := func(ifcs string, servers []string, services *client.IMSServices) []client.IMSServiceProfile {
+		return []client.IMSServiceProfile{{Name: sp, InitialFilterCriteria: canonicalIMSFilterCriteria(ifcs), ApplicationServers: servers, Services: services}}
 	}
+
+	created := serviceProfile(mcptt+conf, []string{mcpttAS, confAS}, nil)
+	reordered := serviceProfile(confUpdated+mcptt, []string{confAS, mcpttAS}, nil)
+	mcpttOnly := serviceProfile(mcptt, []string{mcpttAS}, &client.IMSServices{MCPTT: &mcpttAS})
 
 	return []imsMatrixStep{
 		{
@@ -180,11 +183,11 @@ func imsMatrixSteps(ctx context.Context, profile string) []imsMatrixStep {
 			name:   "create_service_profile",
 			writer: 2,
 			apply: func(c *client.Client) error {
-				_, err := c.CreateIMSServiceProfile(ctx, &client.CreateIMSServiceProfileOptions{Name: sp, InitialFilterCriteria: append(append([]client.IMSInitialFilterCriterion{}, mcptt...), conf)})
+				_, err := c.CreateIMSServiceProfile(ctx, &client.CreateIMSServiceProfileOptions{Name: sp, InitialFilterCriteria: mcptt + conf})
 
 				return err
 			},
-			want: imsState{ApplicationServers: serversUpdated, ServiceProfiles: serviceProfile(append(append([]client.IMSInitialFilterCriterion{}, mcptt...), conf)...), Assigned: unassigned},
+			want: imsState{ApplicationServers: serversUpdated, ServiceProfiles: created, Assigned: unassigned},
 		},
 		{
 			name:   "assign_service_profile",
@@ -192,15 +195,15 @@ func imsMatrixSteps(ctx context.Context, profile string) []imsMatrixStep {
 			apply: func(c *client.Client) error {
 				return c.SetProfileIMSServiceProfiles(ctx, profile, &assigned)
 			},
-			want: imsState{ApplicationServers: serversUpdated, ServiceProfiles: serviceProfile(append(append([]client.IMSInitialFilterCriterion{}, mcptt...), conf)...), Assigned: assigned},
+			want: imsState{ApplicationServers: serversUpdated, ServiceProfiles: created, Assigned: assigned},
 		},
 		{
 			name:   "reorder_and_change_filter_criteria",
 			writer: 1,
 			apply: func(c *client.Client) error {
-				return c.UpdateIMSServiceProfile(ctx, sp, &client.UpdateIMSServiceProfileOptions{InitialFilterCriteria: append([]client.IMSInitialFilterCriterion{confUpdated}, mcptt...)})
+				return c.UpdateIMSServiceProfile(ctx, sp, &client.UpdateIMSServiceProfileOptions{InitialFilterCriteria: confUpdated + mcptt})
 			},
-			want: imsState{ApplicationServers: serversUpdated, ServiceProfiles: serviceProfile(append([]client.IMSInitialFilterCriterion{confUpdated}, mcptt...)...), Assigned: assigned},
+			want: imsState{ApplicationServers: serversUpdated, ServiceProfiles: reordered, Assigned: assigned},
 		},
 		{
 			name:   "drop_a_filter_criterion",
@@ -208,7 +211,7 @@ func imsMatrixSteps(ctx context.Context, profile string) []imsMatrixStep {
 			apply: func(c *client.Client) error {
 				return c.UpdateIMSServiceProfile(ctx, sp, &client.UpdateIMSServiceProfileOptions{InitialFilterCriteria: mcptt})
 			},
-			want: imsState{ApplicationServers: serversUpdated, ServiceProfiles: serviceProfile(mcptt...), Assigned: assigned},
+			want: imsState{ApplicationServers: serversUpdated, ServiceProfiles: mcpttOnly, Assigned: assigned},
 		},
 		{
 			name:   "delete_application_server",
@@ -216,7 +219,7 @@ func imsMatrixSteps(ctx context.Context, profile string) []imsMatrixStep {
 			apply: func(c *client.Client) error {
 				return c.DeleteIMSApplicationServer(ctx, confAS)
 			},
-			want: imsState{ApplicationServers: []client.IMSApplicationServer{asMCPTT}, ServiceProfiles: serviceProfile(mcptt...), Assigned: assigned},
+			want: imsState{ApplicationServers: []client.IMSApplicationServer{asMCPTT}, ServiceProfiles: mcpttOnly, Assigned: assigned},
 		},
 	}
 }
@@ -265,7 +268,7 @@ func runIMSMatrix(ctx context.Context, t *testing.T, c *client.Client) {
 			t.Fatal("a service profile a profile uses was deleted")
 		}
 
-		if err := c.UpdateIMSServiceProfile(ctx, apiMatrixName("ims-sp-mcptt"), &client.UpdateIMSServiceProfileOptions{InitialFilterCriteria: []client.IMSInitialFilterCriterion{{ApplicationServerName: apiMatrixName("ims-as-missing")}}}); err == nil {
+		if err := c.UpdateIMSServiceProfile(ctx, apiMatrixName("ims-sp-mcptt"), &client.UpdateIMSServiceProfileOptions{InitialFilterCriteria: imsMatrixConferenceCriterion("sip:missing.ims.example.org", "^sip:x@.*$")}); err == nil {
 			t.Fatal("a service profile was given an initial filter criterion towards an unknown application server")
 		}
 

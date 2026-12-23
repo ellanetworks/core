@@ -147,7 +147,7 @@ const PolicyRuleFormDialog: React.FC<PolicyRuleFormDialogProps> = ({
         name="remotePrefix"
         label="Remote Prefix (CIDR)"
         placeholder="e.g., 192.168.0.0/24"
-        helperText="Optional — IPv4 or IPv6 CIDR (e.g., 10.0.0.0/8 or 2001:db8::/32)"
+        helperText="Optional, IPv4 or IPv6 CIDR (e.g., 10.0.0.0/8 or 2001:db8::/32)"
       />
       <Autocomplete
         fullWidth
@@ -182,7 +182,7 @@ const PolicyRuleFormDialog: React.FC<PolicyRuleFormDialogProps> = ({
           label="Port Low"
           type="number"
           placeholder="0-65535"
-          helperText="Optional — applies to TCP/UDP only"
+          helperText="Optional, applies to TCP/UDP only"
           sx={{ flex: 1 }}
         />
         <TextControl<PolicyRuleFormValues>
@@ -190,7 +190,7 @@ const PolicyRuleFormDialog: React.FC<PolicyRuleFormDialogProps> = ({
           label="Port High"
           type="number"
           placeholder="0-65535"
-          helperText="Optional — applies to TCP/UDP only"
+          helperText="Optional, applies to TCP/UDP only"
           sx={{ flex: 1 }}
         />
       </Box>

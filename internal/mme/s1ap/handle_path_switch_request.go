@@ -172,6 +172,7 @@ func handlePathSwitchRequest(ctx context.Context, m *mme.MME, radio *mme.Radio, 
 		UEAggregateMaximumBitRate: ambr,
 		UESecurityCapabilities:    replayCaps,
 		ERABToBeReleased:          released,
+		CEModeBRestricted:         ue.CEModeBRestricted(),
 	}
 
 	logger.From(ctx, logger.MmeLog).Info("Path Switch Request",

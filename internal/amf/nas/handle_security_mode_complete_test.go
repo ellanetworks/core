@@ -60,9 +60,11 @@ func TestHandleSecurityMode_TimerT3560Stopped(t *testing.T) {
 			},
 		},
 		&fakeAusf{
-			AvKgAka: &ausf.AuthResult{
-				Rand: hex.EncodeToString(make([]byte, 16)),
-				Autn: hex.EncodeToString(make([]byte, 16)),
+			AvKgAka: &ausf.UEAuthenticationCtx{
+				Av5gAka: ausf.Av5gAka{
+					Rand: hex.EncodeToString(make([]byte, 16)),
+					Autn: hex.EncodeToString(make([]byte, 16)),
+				},
 			},
 			Supi:  mustSUPIFromPrefixed("imsi-001019756139935"),
 			Kseaf: []byte("testkey"),
@@ -101,9 +103,11 @@ func TestHandleSecurityMode_MsgIncludingIMEISV_UpdatesPEI(t *testing.T) {
 			},
 		},
 		&fakeAusf{
-			AvKgAka: &ausf.AuthResult{
-				Rand: hex.EncodeToString(make([]byte, 16)),
-				Autn: hex.EncodeToString(make([]byte, 16)),
+			AvKgAka: &ausf.UEAuthenticationCtx{
+				Av5gAka: ausf.Av5gAka{
+					Rand: hex.EncodeToString(make([]byte, 16)),
+					Autn: hex.EncodeToString(make([]byte, 16)),
+				},
 			},
 			Supi:  mustSUPIFromPrefixed("imsi-001019756139935"),
 			Kseaf: []byte("testkey"),
@@ -145,9 +149,11 @@ func TestHandleSecurityMode_ValidSecurityContext_UpdatesSecurityContext(t *testi
 			},
 		},
 		&fakeAusf{
-			AvKgAka: &ausf.AuthResult{
-				Rand: hex.EncodeToString(make([]byte, 16)),
-				Autn: hex.EncodeToString(make([]byte, 16)),
+			AvKgAka: &ausf.UEAuthenticationCtx{
+				Av5gAka: ausf.Av5gAka{
+					Rand: hex.EncodeToString(make([]byte, 16)),
+					Autn: hex.EncodeToString(make([]byte, 16)),
+				},
 			},
 			Supi:  mustSUPIFromPrefixed("imsi-001019756139935"),
 			Kseaf: []byte("testkey"),
@@ -164,16 +170,15 @@ func TestHandleSecurityMode_ValidSecurityContext_UpdatesSecurityContext(t *testi
 	ue.SetSecuredForTest(true)
 	ue.SetNgKsiForTest(models.NgKsi{Ksi: 0})
 
-	ue.SetKgnbForTest([]uint8{})
-	ue.SetNHForTest([]uint8{})
-	ue.SetNCCForTest(0)
+	ue.SetULCountForTest(1)
+	ue.SetKgNBPinForTest(nil, 0)
 
 	msg := buildTestSecurityModeCompleteMessage()
 
 	handleSecurityModeComplete(t.Context(), amfInstance, ue, msg, true)
 
-	if len(ue.KgnbForTest()) == 0 || ue.NHForTest() == [32]uint8{} || ue.NCCForTest() == 0 {
-		t.Fatalf("expected security context to be updated, got: Kgnb: %v, NH: %v, NCC: %v", ue.KgnbForTest(), ue.NHForTest(), ue.NCCForTest())
+	if conn, count := ue.KgNBPinForTest(); conn != ue.Conn() || count != 0 {
+		t.Fatalf("K_gNB freshness = %v/%d, want the Security Mode Complete's count 0 on the current connection", conn, count)
 	}
 
 	if len(ngapSender.SentDownlinkNASTransport) != 0 {
@@ -191,9 +196,11 @@ func TestHandleSecurityMode_NASMessageContainer_RegistrationAccepted(t *testing.
 			},
 		},
 		&fakeAusf{
-			AvKgAka: &ausf.AuthResult{
-				Rand: hex.EncodeToString(make([]byte, 16)),
-				Autn: hex.EncodeToString(make([]byte, 16)),
+			AvKgAka: &ausf.UEAuthenticationCtx{
+				Av5gAka: ausf.Av5gAka{
+					Rand: hex.EncodeToString(make([]byte, 16)),
+					Autn: hex.EncodeToString(make([]byte, 16)),
+				},
 			},
 			Supi:  mustSUPIFromPrefixed("imsi-001019756139935"),
 			Kseaf: []byte("testkey"),
@@ -247,9 +254,11 @@ func TestHandleSecurityMode_InvalidNASMessageContainer_Error(t *testing.T) {
 			},
 		},
 		&fakeAusf{
-			AvKgAka: &ausf.AuthResult{
-				Rand: hex.EncodeToString(make([]byte, 16)),
-				Autn: hex.EncodeToString(make([]byte, 16)),
+			AvKgAka: &ausf.UEAuthenticationCtx{
+				Av5gAka: ausf.Av5gAka{
+					Rand: hex.EncodeToString(make([]byte, 16)),
+					Autn: hex.EncodeToString(make([]byte, 16)),
+				},
 			},
 			Supi:  mustSUPIFromPrefixed("imsi-001019756139935"),
 			Kseaf: []byte("testkey"),
@@ -306,9 +315,11 @@ func TestHandleSecurityMode_PlainRegistrationNotReplayed_Aborts(t *testing.T) {
 			},
 		},
 		&fakeAusf{
-			AvKgAka: &ausf.AuthResult{
-				Rand: hex.EncodeToString(make([]byte, 16)),
-				Autn: hex.EncodeToString(make([]byte, 16)),
+			AvKgAka: &ausf.UEAuthenticationCtx{
+				Av5gAka: ausf.Av5gAka{
+					Rand: hex.EncodeToString(make([]byte, 16)),
+					Autn: hex.EncodeToString(make([]byte, 16)),
+				},
 			},
 			Supi:  mustSUPIFromPrefixed("imsi-001019756139935"),
 			Kseaf: []byte("testkey"),
@@ -358,9 +369,11 @@ func TestHandleSecurityMode_ProtectedRegistrationNeedsNoReplay(t *testing.T) {
 			},
 		},
 		&fakeAusf{
-			AvKgAka: &ausf.AuthResult{
-				Rand: hex.EncodeToString(make([]byte, 16)),
-				Autn: hex.EncodeToString(make([]byte, 16)),
+			AvKgAka: &ausf.UEAuthenticationCtx{
+				Av5gAka: ausf.Av5gAka{
+					Rand: hex.EncodeToString(make([]byte, 16)),
+					Autn: hex.EncodeToString(make([]byte, 16)),
+				},
 			},
 			Supi:  mustSUPIFromPrefixed("imsi-001019756139935"),
 			Kseaf: []byte("testkey"),
@@ -420,9 +433,11 @@ func TestHandleSecurityMode_ProtectedRegistrationWithFailedMACNeedsNoReplay(t *t
 			},
 		},
 		&fakeAusf{
-			AvKgAka: &ausf.AuthResult{
-				Rand: hex.EncodeToString(make([]byte, 16)),
-				Autn: hex.EncodeToString(make([]byte, 16)),
+			AvKgAka: &ausf.UEAuthenticationCtx{
+				Av5gAka: ausf.Av5gAka{
+					Rand: hex.EncodeToString(make([]byte, 16)),
+					Autn: hex.EncodeToString(make([]byte, 16)),
+				},
 			},
 			Supi:  mustSUPIFromPrefixed("imsi-001019756139935"),
 			Kseaf: []byte("testkey"),

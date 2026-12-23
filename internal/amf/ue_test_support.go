@@ -161,6 +161,7 @@ func (ue *UeContext) SetOldTmsiForTest(t etsi.TMSI) { ue.oldTmsi = t }
 
 func (ue *UeContext) SetSupiForTest(s etsi.SUPI) { ue.supi = s }
 func (ue *UeContext) SupiForTest() etsi.SUPI     { return ue.supi }
+func (ue *UeContext) EventIMSIForTest() string   { return ue.eventIMSI() }
 
 // SetGutiForTest stores the GUTI's 5G-TMSI; the AMF keeps only the TMSI and
 // rebuilds the GUTI from the GUAMI on demand.
@@ -254,8 +255,10 @@ func UESecCapForTest(ea, ia []uint8) *fgs.UESecurityCapability {
 	}
 }
 
-func (ue *UeContext) SetKgnbForTest(k []uint8) { ue.kgnb = k }
-func (ue *UeContext) KgnbForTest() []uint8     { return ue.kgnb }
+func (ue *UeContext) SetKgNBPinForTest(conn *UeConn, c nas.Count) {
+	ue.kgnbConn, ue.kgnbCount = conn, c
+}
+func (ue *UeContext) KgNBPinForTest() (*UeConn, nas.Count) { return ue.kgnbConn, ue.kgnbCount }
 
 func (ue *UeContext) SetNCCForTest(n uint8) { ue.ncc = n }
 func (ue *UeContext) NCCForTest() uint8     { return ue.ncc }
@@ -341,3 +344,5 @@ func (a *AMF) HoldVisitorForTest(supi etsi.SUPI, v roaming.Visitor5G) *UeContext
 
 	return ue
 }
+
+func (ue *UeContext) SetNBIoTForTest(v bool) { ue.nbIoT.Store(v) }

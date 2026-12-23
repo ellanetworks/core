@@ -12,7 +12,7 @@ import (
 
 var (
 	homePLMN  = ngap.PLMNIdentity{0x00, 0xf1, 0x10}
-	otherPLMN = ngap.PLMNIdentity{0x13, 0x00, 0x62}
+	otherPLMN = ngap.PLMNIdentity{0x13, 0x20, 0x06}
 )
 
 func TestBuildNGSetupRequestBroadcastsAdditionalPLMNs(t *testing.T) {

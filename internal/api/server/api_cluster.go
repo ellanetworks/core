@@ -34,6 +34,8 @@ type ClusterMemberResponse struct {
 	IsLeader       bool       `json:"isLeader"`
 	DrainState     string     `json:"drainState"`
 	DrainUpdatedAt string     `json:"drainUpdatedAt,omitempty"`
+	Locked         bool       `json:"locked"`
+	LocalTerm      uint32     `json:"localTerm"`
 }
 
 func toClusterMemberResponse(m db.ClusterMember, srv *ellaraft.Server, leaderNodeID string) ClusterMemberResponse {
@@ -79,9 +81,31 @@ type AddClusterMemberRequest struct {
 	Suffrage      string     `json:"suffrage,omitempty"`
 }
 
-func ListClusterMembers(dbInstance *db.Database) http.Handler {
+func ListClusterMembers(dbInstance *db.Database, enc EncryptionNode) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		members, err := dbInstance.ListClusterMembers(r.Context())
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list cluster members", err, logger.APILog)
+			return
+		}
+
+		encryptionKeys, err := dbInstance.EncryptionKeys(r.Context())
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to read the encryption keys", err, logger.APILog)
+			return
+		}
+
+		memberKeys, err := dbInstance.ClusterMemberEncryptionKeys(r.Context())
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list cluster members", err, logger.APILog)
+			return
+		}
+
+		if enc != nil {
+			memberKeys[dbInstance.RaftID()] = enc.UnlockedWith()
+		}
+
+		localTerms, err := dbInstance.ClusterMemberLocalTerms(r.Context())
 		if err != nil {
 			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to list cluster members", err, logger.APILog)
 			return
@@ -102,7 +126,11 @@ func ListClusterMembers(dbInstance *db.Database) http.Handler {
 				srv = &s
 			}
 
-			result = append(result, toClusterMemberResponse(m, srv, leaderNodeID))
+			member := toClusterMemberResponse(m, srv, leaderNodeID)
+			member.Locked = encryptionKeys.Initialized() && memberKeys[m.NodeID] == ""
+			member.LocalTerm = localTerms[m.NodeID]
+
+			result = append(result, member)
 		}
 
 		writeResponse(r.Context(), w, result, http.StatusOK, logger.APILog)
@@ -298,6 +326,11 @@ func RemoveClusterMember(dbInstance *db.Database) http.Handler {
 			return
 		}
 
+		if err := tombstoneRemovedNode(r.Context(), dbInstance, nodeID); err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to record the removal of the node", err, logger.APILog)
+			return
+		}
+
 		if err := dbInstance.RemoveServer(nodeID); err != nil {
 			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to remove server from Raft cluster", err, logger.APILog)
 			return
@@ -319,12 +352,6 @@ func RemoveClusterMember(dbInstance *db.Database) http.Handler {
 				zap.String("node_id", nodeID), zap.Error(err))
 		}
 
-		// Drop the removed node's pin from cluster_node_certs. The
-		// row deletion replicates through Raft; once committed,
-		// peer listeners refuse the removed node's handshakes. We
-		// also close any currently-active mTLS conns whose peer
-		// matches the dropped fingerprint, so the cutover is
-		// sub-second.
 		dropPinForRemovedNode(r.Context(), dbInstance, clusterListenerForPeerLookup, nodeID)
 
 		actor := getActorFromContext(r)
@@ -347,6 +374,11 @@ func removeStrandedConfigurationMember(w http.ResponseWriter, r *http.Request, d
 			"Cannot remove the current leader; drain this node first so leadership transfers, then retry",
 			nil, logger.APILog)
 
+		return
+	}
+
+	if err := tombstoneRemovedNode(r.Context(), dbInstance, nodeID); err != nil {
+		writeError(r.Context(), w, http.StatusInternalServerError, "Failed to record the removal of the node", err, logger.APILog)
 		return
 	}
 

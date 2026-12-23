@@ -62,6 +62,9 @@ type AttachRequest struct {
 	// 5GS identifies itself.
 	UEStatus *UEStatus
 
+	VoiceDomainPreference *VoiceDomainPreference
+	PowerSavingRequest
+
 	// Unrecognized carries the optional information elements this message does
 	// not model, so they survive decoding and re-encode unchanged.
 	Unrecognized []nas.RawIE
@@ -126,6 +129,15 @@ func (m *AttachRequest) AppendBinary(b []byte) ([]byte, error) {
 		o.TV1(ieiAdditionalUpdateType, m.AdditionalUpdateType.Nibble())
 	}
 
+	if m.VoiceDomainPreference != nil {
+		raw, err := m.VoiceDomainPreference.MarshalBinary()
+		if err != nil {
+			return b, err
+		}
+
+		o.TLV(ieiVoiceDomainPreference, raw)
+	}
+
 	tv1(ieiDeviceProperties, m.DeviceProperties)
 
 	if m.OldGUTIType != nil {
@@ -134,9 +146,15 @@ func (m *AttachRequest) AppendBinary(b []byte) ([]byte, error) {
 
 	tv1(ieiMSNetworkFeatureSupport, m.MSNetworkFeatureSupport)
 
+	if err := m.appendTimers(&o); err != nil {
+		return b, err
+	}
+
 	if m.UEStatus != nil {
 		o.TLV(ieiUEStatus, m.UEStatus.MarshalBinary())
 	}
+
+	m.appendNBS1DRX(&o)
 
 	o.Raw(m.Unrecognized...)
 	o.WriteTo(w)
@@ -223,8 +241,15 @@ func ParseAttachRequest(b []byte) (*AttachRequest, error) {
 			}
 
 			m.UEStatus = &parsed
+		case ieiVoiceDomainPreference:
+			parsed, err := ParseVoiceDomainPreference(value)
+			if err != nil {
+				return false, err
+			}
+
+			m.VoiceDomainPreference = &parsed
 		default:
-			return false, nil
+			return m.parseTimer(iei, value)
 		}
 
 		return true, nil

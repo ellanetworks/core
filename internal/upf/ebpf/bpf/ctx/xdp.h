@@ -20,7 +20,10 @@
 #define CTX_PULL_LEN 192
 #define CTX_NEEDS_PULL 0
 
-#define ctx_verdict(action) ((int)(action))
+static __always_inline int ctx_verdict(enum ctx_action action)
+{
+	return action == CTX_ACT_SLOW_PATH ? XDP_DROP : (int)action;
+}
 
 /* XDP moves raw bytes and carries no offload state to describe. */
 #define CTX_ENCAP_FLAGS_IPV4 0
@@ -59,8 +62,12 @@
 #define ctx_encap(ctx, bytes, encap_flags) \
 	bpf_xdp_adjust_head(ctx, (__s32) - (bytes))
 
-#define ctx_encap_saved_eth(data, encap_size) \
-	((struct ethhdr *)((data) + (encap_size)))
+static __always_inline struct ethhdr *ctx_encap_saved_eth(void *data,
+							  __u64 encap_size)
+{
+	asm volatile("" : "+r"(encap_size));
+	return (struct ethhdr *)(data + encap_size);
+}
 
 #define ctx_prepend(ctx, bytes) bpf_xdp_adjust_head(ctx, -(bytes))
 

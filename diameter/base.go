@@ -64,6 +64,9 @@ const (
 	AVPFinalUnitAction             uint32 = 449
 	AVPSubscriptionIDData          uint32 = 444
 	AVPSubscriptionIDType          uint32 = 450
+	AVPUserEquipmentInfo           uint32 = 458
+	AVPUserEquipmentInfoType       uint32 = 459
+	AVPUserEquipmentInfoValue      uint32 = 460
 	AVPMIP6AgentInfo               uint32 = 486
 	AVPServiceSelection            uint32 = 493
 	AVPOCSupportedFeatures         uint32 = 621

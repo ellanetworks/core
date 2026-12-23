@@ -59,6 +59,8 @@ These metrics are used to monitor the health of the system and the performance o
 | app_upf_nat_evictions_total | Conntrack entries the data plane found evicted under load and re-created, labeled by the `direction`. | Counter |
 | app_upf_dl_buffer_capture_attempts_total | Downlink packets for an idle UE the data plane offered to the buffer, labeled by `result`. | Counter |
 | app_upf_dl_buffer_evictions_total | Buffered downlink packets discarded before re-injection, labeled by `reason`. | Counter |
+| app_upf_router_solicitations_discarded_total | Router Solicitations the data plane passed to the RA responder that it discarded without answering, labeled by `reason` (`malformed`, `checksum`, `option_length`, `unspecified_source_lladdr`). | Counter |
+| app_upf_gtpu_fragmentation_total | GTP-U packets the radio fragmented (uplink) and GTP-U packets sent for fragmentation (downlink), labeled by `direction` and `result`. | Counter |
 | app_upf_ringbuf_events_lost_total | Events the data plane raised but could not place in a ring buffer, labeled by `map`. | Counter |
 | app_upf_usage_dropped_bytes_total | Subscriber usage bytes the data plane measured but never recorded, labeled by `reason` (`outcome_unknown`, `shutdown`, `stale_session`, `no_imsi`). | Counter |
 | app_upf_sessions_pending_cleanup | Data plane sessions a failed operation left awaiting teardown, as of the last cleanup retry. | Gauge |
@@ -68,8 +70,11 @@ These metrics are used to monitor the health of the system and the performance o
 | app_database_storage_bytes | The total storage used by the database in bytes. This is the size of the database file on disk. | Gauge |
 | app_database_queries_total | Database queries, labeled by `table`, `operation`, and `error_type` (empty on success and for results such as not found, already exists, or a conflict; otherwise the SQLite extended result code, an error class, or `_OTHER`). | Counter |
 | app_database_query_duration_seconds | Database query duration in seconds, labeled by `table` and `operation`. | Histogram |
-| app_raft_changeset_bytes_total | SQLite changeset bytes applied through the Raft FSM. Emitted only when clustering is enabled. | Counter |
+| app_raft_write_bytes_total | Replicated write bytes applied through the Raft FSM. Emitted only when clustering is enabled. | Counter |
 | app_radio_events_dropped_total | Radio events not written to the database because the write buffer was full. | Counter |
+| app_encryption_node_locked | 1 when the node is locked. | Gauge |
+| app_encryption_key_available | 1 when the encryption key is available. | Gauge |
+| app_encryption_undecryptable_reads_total | Secrets that could not be decrypted. | Counter |
 
 !!! note
     When clustering is enabled, Ella Core also exports the full [hashicorp/raft](https://github.com/hashicorp/raft) metrics suite (prefix `raft_`).

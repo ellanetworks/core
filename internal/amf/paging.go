@@ -39,6 +39,7 @@ func (amf *AMF) SendPaging(ctx context.Context, ue *UeContext, ngapBuf []byte) e
 // the UE's registration area.
 func (amf *AMF) pageRadios(ctx context.Context, ue *UeContext, ngapBuf []byte) {
 	taiList := ue.RegistrationArea()
+	ctx = withPagedUE(ctx, ue)
 
 	for _, ran := range amf.ConnectedRadios() {
 		for _, item := range ran.SupportedTAIList() {
@@ -69,7 +70,7 @@ func (amf *AMF) armPaging(ctx context.Context, ue *UeContext, ngapBuf []byte) {
 	link := trace.SpanContextFromContext(ctx)
 	pagingAttempt := ue.paging.attempt
 
-	ue.paging.guard.ArmWith(amf.T3513Cfg,
+	ue.paging.guard.ArmWith(amf.pagingCfgFor(ue),
 		func(attempt int32) { amf.retransmitPaging(link, ue, ngapBuf, attempt) },
 		func() { amf.abandonPaging(link, ue, pagingAttempt) })
 }
@@ -97,6 +98,19 @@ func (amf *AMF) abandonPaging(link trace.SpanContext, ue *UeContext, attempt uin
 
 	// TS 23.502 4.2.3.3 step 3b: the SMF reissues the N2 payload once the UE is reachable.
 	dropped, abandoned := ue.PagingUnanswered(ctx, attempt, models.N1N2UENotResponding)
+	if abandoned {
+		ue.controlPlaneDownlink.take()
+	}
+
+	if abandoned && dropped.SignallingOnly() && dropped.Req.N1Class == models.N1ClassSM && dropped.Req.PduSessionID != 0 && amf.Session != nil {
+		if err := amf.Session.HandleN1N2TransferFailure(ctx, ue.Supi(), dropped.Req.PduSessionID, models.N1N2UENotResponding); err != nil {
+			logger.From(ctx, logger.AmfLog).Warn("failed to discard control plane data after paging failure",
+				logger.SUPI(ue.Supi().String()), zap.Error(err))
+		}
+
+		return
+	}
+
 	if !abandoned || dropped.SignallingOnly() {
 		return
 	}
@@ -195,6 +209,7 @@ func (amf *AMF) pageHeldForRelease(ctx context.Context, ue *UeContext, released 
 	}
 
 	if released.ReleaseAction() != UeContextN2NormalRelease || guardIdlePaging(ue) != nil {
+		ue.controlPlaneDownlink.take()
 		ue.PagingAttemptFailed(ctx, req, models.N1N2FailureCauseUnspecified)
 
 		return
@@ -204,12 +219,14 @@ func (amf *AMF) pageHeldForRelease(ctx context.Context, ue *UeContext, released 
 	if err != nil {
 		logger.From(ctx, logger.AmfLog).Warn("could not page the UE for a downlink request held across its release",
 			logger.SUPI(ue.Supi().String()), zap.Error(err))
+		ue.controlPlaneDownlink.take()
 		ue.PagingAttemptFailed(ctx, req, models.N1N2FailureCauseUnspecified)
 
 		return
 	}
 
 	if err := amf.SendPaging(ctx, ue, pkg); err != nil {
+		ue.controlPlaneDownlink.take()
 		ue.PagingAttemptFailed(ctx, req, models.N1N2FailureCauseUnspecified)
 	}
 }
@@ -221,7 +238,15 @@ func guardIdlePaging(ue *UeContext) error {
 		return errUEConnected
 	}
 
-	return guardPageable(ue)
+	if err := guardPageable(ue); err != nil {
+		return err
+	}
+
+	if ue.Asleep() {
+		return errUEUnreachable
+	}
+
+	return nil
 }
 
 func guardPageable(ue *UeContext) error {
@@ -259,12 +284,20 @@ func (amf *AMF) buildPaging(guami *models.Guami, ue *UeContext) (*ngap.Paging, e
 		return nil, fmt.Errorf("paging: %w", err)
 	}
 
+	nbIoT := ue.NBIoT()
+	edrx := ue.pagingExtendedDRX()
+
 	return &ngap.Paging{
 		UEPagingIdentity: &ngap.UEPagingIdentity{FiveGSTMSI: stmsi},
 		TAIListForPaging: taiList,
 		// Replay the gNB-reported paging capability so it can apply paging
 		// optimisations (TS 38.413 §9.3.1.68); omitted when none was reported.
-		UERadioCapabilityForPaging: util.RadioCapabilityForPagingToNGAP(ue.RadioCapabilityForPaging),
+		UERadioCapabilityForPaging: util.RadioCapabilityForPagingToNGAP(ue.pagingRadioCapability()),
+		AssistanceDataForPaging:    ue.pagingAssistance(),
+		EUTRAPagingeDRXInformation: eutraPagingEDRXInformation(edrx, nbIoT),
+		NBIoTPagingeDRXInfo:        nbIoTPagingEDRXInfo(edrx, nbIoT),
+		NBIoTPagingDRX:             nbIoTPagingDRX(ue.PowerSaving().NBN1DRX, nbIoT),
+		CEmodeBrestricted:          ue.CEModeBRestricted(),
 	}, nil
 }
 

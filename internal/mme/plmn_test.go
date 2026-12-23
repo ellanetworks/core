@@ -16,7 +16,7 @@ func TestEncodePLMN(t *testing.T) {
 		want     s1ap.PLMNIdentity
 	}{
 		{"001", "01", s1ap.PLMNIdentity{0x00, 0xf1, 0x10}},
-		{"310", "260", s1ap.PLMNIdentity{0x13, 0x00, 0x62}},
+		{"310", "260", s1ap.PLMNIdentity{0x13, 0x20, 0x06}},
 	}
 	for _, c := range cases {
 		got, err := EncodePLMN(models.PlmnID{Mcc: c.mcc, Mnc: c.mnc})

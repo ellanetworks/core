@@ -37,11 +37,7 @@ func handleSecurityModeComplete(ctx context.Context, amfInstance *amf.AMF, ue *a
 	ue.EndKeyChainProc(procedure.SecurityMode)
 
 	if ue.SecurityContextIsValid() && integrityVerified {
-		err := ue.UpdateSecurityContext()
-		if err != nil {
-			abortRegistration(ctx, amfInstance, ue, "update security context", err)
-			return nasreply.Handled()
-		}
+		ue.PinKgNBFreshness(conn)
 
 		ue.MarkEPSNASAlgorithmsDelivered()
 	}
@@ -65,6 +61,10 @@ func handleSecurityModeComplete(ctx context.Context, amfInstance *amf.AMF, ue *a
 		if !decoded(ctx, "RegistrationRequest", err) {
 			abortRegistration(ctx, amfInstance, ue, "decode NAS message container", err)
 			return nasreply.Handled()
+		}
+
+		if integrityVerified {
+			confirmGUTIRealloc(ctx, amfInstance, ue, fgsRR)
 		}
 
 		ue.SetUECapabilities(fgsRR.GMMCapability, fgsRR.S1UENetworkCapability)

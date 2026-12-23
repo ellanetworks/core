@@ -53,7 +53,7 @@ func TestUpdatePolicyBitrateRATLimits(t *testing.T) {
 	if status, _, err := createPolicy(url, client, token, &CreatePolicyParams{
 		Name: "pol-upd", ProfileName: "prof-5gonly", SliceName: DefaultSliceName,
 		DataNetworkName: "dn-upd", SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps",
-		Var5qi: 9, Arp: 1,
+		Var5qi: 9, Arp: 2,
 	}); err != nil || status != http.StatusCreated {
 		t.Fatalf("seed policy: status %d, err %v", status, err)
 	}
@@ -79,7 +79,7 @@ func TestUpdatePolicyBitrateRATLimits(t *testing.T) {
 			status, _, err := editPolicy(url, client, "pol-upd", token, &UpdatePolicyParams{
 				ProfileName: tc.profile, SliceName: DefaultSliceName, DataNetworkName: "dn-upd",
 				SessionAmbrUplink: tc.bitrate, SessionAmbrDownlink: tc.bitrate,
-				Var5qi: 9, Arp: 1,
+				Var5qi: 9, Arp: 2,
 			})
 			if err != nil {
 				t.Fatalf("err: %s", err)
@@ -132,7 +132,7 @@ func TestUpdatePolicyDataNetworkBinding(t *testing.T) {
 	for _, p := range []struct{ name, dn string }{{"px", "dn-x"}, {"py", "dn-y"}} {
 		if status, _, err := createPolicy(url, client, token, &CreatePolicyParams{
 			Name: p.name, ProfileName: "prof-5g", SliceName: DefaultSliceName, DataNetworkName: p.dn,
-			SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 1,
+			SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 2,
 		}); err != nil || status != http.StatusCreated {
 			t.Fatalf("seed policy %s: status %d, err %v", p.name, status, err)
 		}
@@ -143,7 +143,7 @@ func TestUpdatePolicyDataNetworkBinding(t *testing.T) {
 
 		status, _, err := editPolicy(url, client, policy, token, &UpdatePolicyParams{
 			ProfileName: "prof-5g", SliceName: DefaultSliceName, DataNetworkName: dn,
-			SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 1,
+			SessionAmbrUplink: "100 Mbps", SessionAmbrDownlink: "100 Mbps", Var5qi: 9, Arp: 2,
 		})
 		if err != nil {
 			t.Fatalf("err: %s", err)

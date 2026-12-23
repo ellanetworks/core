@@ -135,8 +135,9 @@ func buildTestEnvWith(testdb *db.Database, hssInstance server.IMSSubscribers, im
 	cfg := config.Config{
 		Interfaces: config.Interfaces{
 			N2: config.N2Interface{
-				Address: "12.12.12.12",
-				Port:    2152,
+				Address:  "12.12.12.12",
+				NGAPPort: 2152,
+				S1APPort: 36412,
 			},
 			N3: config.N3Interface{
 				Address: "13.13.13.13",
@@ -384,7 +385,7 @@ func (f *fakeAMFCallback) N2TransferOrPage(ctx context.Context, supi etsi.SUPI, 
 	return models.N1N2TransferInitiated, nil
 }
 
-func (f *fakeAMFCallback) SessionDropped(_ context.Context, _ etsi.SUPI, _ uint8, _ string, _ []byte) {
+func (f *fakeAMFCallback) SMContextStatusNotifyRelease(_ context.Context, _ etsi.SUPI, _ uint8, _ string, _ []byte) {
 }
 
 func (f *fakeAMFCallback) AssignEPSBearerIdentity(_ etsi.SUPI, _ uint8, _ string) (uint8, error) {
@@ -392,6 +393,14 @@ func (f *fakeAMFCallback) AssignEPSBearerIdentity(_ etsi.SUPI, _ uint8, _ string
 }
 
 func (f *fakeAMFCallback) ReleaseEPSBearerIdentities(_ etsi.SUPI, _ uint8, _ string, _ []uint8) {
+}
+
+func (f *fakeAMFCallback) ExtendedNASTimers(_ etsi.SUPI) bool {
+	return false
+}
+
+func (f *fakeAMFCallback) NBIoT(_ etsi.SUPI) bool {
+	return false
 }
 
 // ── Profile test helpers ────────────────────────────────────────────────
@@ -653,3 +662,13 @@ func editSlice(url string, client *http.Client, name string, token string, data 
 func deleteSlice(url string, client *http.Client, token string, name string) (int, *DeleteSliceResponse, error) {
 	return apiDo[DeleteSliceResponse](client, "DELETE", url+"/api/v1/slices/"+name, token, nil)
 }
+
+func (*fakeUPFClient) InjectUplink(uint32, uint8, bool, []byte) error { return nil }
+
+func (*fakeAMFCallback) ControlPlaneOnly(etsi.SUPI) bool { return false }
+
+func (*fakeAMFCallback) DeliverDownlinkData(context.Context, etsi.SUPI, uint8, []byte) error {
+	return nil
+}
+
+func (*fakeAMFCallback) PageForControlPlaneData(context.Context, etsi.SUPI, uint8) error { return nil }

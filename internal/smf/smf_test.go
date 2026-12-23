@@ -35,6 +35,7 @@ type fakeStore struct {
 	usageRows       []models.SubscriberUsage
 	batchCalls      int
 	usageErr        error
+	resolveErr      error
 	usageFailures   int
 	flowLog         []models.FlowReportRequest
 	releasedIPs     []string
@@ -56,6 +57,10 @@ type fakeStore struct {
 func (f *fakeStore) ResolveDNN(_ context.Context, _ string) (smf.DNNStore, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if f.resolveErr != nil {
+		return nil, f.resolveErr
+	}
 
 	return f, nil
 }
@@ -264,6 +269,13 @@ func (f *fakePCF) subscribed() (smf.SubscribedQoS, error) {
 	return q, nil
 }
 
+func (f *fakePCF) emergencyDataNetwork() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.policy != nil && f.policy.Emergency
+}
+
 func (f *fakePCF) dataNetwork() smf.DataNetworkConfig {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -272,7 +284,7 @@ func (f *fakePCF) dataNetwork() smf.DataNetworkConfig {
 		return smf.DataNetworkConfig{}
 	}
 
-	return smf.DataNetworkConfig{SliceDataNetwork: f.policy.SliceDataNetwork, DNS: f.policy.DNS, MTU: f.policy.MTU, IPv4Pool: f.policy.IPv4Pool, IPv6Pool: f.policy.IPv6Pool, IMS: f.policy.IMS, NAT: f.policy.NAT, LocalSwitch: f.policy.LocalSwitch, NetworkInstance: f.policy.NetworkInstance, PCSCF: f.policy.PCSCF}
+	return smf.DataNetworkConfig{SliceDataNetwork: f.policy.SliceDataNetwork, DNS: f.policy.DNS, MTU: f.policy.MTU, IPv4Pool: f.policy.IPv4Pool, IPv6Pool: f.policy.IPv6Pool, IMS: f.policy.IMS, Emergency: f.policy.Emergency, NAT: f.policy.NAT, LocalSwitch: f.policy.LocalSwitch, NetworkInstance: f.policy.NetworkInstance, PCSCF: f.policy.PCSCF}
 }
 
 func (f *fakeStore) N26Allowed(_ context.Context, _ string) (bool, error) {
@@ -292,6 +304,10 @@ func (f *fakeStore) SessionManagement(_ context.Context, _ string) (*udm.Session
 	f.mu.Unlock()
 
 	c := udm.DNNConfiguration{Snssai: *testSnssai, DNN: testDNN, Default: true}
+
+	if pcf != nil && pcf.emergencyDataNetwork() {
+		return &udm.SessionManagementSubscription{}, nil
+	}
 
 	if pcf != nil {
 		q, err := pcf.subscribed()
@@ -370,11 +386,13 @@ func (f *fakeStore) InsertFlowReports(_ context.Context, reports []*models.FlowR
 }
 
 type fakeUPF struct {
+	injected         []injectedUplink
 	mu               sync.Mutex
 	teardownSeq      *teardownRecorder
 	establishResult  *models.EstablishResponse
 	lastEstablish    *models.EstablishRequest
 	modifyErrBySEID  map[uint64]error
+	modifyErr        error
 	modifyCalls      []*models.ModifyRequest
 	deleteCalls      []deletionCall
 	suppressDDNCalls []uint64
@@ -409,6 +427,10 @@ func (f *fakeUPF) ModifySession(_ context.Context, req *models.ModifyRequest) (*
 
 	if err, ok := f.modifyErrBySEID[req.SEID]; ok {
 		return nil, err
+	}
+
+	if f.modifyErr != nil {
+		return nil, f.modifyErr
 	}
 
 	if f.err != nil {
@@ -546,13 +568,16 @@ func (f *fakeUPF) UnregisterIPv6Session(_ context.Context, _ uint32) error {
 }
 
 type fakeAMF struct {
-	mu           sync.Mutex
-	n1Calls      []n1Call
-	n1n2Calls    []n1n2Call
-	modifyCalls  []n1n2Call
-	releaseCalls []releaseCall
-	pageCalls    []pageCall
-	pageARPs     []*models.Arp
+	mu                sync.Mutex
+	n1Calls           []n1Call
+	n1n2Calls         []n1n2Call
+	modifyCalls       []n1n2Call
+	releaseCalls      []releaseCall
+	pageCalls         []pageCall
+	extendedNASTimers bool
+	nbIoT             bool
+	controlPlaneOnly  bool
+	pageARPs          []*models.Arp
 
 	accessReleases   []uint8
 	accessReleaseErr error
@@ -571,7 +596,7 @@ type droppedCall struct {
 	n2Transfer   []byte
 }
 
-func (f *fakeAMF) SessionDropped(_ context.Context, supi etsi.SUPI, pduSessionID uint8, ref string, n2Transfer []byte) {
+func (f *fakeAMF) SMContextStatusNotifyRelease(_ context.Context, supi etsi.SUPI, pduSessionID uint8, ref string, n2Transfer []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -597,6 +622,20 @@ func (f *fakeAMF) ReleaseEPSBearerIdentities(_ etsi.SUPI, _ uint8, _ string, ebi
 	defer f.mu.Unlock()
 
 	f.releasedEBI = append(f.releasedEBI, ebis...)
+}
+
+func (f *fakeAMF) ExtendedNASTimers(_ etsi.SUPI) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.extendedNASTimers
+}
+
+func (f *fakeAMF) NBIoT(_ etsi.SUPI) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.nbIoT
 }
 
 func (f *fakeAMF) released() []uint8 {
@@ -705,6 +744,7 @@ func (f *fakeAMF) N2TransferOrPage(_ context.Context, supi etsi.SUPI, pduSession
 
 // fakeMME records 4G paging calls, standing in for the MME's smf.MMECallback.
 type fakeMME struct {
+	delivered           []deliveredDownlink
 	mu                  sync.Mutex
 	pagedIMSI           []string
 	notifyCauses        []models.DownlinkDataNotificationCause
@@ -1200,3 +1240,62 @@ func TestNewSession_NamespacesAreDisjoint(t *testing.T) {
 
 // Route announce/withdraw is driven by the BGP reconciler reading the
 // replicated ip_leases table; see internal/bgp/reconciler.go and its tests.
+
+func TestSMProcedureTimersExtendedForCEModeB(t *testing.T) {
+	pcf, store, upf, amfCb := defaultFakes()
+	s := newTestSMF(pcf, store, upf, amfCb)
+	supi := testSUPI()
+
+	if got := s.T3591ForTest(supi); got != 16*time.Second {
+		t.Fatalf("T3591 %v, want 16s", got)
+	}
+
+	amfCb.mu.Lock()
+	amfCb.extendedNASTimers = true
+	amfCb.mu.Unlock()
+
+	if got := s.T3591ForTest(supi); got != 24*time.Second {
+		t.Fatalf("T3591 %v for a UE in WB-N1/CE mode, want 24s", got)
+	}
+
+	if got := s.T3592ForTest(supi); got != 24*time.Second {
+		t.Fatalf("T3592 %v for a UE in WB-N1/CE mode, want 24s", got)
+	}
+}
+
+func (f *fakeUPF) InjectUplink(teid uint32, qfi uint8, s1u bool, packet []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.injected = append(f.injected, injectedUplink{teid: teid, qfi: qfi, s1u: s1u, packet: packet})
+
+	return nil
+}
+
+type injectedUplink struct {
+	teid   uint32
+	qfi    uint8
+	s1u    bool
+	packet []byte
+}
+
+type deliveredDownlink struct {
+	imsi   string
+	ebi    uint8
+	packet []byte
+}
+
+func (f *fakeAMF) ControlPlaneOnly(etsi.SUPI) bool { return f.controlPlaneOnly }
+
+func (*fakeAMF) DeliverDownlinkData(context.Context, etsi.SUPI, uint8, []byte) error { return nil }
+
+func (*fakeAMF) PageForControlPlaneData(context.Context, etsi.SUPI, uint8) error { return nil }
+
+func (f *fakeMME) DeliverDownlinkData(_ context.Context, imsi string, ebi uint8, packet []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.delivered = append(f.delivered, deliveredDownlink{imsi: imsi, ebi: ebi, packet: packet})
+
+	return nil
+}

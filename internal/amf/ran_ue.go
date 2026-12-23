@@ -58,6 +58,8 @@ const releaseGuardTimeout = 5 * time.Second
 // capture the returned pointer in a local and reuse it — the pointer may change between
 // calls.
 type UeConn struct {
+	releaseAfterDownlink atomic.Bool
+
 	ranUeNgapID  atomic.Int64
 	AmfUeNgapID  models.AmfUeNgapID
 	HandOverType ngap.HandoverType
@@ -79,6 +81,7 @@ type UeConn struct {
 	releaseAction    atomic.Int64
 	releaseCause     atomic.Pointer[ngap.Cause]
 	UeContextRequest bool
+	EDTSession       bool
 	rrcCause         atomic.Pointer[ngap.RRCEstablishmentCause]
 	// ics is the Initial Context Setup progress (an ICSState). It is read and written
 	// from the NGAP dispatch goroutine, the SMF N1N2 path, and the NAS-guard timer
@@ -96,6 +99,10 @@ type UeConn struct {
 	logFields     atomic.Pointer[[]zap.Field]
 	baseLogFields atomic.Pointer[[]zap.Field]
 	supi          atomic.Pointer[string]
+	eventSince    atomic.Int64
+	lastEventAt   atomic.Int64
+	identitySince atomic.Int64
+	taggedIMSI    atomic.Pointer[string]
 	// releasing gates a UE Context Release Command so a second one is not sent for the
 	// same RAN UE. Guarded by AMF.mu, like the conns registry it lives in.
 	releasing bool
@@ -124,8 +131,11 @@ type UeConn struct {
 
 	cipheringStarted atomic.Bool
 
-	AuthenticationCtx *ausf.AuthResult
+	AuthenticationCtx *ausf.UEAuthenticationCtx
 	AuthNgKsi         models.NgKsi
+
+	heldAuthMu sync.Mutex
+	heldAuth   heldAuthentication
 
 	RegisteredBeforeRegistration bool
 	// resyncTried records whether an SQN re-synchronisation (AUTS) has been attempted
@@ -147,6 +157,12 @@ type UeConn struct {
 	EPSArrival *EPSArrival
 
 	RegistrationAcceptPlain []byte
+
+	CEModeBSupported bool
+	LTEM             bool
+	RedCap           bool
+	NBIoT            bool
+	AccessReported   bool
 }
 
 type EPSArrival struct {
@@ -281,6 +297,7 @@ func (ueConn *UeConn) setRanUeNgapID(ranUeNgapID models.RanUeNgapID) {
 func (ueConn *UeConn) Release(ctx context.Context) {
 	ueConn.cancelDeferredRelease()
 	ueConn.stopTimers(ctx)
+	ueConn.releaseAuthentication(ctx)
 
 	if ue := ueConn.ue.Load(); ue != nil && ue.PagingState() == PagingDelivering {
 		ue.PagingFailed(ctx, models.N1N2UENotResponding)
@@ -311,6 +328,7 @@ func (ueConn *UeConn) armNASGuardWith(ctx context.Context, cfg guard.TimerValue,
 		return
 	}
 
+	cfg = ueConn.nasGuardCfgFor(cfg, name)
 	retransmit, abort := guardCallbacks(ctx, name, onRetransmit, onAbort)
 
 	ueConn.nasGuardName.Store(&name)
@@ -318,6 +336,7 @@ func (ueConn *UeConn) armNASGuardWith(ctx context.Context, cfg guard.TimerValue,
 }
 
 func (ueConn *UeConn) claimNASGuard(ctx context.Context, cfg guard.TimerValue, name string, onRetransmit func(context.Context, int32), onAbort func(context.Context)) bool {
+	cfg = ueConn.nasGuardCfgFor(cfg, name)
 	retransmit, abort := guardCallbacks(ctx, name, onRetransmit, onAbort)
 
 	if !ueConn.nasGuard.TryArm(cfg.ExpireTime, cfg.MaxRetryTimes, retransmit, abort) {
@@ -733,7 +752,7 @@ func (a *AMF) deactivateReleasedSessions(ctx context.Context, ueConn *UeConn, am
 		ueConn.Log(ctx).Info("Pdu Session IDs not received from gNB, Releasing the UE Context with SMF using local context")
 
 		for _, sr := range amfUe.SmContextRefs() {
-			if ueConn.N2SessionInactive(sr.PduSessionID) {
+			if ueConn.N2SessionInactive(sr.PduSessionID) && !sr.ControlPlane {
 				ueConn.Log(ctx).Info("Pdu Session is inactive so not sending deactivate to SMF", logger.PDUSessionID(sr.PduSessionID))
 
 				continue
@@ -795,7 +814,7 @@ func (a *AMF) ReleaseUeConnServedBy(ctx context.Context, ueConn *UeConn, served 
 	registered := amfUe.State() == Registered
 	if registered {
 		for _, sr := range amfUe.SmContextRefs() {
-			activeHere := slices.Contains(served, sr.PduSessionID) || !ueConn.N2SessionInactive(sr.PduSessionID)
+			activeHere := slices.Contains(served, sr.PduSessionID) || !ueConn.N2SessionInactive(sr.PduSessionID) || sr.ControlPlane
 			if len(served) > 0 && !activeHere {
 				continue
 			}
@@ -920,6 +939,7 @@ func (a *AMF) RemoveUeConn(ctx context.Context, ueConn *UeConn) error {
 	}
 
 	ueConn.abortHandoverOnRemoval(ctx)
+	ueConn.releaseAuthentication(ctx)
 
 	ue := ueConn.ue.Load()
 	if ue != nil {

@@ -55,12 +55,6 @@ func HandleInitialRegistration(ctx context.Context, amfInstance *amf.AMF, ue *am
 		return
 	}
 
-	err := ue.UpdateSecurityContext()
-	if err != nil {
-		abortRegistration(ctx, amfInstance, ue, "update security context", err)
-		return
-	}
-
 	operatorInfo, err := amfInstance.OperatorInfo(ctx)
 	if err != nil {
 		abortRegistration(ctx, amfInstance, ue, "get operator info", err)
@@ -145,9 +139,7 @@ func continueInitialRegistration(ctx context.Context, amfInstance *amf.AMF, ue *
 	ue.SetAmbr(subscriberProfile.Ambr)
 	ue.SetAllow4G(subscriberProfile.EPSInterworking)
 
-	if conn.RegistrationRequest.MICOIndication != nil {
-		logger.From(ctx, logger.AmfLog).Warn("Receive MICO Indication Not Supported", zap.Bool("raai", conn.RegistrationRequest.MICOIndication.RAAI))
-	}
+	amf.ApplyPowerSavingRequest(amfInstance, ue, conn.RegistrationRequest)
 
 	if conn.RegistrationRequest.RequestedDRXParameters != nil {
 		drx := conn.RegistrationRequest.RequestedDRXParameters.Value
@@ -159,7 +151,7 @@ func continueInitialRegistration(ctx context.Context, amfInstance *amf.AMF, ue *
 		ue.DRXParameter = drx
 	}
 
-	ue.AllocateRegistrationArea(operatorInfo.Tais)
+	ue.AllocateRegistrationArea(amfInstance.RegistrationAreaFor(ue, operatorInfo.Tais))
 
 	guti, err := amfInstance.Guti(operatorInfo.Guami, ue)
 	if err != nil {

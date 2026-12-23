@@ -45,6 +45,14 @@ func HandleHandoverRequired(ctx context.Context, amfInstance *amf.AMF, ran *amf.
 		return
 	}
 
+	if amfUe.NBIoT() || msg.TargetID.TargetRANNodeID != nil && amfInstance.NBIoTNGAPTAI(msg.TargetID.TargetRANNodeID.SelectedTAI) {
+		sourceUe.Log(ctx).Info("handle Handover Preparation Failure [NB-IoT]")
+
+		sourceUe.SendHandoverPreparationFailure(ctx, causeHOTargetNotAllowed, nil, nil)
+
+		return
+	}
+
 	if msg.HandoverType == ngap.HandoverTypeFiveGSToEPS {
 		handoverRequiredToEPS(ctx, amfInstance, sourceUe, amfUe, msg)
 
@@ -181,6 +189,7 @@ func HandleHandoverRequired(ctx context.Context, amfInstance *amf.AMF, ran *amf.
 	ambr := amfUe.Ambr()
 
 	err = targetUe.SendHandoverRequest(ctx, amf.HandoverRequestOpts{
+		CEModeBRestricted:    amfUe.CEModeBRestricted(),
 		HandoverType:         sourceUe.HandOverType,
 		UplinkAmbr:           ambr.Uplink,
 		DownlinkAmbr:         ambr.Downlink,

@@ -137,11 +137,20 @@ func TestSubscribersDbEndToEnd(t *testing.T) {
 		t.Fatalf("The sequence number from the database doesn't match the sequence number that was given")
 	}
 
-	if retrievedSubscriber.PermanentKey != subscriber.PermanentKey {
+	if retrievedSubscriber.PermanentKey != "" || retrievedSubscriber.Opc != "" {
+		t.Fatalf("GetSubscriber returned key material: %+v", retrievedSubscriber)
+	}
+
+	credentials, err := database.GetSubscriberCredentials(context.Background(), subscriber.Imsi)
+	if err != nil {
+		t.Fatalf("Couldn't read the credentials: %s", err)
+	}
+
+	if credentials.PermanentKey != subscriber.PermanentKey {
 		t.Fatalf("The permanent key value from the database doesn't match the permanent key value that was given")
 	}
 
-	if retrievedSubscriber.Opc != subscriber.Opc {
+	if credentials.Opc != subscriber.Opc {
 		t.Fatalf("The OPC value from the database doesn't match the OPC value that was given")
 	}
 

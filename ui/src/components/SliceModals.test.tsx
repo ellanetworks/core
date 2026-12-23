@@ -37,7 +37,7 @@ describe("CreateSliceModal", () => {
     expect(field(/SST/)).toHaveValue(1);
     expect(screen.getByText("Slice/Service Type (0–255)")).toBeInTheDocument();
     expect(
-      screen.getByText("Slice Differentiator — 6 hex digits (e.g. 010203)"),
+      screen.getByText("Slice Differentiator, 6 hex digits (e.g. 010203)"),
     ).toBeInTheDocument();
     expect(dialog()).toHaveAccessibleName("Create Network Slice");
   });

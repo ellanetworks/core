@@ -16,6 +16,8 @@ export type APIRadioEvent = {
   radio: string;
   radio_ref: string;
   address: string;
+  subscriber_id?: string;
+  roaming_partner?: string;
   details?: string;
 };
 
@@ -96,5 +98,28 @@ export const updateRadioEventRetentionPolicy = async (
     method: "PUT",
     authToken,
     body: { days },
+  });
+};
+
+export type RadioEventSettings = {
+  enabled: boolean;
+};
+
+export const getRadioEventSettings = async (
+  authToken: string,
+): Promise<RadioEventSettings> => {
+  return apiFetch<RadioEventSettings>(`/api/v1/ran/events/settings`, {
+    authToken,
+  });
+};
+
+export const updateRadioEventSettings = async (
+  authToken: string,
+  enabled: boolean,
+): Promise<void> => {
+  await apiFetchVoid(`/api/v1/ran/events/settings`, {
+    method: "PUT",
+    authToken,
+    body: { enabled },
   });
 };

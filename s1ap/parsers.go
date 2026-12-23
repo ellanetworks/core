@@ -10,6 +10,7 @@ type messageParser struct {
 
 // Every exported ParseXxx in this package.
 var messageParsers = []messageParser{
+	{"ParseConnectionEstablishmentIndication", func(v []byte) error { _, err := ParseConnectionEstablishmentIndication(v); return err }},
 	{"ParseDownlinkNASTransport", func(v []byte) error { _, err := ParseDownlinkNASTransport(v); return err }},
 	{"ParseDownlinkUEAssociatedLPPaTransport", func(v []byte) error { _, err := ParseDownlinkUEAssociatedLPPaTransport(v); return err }},
 	{"ParseENBConfigurationTransfer", func(v []byte) error { _, err := ParseENBConfigurationTransfer(v); return err }},

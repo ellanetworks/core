@@ -12,19 +12,21 @@ This lists contains radios and UEs that were explicitely validated against Ella 
 
 ## Radios
 
-### Commercial Radios
+### Integrated Radios
 
 - **[CableFree 5G Small Cell](https://www.cablefree.net/5g-lte/5g-small-cell-base-station-radios/)**
 - **[Baicells Stellar 227](https://www.baicells.com/stellar227)**
 - **[Baicells Neutrino 220](https://www.baicells.com/neutrino220)**
 - **[Vankom VKScell-g3](https://www.vankom.com/nps-scell-en/)**
 
-### Open RAN Radios & SDR Platforms
+### RAN Software
 
-- **[Ettus Research USRP](https://www.ettus.com/all-products/)**
+- **[b<>com RAN](https://b-com.com/)**
+- **[OCUDU](https://ocudu.org/)** (previously srsRAN Project)
 - **[OpenAirInterface 5G RAN](https://openairinterface.org/)**
-- **[OCUDU](https://ocudu.org/)** (previously srsRAN 5G)
-- **[srsENB](https://www.srslte.com/)**
+- **[srsRAN 4G](https://www.srsran.com/4g)** (srsENB)
+
+RAN software was validated with the Ettus Research USRP B205mini, B206mini, and B210.
 
 ### Simulators
 

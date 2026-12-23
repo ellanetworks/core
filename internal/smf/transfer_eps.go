@@ -100,6 +100,8 @@ func epsBearerForSession(sc *SMContext, policy *Policy, ebi uint8) (models.EPSBe
 		QoS:          epsBearerQoS(policy),
 		MTU:          policy.MTU,
 		Dedicated:    sc.epsDedicatedLocked(),
+
+		ControlPlaneOnly: sc.ControlPlaneOnly,
 	}
 
 	if sc.PDUIPV4Address != nil {

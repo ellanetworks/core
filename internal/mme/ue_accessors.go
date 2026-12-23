@@ -42,6 +42,7 @@ func (ue *UeContext) Supi() etsi.SUPI {
 func (ue *UeContext) SetSupi(supi etsi.SUPI) {
 	ue.mu.Lock()
 	ue.supi = supi
+	ue.eventKnown = supi.IsIMSI()
 	ue.mu.Unlock()
 
 	ue.active.Load().bindSupi(supi)
@@ -218,7 +219,7 @@ func (ue *UeContext) TryUnprotectUplink(pdu []byte) (plain []byte, count uint32,
 	ue.mu.Lock()
 	defer ue.mu.Unlock()
 
-	p, estimated, err := ue.unprotectUplinkLocked(pdu, eps.SHTIntegrityProtected, eps.SHTIntegrityProtectedCiphered)
+	p, estimated, err := ue.unprotectUplinkLocked(pdu, eps.SHTIntegrityProtected, eps.SHTIntegrityProtectedCiphered, eps.SHTIntegrityProtectedPartiallyCiphered)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -233,6 +234,14 @@ func (ue *UeContext) AcceptUplink(pdu []byte, check func(plain []byte) error, pe
 	p, estimated, err := ue.unprotectUplinkLocked(pdu, permitted...)
 	if err != nil {
 		return nil, err
+	}
+
+	if mt, _ := eps.PeekMessageType(p); mt == eps.MsgControlPlaneServiceRequest {
+		sht, _ := eps.PeekSecurityHeaderType(pdu)
+
+		if p, err = decipherControlPlaneServiceRequest(p, sht, estimated, ue.sc); err != nil {
+			return nil, err
+		}
 	}
 
 	if check != nil {

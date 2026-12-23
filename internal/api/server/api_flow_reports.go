@@ -34,6 +34,7 @@ type UpdateFlowReportsRetentionPolicyParams struct {
 type FlowReport struct {
 	ID              int    `json:"id"`
 	SubscriberID    string `json:"subscriber_id"`
+	RoamingPartner  string `json:"roaming_partner,omitempty"`
 	SourceIP        string `json:"source_ip"`
 	DestinationIP   string `json:"destination_ip"`
 	SourcePort      uint16 `json:"source_port"`
@@ -178,8 +179,8 @@ func UpdateFlowReportsRetentionPolicy(dbInstance *db.Database) http.Handler {
 			return
 		}
 
-		if params.Days < 1 {
-			writeError(ctx, w, http.StatusBadRequest, "retention days must be greater than 0", nil, logger.APILog)
+		if !retentionDaysValid(params.Days) {
+			writeError(ctx, w, http.StatusBadRequest, errRetentionDaysOutOfRange, nil, logger.APILog)
 			return
 		}
 
@@ -263,9 +264,16 @@ func ListFlowReports(dbInstance *db.Database) http.Handler {
 			return
 		}
 
+		partners, err := roamingPartnersOf(ctx, dbInstance, reports, func(r dbwriter.FlowReport) string { return r.SubscriberID })
+		if err != nil {
+			writeError(ctx, w, http.StatusInternalServerError, "Failed to retrieve roamers", err, logger.APILog)
+			return
+		}
+
 		items := make([]FlowReport, len(reports))
 		for i, report := range reports {
 			items[i] = dbFlowReportToAPI(report)
+			items[i].RoamingPartner = partners[report.SubscriberID]
 		}
 
 		response := ListFlowReportsResponse{

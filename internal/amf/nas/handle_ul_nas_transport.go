@@ -41,12 +41,6 @@ func forward5GSMMessageToSMF(
 
 	response, err := amfInstance.Session.UpdateSmContextN1Msg(ctx, smContextRef, smMessage)
 	if err != nil {
-		// Kept, it survives the UE's whole registration, keeps the PDU session ID
-		// looking occupied, and leaves the reconciler working a dead reference.
-		if errors.Is(err, smf.ErrSMContextNotFound) {
-			ue.DeleteSmContext(pduSessionID)
-		}
-
 		logger.From(ctx, logger.AmfLog).Warn("couldn't send update sm context request", zap.Error(err))
 
 		return
@@ -55,11 +49,6 @@ func forward5GSMMessageToSMF(
 	if response == nil {
 		logger.From(ctx, logger.AmfLog).Debug("SMF did not return any N1/N2 message", logger.PDUSessionID(pduSessionID))
 		return
-	}
-
-	// No later signal would drop the routing context.
-	if response.SessionRemoved {
-		ue.DeleteSmContext(pduSessionID)
 	}
 
 	var plain []byte
@@ -156,9 +145,7 @@ func transport5GSMMessage(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeC
 	requestType := ulNasTransport.RequestType
 
 	if requestType != nil && *requestType == fgs.RequestTypeInitialEmergencyRequest {
-		logger.From(ctx, logger.AmfLog).Warn("Emergency PDU Session is not supported")
-		sendPayloadNotForwarded(ctx, ueConn, uint8(pduSessionID), smMessage)
-
+		establishEmergencyPDUSession(ctx, amfInstance, ue, ueConn, uint8(pduSessionID), smMessage)
 		return
 	}
 
@@ -332,6 +319,58 @@ func establishPDUSession(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeCo
 	logger.From(ctx, logger.AmfLog).Debug("Created sm context for pdu session", logger.PDUSessionID(pduSessionID))
 }
 
+func establishEmergencyPDUSession(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeContext, ueConn *amf.UeConn, pduSessionID uint8, smMessage []byte) {
+	if ue.NBIoT() {
+		logger.From(ctx, logger.AmfLog).Info("emergency PDU session refused: emergency services are not available in NB-N1 mode", logger.PDUSessionID(pduSessionID))
+		sendPayloadNotForwarded(ctx, ueConn, pduSessionID, smMessage)
+
+		return
+	}
+
+	config, ok := amfInstance.EmergencyConfig(ctx)
+	if !ok {
+		logger.From(ctx, logger.AmfLog).Warn("emergency PDU session refused: no data network serves emergency calls", logger.PDUSessionID(pduSessionID))
+		sendPayloadNotForwarded(ctx, ueConn, pduSessionID, smMessage)
+
+		return
+	}
+
+	if _, exists := ue.SmContextFindByPDUSessionID(pduSessionID); exists {
+		ue.DeleteSmContext(pduSessionID)
+	}
+
+	snssai := config.Snssai
+	smCtx := smf.WithHighPriorityAccess(ctx, true)
+
+	smContextRef, errResponse, err := amfInstance.Session.CreateSmContext(smCtx, ue.Supi(), pduSessionID, config.DataNetwork, &snssai, fgs.RequestTypeInitialEmergencyRequest, smMessage, 0, nil)
+	if errResponse != nil {
+		amf.SendDLNASTransport(ctx, ueConn, fgs.PayloadContainerTypeN1SMInfo, errResponse, fgs.PDUSessionID(pduSessionID), 0)
+		logger.From(ctx, logger.AmfLog).Info("emergency PDU session establishment rejected by SMF", logger.PDUSessionID(pduSessionID), zap.Error(err))
+
+		return
+	}
+
+	if err != nil {
+		logger.From(ctx, logger.AmfLog).Error("couldn't create the emergency sm context", zap.Error(err), logger.PDUSessionID(pduSessionID))
+		sendPayloadNotForwarded(ctx, ueConn, pduSessionID, smMessage)
+
+		return
+	}
+
+	if smContextRef == "" {
+		return
+	}
+
+	if err := ue.CreateSmContext(pduSessionID, smContextRef, &snssai, config.DataNetwork); err != nil {
+		logger.From(ctx, logger.AmfLog).Warn("error creating the emergency SM context", zap.Error(err))
+		return
+	}
+
+	ue.MarkEmergencySmContext(pduSessionID)
+
+	logger.From(ctx, logger.AmfLog).Info("emergency PDU session established", logger.PDUSessionID(pduSessionID), zap.String("dnn", config.DataNetwork))
+}
+
 func assignEPSBearerIdentity(ctx context.Context, ue *amf.UeContext, pduSessionID uint8, snssai models.Snssai, dnn string) uint8 {
 	if !ue.EPSInterworkingAllowed() || !ue.EPSInterworkingSubscribed(snssai, dnn) {
 		return 0
@@ -362,6 +401,10 @@ func handleULNASTransport(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeC
 		transport5GSMMessage(ctx, amfInstance, ue, msg)
 	case fgs.PayloadContainerTypeSMS:
 		amfInstance.ForwardSMS(ctx, ue, msg.PayloadContainer)
+	case fgs.PayloadContainerTypeCIoTUserData:
+		amf.ExpectSingleDownlink(ue.Conn(), msg.ReleaseAssistanceIndication)
+		forwardControlPlaneData(ctx, amfInstance, ue, msg.PDUSessionID, msg.PayloadContainer)
+		amfInstance.ApplyReleaseAssistance(ctx, ue.Conn(), msg.ReleaseAssistanceIndication, !ue.DownlinkPending())
 	case fgs.PayloadContainerTypeLPP:
 		lppData := msg.PayloadContainer
 
@@ -373,13 +416,7 @@ func handleULNASTransport(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeC
 
 		logger.From(ctx, logger.AmfLog).Debug("UL NAS Transport carries LPP payload", zap.Int("length", len(lppData)))
 
-		if amfInstance.LPPHandler != nil {
-			if err := amfInstance.LPPHandler.ForwardLPP(ctx, ue.Supi(), correlationID, lppData); err != nil {
-				logger.From(ctx, logger.AmfLog).Error("failed to forward LPP to LMF", zap.Error(err))
-			}
-		} else {
-			logger.From(ctx, logger.AmfLog).Error("LPP handler not configured")
-		}
+		forwardLPP(ctx, amfInstance, ue, correlationID, lppData)
 	case fgs.PayloadContainerTypeSOR:
 		amfInstance.AcknowledgeSoRTransport(ctx, ue, msg.PayloadContainer)
 	case fgs.PayloadContainerTypeUEPolicy:
@@ -415,4 +452,16 @@ func dnnRejectCause(err error) fgs.GMMCause {
 	}
 
 	return fgs.GMMCausePayloadNotForwarded
+}
+
+func forwardLPP(ctx context.Context, amfInstance *amf.AMF, ue *amf.UeContext, correlationID, lppData []byte) {
+	if amfInstance.LPPHandler == nil {
+		logger.From(ctx, logger.AmfLog).Error("LPP handler not configured")
+
+		return
+	}
+
+	if err := amfInstance.LPPHandler.ForwardLPP(ctx, ue.Supi(), correlationID, lppData); err != nil {
+		logger.From(ctx, logger.AmfLog).Error("failed to forward LPP to LMF", zap.Error(err))
+	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/ellanetworks/core/internal/lmf"
 	"github.com/ellanetworks/core/internal/logger"
 	"github.com/ellanetworks/core/internal/mme"
+	"github.com/ellanetworks/core/internal/oidc"
 	"github.com/ellanetworks/core/internal/smf"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
@@ -46,6 +47,8 @@ type HandlerConfig struct {
 	SEPP                SEPPRuntime
 	DatapathAttachMode  func() string
 	Context             context.Context
+	OIDC                OIDCSettings
+	Encryption          EncryptionNode
 }
 
 func NewHandler(cfg HandlerConfig) http.Handler {
@@ -64,6 +67,11 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 	registerExtraRoutes := cfg.RegisterExtraRoutes
 	lmfInstance := cfg.LMF
 
+	oidcSettings := cfg.OIDC
+	if oidcSettings == nil {
+		oidcSettings = newOIDCSettings(cfg.Context, dbInstance)
+	}
+
 	mux := http.NewServeMux()
 
 	// Status (Unauthenticated)
@@ -73,9 +81,9 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 		ready.Store(true)
 	}
 
-	mux.HandleFunc("GET /api/v1/status", GetStatus(dbInstance, ready, cfg.DatapathAttachMode).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/status", GetStatus(dbInstance, ready, cfg.DatapathAttachMode, cfg.Config.Encryption.Key.Type).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/livez", Livez().ServeHTTP)
-	mux.HandleFunc("GET /api/v1/readyz", Readyz(cfg.Context, dbInstance, false).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/readyz", Readyz(cfg.Context, dbInstance, false, cfg.Encryption).ServeHTTP)
 
 	// OpenAPI Specification (Unauthenticated)
 	mux.HandleFunc("GET /api/v1/openapi.yaml", OpenAPISpec().ServeHTTP)
@@ -97,10 +105,13 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 		})
 	}
 
-	mux.HandleFunc("POST /api/v1/auth/login", Login(dbInstance, jwtSecret, secureCookie, loginLimiter).ServeHTTP)
-	mux.HandleFunc("POST /api/v1/auth/refresh", Refresh(dbInstance, jwtSecret, secureCookie).ServeHTTP)
-	mux.HandleFunc("POST /api/v1/auth/logout", Logout(dbInstance, secureCookie).ServeHTTP)
+	mux.HandleFunc("POST /api/v1/auth/login", Login(dbInstance, jwtSecret, cfg.Encryption, secureCookie, loginLimiter).ServeHTTP)
+	mux.HandleFunc("POST /api/v1/auth/refresh", Refresh(dbInstance, jwtSecret, cfg.Encryption, secureCookie).ServeHTTP)
+	mux.HandleFunc("POST /api/v1/auth/logout", Logout(dbInstance, oidcSettings, secureCookie).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/auth/lookup-token", rateLimit(lookupTokenLimiter, LookupToken(dbInstance, jwtSecret)).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/auth/oidc", GetOIDCLogin(oidcSettings).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/auth/oidc/login", StartOIDCLogin(dbInstance, oidcSettings, jwtSecret, loginLimiter).ServeHTTP)
+	mux.HandleFunc("GET "+oidc.CallbackPath, OIDCCallback(dbInstance, oidcSettings, jwtSecret, secureCookie).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/auth/rotate-secret", Authenticate(jwtSecret, dbInstance, Authorize(PermRotateSecret, RotateSecret(dbInstance, jwtSecret))).ServeHTTP)
 
 	// Initialization (Unauthenticated)
@@ -110,16 +121,21 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 	mux.HandleFunc("GET /api/v1/users/me", Authenticate(jwtSecret, dbInstance, Authorize(PermReadMyUser, GetLoggedInUser(dbInstance))).ServeHTTP)
 	mux.HandleFunc("PUT /api/v1/users/me/password", Authenticate(jwtSecret, dbInstance, Authorize(PermUpdateMyUserPassword, UpdateMyUserPassword(dbInstance, bcryptCost))).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/users/me/api-tokens", Authenticate(jwtSecret, dbInstance, Authorize(PermListMyAPITokens, ListMyAPITokens(dbInstance))).ServeHTTP)
-	mux.HandleFunc("POST /api/v1/users/me/api-tokens", Authenticate(jwtSecret, dbInstance, Authorize(PermCreateMyAPIToken, CreateMyAPIToken(dbInstance, bcryptCost))).ServeHTTP)
+	mux.HandleFunc("POST /api/v1/users/me/api-tokens", Authenticate(jwtSecret, dbInstance, Authorize(PermCreateMyAPIToken, CreateMyAPIToken(dbInstance))).ServeHTTP)
 	mux.HandleFunc("DELETE /api/v1/users/me/api-tokens/{id}", Authenticate(jwtSecret, dbInstance, Authorize(PermDeleteMyAPIToken, DeleteMyAPIToken(dbInstance))).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/users", Authenticate(jwtSecret, dbInstance, Authorize(PermListUsers, ListUsers(dbInstance))).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/users", Authenticate(jwtSecret, dbInstance, Authorize(PermCreateUser, CreateUser(dbInstance, bcryptCost))).ServeHTTP)
-	mux.HandleFunc("PUT /api/v1/users/{email}", Authenticate(jwtSecret, dbInstance, Authorize(PermUpdateUser, UpdateUser(dbInstance))).ServeHTTP)
+	mux.HandleFunc("PUT /api/v1/users/{email}", Authenticate(jwtSecret, dbInstance, Authorize(PermUpdateUser, UpdateUser(dbInstance, oidcSettings))).ServeHTTP)
 	mux.HandleFunc("PUT /api/v1/users/{email}/password", Authenticate(jwtSecret, dbInstance, Authorize(PermUpdateUserPassword, UpdateUserPassword(dbInstance, bcryptCost))).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/users/{email}", Authenticate(jwtSecret, dbInstance, Authorize(PermReadUser, GetUser(dbInstance))).ServeHTTP)
 	mux.HandleFunc("DELETE /api/v1/users/{email}", Authenticate(jwtSecret, dbInstance, Authorize(PermDeleteUser, DeleteUser(dbInstance))).ServeHTTP)
+	mux.HandleFunc("DELETE /api/v1/users/{email}/password", Authenticate(jwtSecret, dbInstance, Authorize(PermDeleteUserPassword, DeleteUserPassword(dbInstance))).ServeHTTP)
+	mux.HandleFunc("DELETE /api/v1/users/{email}/oidc", Authenticate(jwtSecret, dbInstance, Authorize(PermUnlinkUser, UnlinkUser(dbInstance))).ServeHTTP)
+
+	mux.HandleFunc("GET /api/v1/oidc", Authenticate(jwtSecret, dbInstance, Authorize(PermReadOIDC, GetOIDC(oidcSettings))).ServeHTTP)
+	mux.HandleFunc("PUT /api/v1/oidc", Authenticate(jwtSecret, dbInstance, Authorize(PermUpdateOIDC, UpdateOIDC(oidcSettings))).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/users/{email}/api-tokens", Authenticate(jwtSecret, dbInstance, Authorize(PermListUserAPITokens, ListUserAPITokens(dbInstance))).ServeHTTP)
-	mux.HandleFunc("POST /api/v1/users/{email}/api-tokens", Authenticate(jwtSecret, dbInstance, Authorize(PermCreateUserAPIToken, CreateUserAPIToken(dbInstance, bcryptCost))).ServeHTTP)
+	mux.HandleFunc("POST /api/v1/users/{email}/api-tokens", Authenticate(jwtSecret, dbInstance, Authorize(PermCreateUserAPIToken, CreateUserAPIToken(dbInstance))).ServeHTTP)
 	mux.HandleFunc("DELETE /api/v1/users/{email}/api-tokens/{id}", Authenticate(jwtSecret, dbInstance, Authorize(PermDeleteUserAPIToken, DeleteUserAPIToken(dbInstance))).ServeHTTP)
 
 	// Subscribers (Authenticated)
@@ -254,7 +270,7 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 	mux.HandleFunc("GET /api/v1/networking/bgp/peers/{id}", Authenticate(jwtSecret, dbInstance, Authorize(PermReadBGP, GetBGPPeer(dbInstance, bgpService))).ServeHTTP)
 	mux.HandleFunc("PUT /api/v1/networking/bgp/peers/{id}", Authenticate(jwtSecret, dbInstance, Authorize(PermUpdateBGP, UpdateBGPPeer(dbInstance, bgpService))).ServeHTTP)
 	mux.HandleFunc("DELETE /api/v1/networking/bgp/peers/{id}", Authenticate(jwtSecret, dbInstance, Authorize(PermUpdateBGP, DeleteBGPPeer(dbInstance, bgpService))).ServeHTTP)
-	mux.HandleFunc("GET /api/v1/networking/bgp/advertised-routes", Authenticate(jwtSecret, dbInstance, Authorize(PermReadBGP, GetBGPAdvertisedRoutes(bgpService))).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/networking/bgp/advertised-routes", Authenticate(jwtSecret, dbInstance, Authorize(PermReadBGP, GetBGPAdvertisedRoutes(dbInstance, bgpService))).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/networking/bgp/learned-routes", Authenticate(jwtSecret, dbInstance, Authorize(PermReadBGP, GetBGPLearnedRoutes(bgpService))).ServeHTTP)
 
 	// Flow Accounting (Authenticated)
@@ -273,6 +289,8 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 	// Radio Events (Authenticated)
 	mux.HandleFunc("GET /api/v1/ran/events/retention", Authenticate(jwtSecret, dbInstance, Authorize(PermGetRadioEventRetentionPolicy, GetRadioEventRetentionPolicy(dbInstance))).ServeHTTP)
 	mux.HandleFunc("PUT /api/v1/ran/events/retention", Authenticate(jwtSecret, dbInstance, Authorize(PermSetRadioEventRetentionPolicy, UpdateRadioEventRetentionPolicy(dbInstance))).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/ran/events/settings", Authenticate(jwtSecret, dbInstance, Authorize(PermGetRadioEventSettings, GetRadioEventSettings(dbInstance))).ServeHTTP)
+	mux.HandleFunc("PUT /api/v1/ran/events/settings", Authenticate(jwtSecret, dbInstance, Authorize(PermUpdateRadioEventSettings, UpdateRadioEventSettings(dbInstance))).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/ran/events", Authenticate(jwtSecret, dbInstance, Authorize(PermListRadioEvents, ListRadioEvents(dbInstance))).ServeHTTP)
 	mux.HandleFunc("DELETE /api/v1/ran/events", Authenticate(jwtSecret, dbInstance, Authorize(PermClearRadioEvents, ClearRadioEvents(dbInstance))).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/ran/events/{id}", Authenticate(jwtSecret, dbInstance, Authorize(PermGetRadioEvent, GetRadioEvent(dbInstance))).ServeHTTP)
@@ -311,12 +329,14 @@ func NewHandler(cfg HandlerConfig) http.Handler {
 	mux.HandleFunc("DELETE /api/beta/cell-positions/{id}", Authenticate(jwtSecret, dbInstance, Authorize(PermDeleteCellPosition, DeleteCellPosition(dbInstance))).ServeHTTP)
 
 	// Cluster (Authenticated; admin only except the health read)
-	mux.HandleFunc("GET /api/v1/cluster/members", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, ListClusterMembers(dbInstance))).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/cluster/members", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, ListClusterMembers(dbInstance, cfg.Encryption))).ServeHTTP)
 	mux.HandleFunc("DELETE /api/v1/cluster/members/{id}", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, LeaderOnly(dbInstance, RemoveClusterMember(dbInstance)))).ServeHTTP)
 	mux.HandleFunc("PUT /api/v1/cluster/members/{id}/display-name", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, SetClusterMemberDisplayName(dbInstance))).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/cluster/members/{id}/promote", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, LeaderOnly(dbInstance, PromoteClusterMember(dbInstance)))).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/cluster/members/{id}/drain", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, DrainClusterMember(dbInstance))).ServeHTTP)
 	mux.HandleFunc("POST /api/v1/cluster/members/{id}/resume", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, ResumeClusterMember(dbInstance))).ServeHTTP)
+
+	mux.HandleFunc("POST /api/v1/encryption/rotate", Authenticate(jwtSecret, dbInstance, Authorize(PermManageEncryption, RequireLogin(LeaderOnly(dbInstance, RotateEncryptionKeys(cfg.Encryption))))).ServeHTTP)
 
 	mux.HandleFunc("GET /api/v1/cluster/autopilot", Authenticate(jwtSecret, dbInstance, Authorize(PermManageCluster, GetAutopilotState(dbInstance))).ServeHTTP)
 
@@ -366,6 +386,7 @@ type DiscoveryHandlerConfig struct {
 	Config      config.Config
 	FrontendFS  fs.FS
 	APIUpgraded <-chan struct{}
+	Encryption  EncryptionNode
 }
 
 // NewDiscoveryHandler returns an HTTP handler serving only the routes
@@ -381,9 +402,9 @@ func NewDiscoveryHandler(cfg DiscoveryHandlerConfig) http.Handler {
 	ready := &atomic.Bool{}
 
 	// The datapath is not attached during discovery, so the mode is absent.
-	mux.HandleFunc("GET /api/v1/status", GetStatus(dbInstance, ready, nil).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/status", GetStatus(dbInstance, ready, nil, appCfg.Encryption.Key.Type).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/livez", Livez().ServeHTTP)
-	mux.HandleFunc("GET /api/v1/readyz", Readyz(cfg.Context, dbInstance, true).ServeHTTP)
+	mux.HandleFunc("GET /api/v1/readyz", Readyz(cfg.Context, dbInstance, true, cfg.Encryption).ServeHTTP)
 	mux.HandleFunc("GET /api/v1/metrics", GetMetrics().ServeHTTP)
 	mux.HandleFunc("GET /api/v1/openapi.yaml", OpenAPISpec().ServeHTTP)
 

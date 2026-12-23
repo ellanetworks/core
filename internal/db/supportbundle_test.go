@@ -101,7 +101,7 @@ func TestExportSupportData_Default(t *testing.T) {
 	for _, key := range []string{
 		"operator", "home_network_keys", "policies", "networking", "subscribers", "ip_leases",
 		"profiles", "network_slices", "network_rules", "cell_positions", "cluster_members", "routes",
-		"slice_data_networks", "n3_settings", "flow_accounting_settings", "sms_settings",
+		"slice_data_networks", "n3_settings", "flow_accounting_settings", "radio_event_settings", "sms_settings",
 		"smscs", "roaming_partners", "roaming_diameter_peers", "sepp_ca", "sepp_identities", "pcscf_addresses", "ims_settings", "ims_peers", "retention_policies", "bgp_settings", "bgp_peers", "bgp_import_prefixes",
 		"ims_application_servers", "ims_service_profiles", "ims_service_profile_assignments",
 		"ue_registrations", "ims_registrations", "sms_message_waiting", "subscriber_framed_routes",
@@ -874,9 +874,9 @@ func readSupportBundleFiles(t *testing.T, archive []byte) map[string][]byte {
 func TestWriteSupportBundle_SecretsOnly(t *testing.T) {
 	database := setupTestDB(t)
 
-	operator, err := database.GetOperator(context.Background())
+	operatorCode, err := database.GetOperatorCode(context.Background())
 	if err != nil {
-		t.Fatalf("GetOperator failed: %v", err)
+		t.Fatalf("GetOperatorCode failed: %v", err)
 	}
 
 	homeKeys, err := database.ListHomeNetworkKeys(context.Background())
@@ -1138,7 +1138,7 @@ func TestWriteSupportBundle_SecretsOnly(t *testing.T) {
 	}
 
 	secrets := map[string]string{
-		"operator code":         operator.OperatorCode,
+		"operator code":         operatorCode,
 		"subscriber key":        sub.PermanentKey,
 		"subscriber OPC":        sub.Opc,
 		"subscriber SQN":        sub.SequenceNumber,

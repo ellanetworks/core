@@ -541,3 +541,50 @@ func TestReactivateEPSBearerOnAnUnavailableNetworkInstance(t *testing.T) {
 		})
 	}
 }
+
+func TestInactiveEmergencyPDNDeactivatedRegularly(t *testing.T) {
+	m := newTestMME(t)
+	ue, cc := connectedBearerUE(t, m)
+
+	sos := ue.EnsurePDN(6)
+	sos.Apn = "sos"
+	sos.SessionRef = "ref-sos"
+	sos.Emergency = true
+
+	if err := m.ReactivateEPSBearer(context.Background(), ue.imsiOrEmpty(), 6, models.ReleaseEmergencyInactivity); err != nil {
+		t.Fatal(err)
+	}
+
+	defer ue.Conn().StopNASGuard(t.Context())
+
+	if len(cc.sent) != 1 {
+		t.Fatalf("expected one E-RAB Release Command, got %d", len(cc.sent))
+	}
+
+	pdu, err := s1ap.Unmarshal(cc.sent[0])
+	if err != nil {
+		t.Fatalf("unmarshal S1AP: %v", err)
+	}
+
+	im, ok := pdu.(*s1ap.InitiatingMessage)
+	if !ok || im.ProcedureCode != s1ap.ProcERABRelease {
+		t.Fatalf("got %T, want E-RAB Release Command", pdu)
+	}
+
+	cmd, err := s1ap.ParseERABReleaseCommand(im.Value)
+	if err != nil {
+		t.Fatalf("parse E-RAB Release Command: %v", err)
+	}
+
+	wire := []byte(cmd.NASPDU)
+
+	plain, err := unprotected(eps.Unprotect(wire, nas.MakeCount(0, wire[5]), nas.DirectionDownlink, mustSecurityContext(t, nas.IntegrityAES, nas.CipheringAES, ue.knasInt, ue.knasEnc)))
+	if err != nil {
+		t.Fatalf("unprotect downlink: %v", err)
+	}
+
+	req, err := eps.ParseDeactivateEPSBearerContextRequest(plain)
+	if err != nil || req.Cause != eps.ESMCauseRegularDeactivation {
+		t.Fatalf("deactivation %+v (%v), want #36", req, err)
+	}
+}

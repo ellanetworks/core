@@ -12,8 +12,8 @@ import (
 	"github.com/ellanetworks/core/internal/tester/gnb"
 	"github.com/ellanetworks/core/internal/tester/scenarios"
 	"github.com/ellanetworks/core/internal/tester/testutil"
-	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/ngap"
+	"github.com/ellanetworks/core/per/ap"
 	"github.com/spf13/pflag"
 	"golang.org/x/sync/errgroup"
 )
@@ -131,14 +131,14 @@ func validateNGSetupResponse(resp *ngap.NGSetupResponse, expMCC, expMNC string, 
 }
 
 // plmnIDToString decodes the TBCD PLMN identity back to MCC/MNC digit strings
-// (TS 23.003 §2.2).
+// (TS 38.413 §9.3.3.5).
 func plmnIDToString(id ngap.PLMNIdentity) (string, string) {
-	p, err := nas.ParsePLMN([3]byte(id))
+	mcc, mnc, err := ap.DecodePLMNIdentity([3]byte(id))
 	if err != nil {
 		return "", ""
 	}
 
-	return p.MCC, p.MNC
+	return mcc, mnc
 }
 
 func snssaiToString(snssai ngap.SNSSAI) (int32, string) {

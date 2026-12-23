@@ -73,8 +73,7 @@ The datapath attaches to N3 and every N6 interface at the hook set by `datapath.
 - **veth, `xdp-native`**: an XDP program must be attached to the peer interface, see the [explanation](../explanation/user_plane_packet_processing_with_ebpf.md#xdp-redirect-on-veth-pairs) and the [setup guide](../how_to/native_xdp_veth.md).
 - **veth, `xdp-generic`**: TX checksum offload must be disabled on both ends (`ethtool -K <veth> tx off`), or decapsulated packets are silently corrupted.
 - **veth, `tcx` or `xdp-generic`**: segmentation offload must be disabled on the peer (`ethtool -K <peer> tso off gso off`), or the peer delivers merged packets that are dropped.
-- **Any interface, `tcx`**: Ella Core turns off GRO, hardware GRO and LRO on the interface before attaching. A feature that the driver or hypervisor fixes on stays on, and Ella Core logs a warning.
-- **Any interface, `xdp-generic`**: the kernel skips GRO and turns off hardware GRO and LRO on the interface while the program is attached.
+- **`tcx` or `xdp-generic`**: Ella Core turns off GRO, hardware GRO and LRO on the devices below the datapath interfaces, such as bond members, and in `tcx` on the datapath interfaces themselves.
 - **macvlan or ipvlan, `tcx` or `xdp-generic`**: packets are merged on the lower device, which Ella Core does not change. GRO, hardware GRO and LRO must be off on the lower device. Ella Core logs a warning at startup.
 - **Merged packets**: dropped, and counted in `app_upf_datapath_drop_total` with reason `encap_gso` or `decap_gso`.
 
@@ -88,7 +87,7 @@ The MTU of a data network is the largest packet a subscriber sends or receives. 
 | UDP | 8 |
 | GTP-U | 8, plus 4 when the sequence number, N-PDU number or next extension header field is present, plus any extension headers |
 
-The data network MTU must not exceed the MTU of the path between the radio and Ella Core, minus the GTP-U overhead and the overhead of every tunnel on that path, such as IPsec.
+The MTU of the path between the radio and Ella Core must be at least the data network MTU plus the GTP-U overhead and the overhead of every tunnel on that path, such as IPsec. Otherwise Ella Core fragments GTP-U packets, which lowers throughput. The data network MTU must not exceed the N6 MTU.
 
 N2 / S1-MME signalling crosses the same tunnels. When a tunnel drops larger packets without reporting its MTU, the route from Ella Core to the radios must have an MTU that fits the tunnel.
 

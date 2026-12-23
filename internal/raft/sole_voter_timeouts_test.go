@@ -18,7 +18,7 @@ func TestSoleVoterTimeoutsReloadCleanly(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	advertise := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+	advertise := fmt.Sprintf("127.0.0.1:%d", holdPort(t))
 
 	cfg := ClusterConfig{
 		Enabled:          true,
@@ -60,7 +60,7 @@ func TestRelaxAndRestoreTrackServerCount(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	advertise := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+	advertise := fmt.Sprintf("127.0.0.1:%d", holdPort(t))
 
 	cfg := FastTestConfig()
 	cfg.Enabled = true

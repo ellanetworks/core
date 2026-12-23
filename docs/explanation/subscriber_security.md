@@ -45,3 +45,7 @@ Users can update the Operator Key (OP) via the [Operator API](../reference/api/o
 When creating a new subscriber via the [Subscribers API](../reference/api/subscribers.md) or the UI, Ella Core automatically computes the OPc using the provided Key and the current OP value.
 
 The UI provides a user-friendly interface for automatically generating IMSIs, Keys, and SQNs for new subscribers.
+
+## Storing Subscriber Credentials
+
+Keys, OPc values, the OP and the home network private keys are encrypted at rest. See [Encryption at Rest](encryption_at_rest.md).

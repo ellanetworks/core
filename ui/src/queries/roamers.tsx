@@ -82,45 +82,6 @@ export const listRoamersByRadio = (
 ): Promise<ListRoamersResponse> =>
   listRoamersBy(authToken, "radio", radioRef, page, perPage);
 
-export const listRoamersByDataNetwork = (
-  authToken: string,
-  dataNetwork: string,
-  page: number,
-  perPage: number,
-): Promise<ListRoamersResponse> =>
-  listRoamersBy(authToken, "data_network", dataNetwork, page, perPage);
-
-const ROSTER_PER_PAGE = 100;
-
-const ROAMER_ROSTER_CAP = 1000;
-
-export async function listRoamerPartners(
-  authToken: string,
-): Promise<Record<string, string>> {
-  const first = await listRoamers(authToken, 1, ROSTER_PER_PAGE);
-  const items = first.items ?? [];
-  const totalCount = Math.min(
-    first.total_count ?? items.length,
-    ROAMER_ROSTER_CAP,
-  );
-
-  const pageCount = Math.ceil(totalCount / ROSTER_PER_PAGE);
-  const rest =
-    pageCount > 1
-      ? await Promise.all(
-          Array.from({ length: pageCount - 1 }, (_, i) =>
-            listRoamers(authToken, i + 2, ROSTER_PER_PAGE),
-          ),
-        )
-      : [];
-
-  const roamers = items
-    .concat(...rest.map((r) => r.items ?? []))
-    .slice(0, ROAMER_ROSTER_CAP);
-
-  return Object.fromEntries(roamers.map((r) => [r.imsi, r.partner]));
-}
-
 export const getRoamer = async (
   authToken: string,
   imsi: string,

@@ -83,6 +83,7 @@ type Interface uint8
 const (
 	InterfaceAccess Interface = iota
 	InterfaceCore
+	InterfaceCPFunction
 )
 
 // PDI describes the Packet Detection Information for a PDR.
@@ -116,6 +117,7 @@ type EPSBearerRequest struct {
 	RequestedPDNType  uint8
 	RequestType       eps.RequestType
 	Subscription      *APNSubscription
+	ControlPlaneOnly  bool
 }
 
 type APNSubscription struct {
@@ -154,14 +156,15 @@ type EPSBearer struct {
 	SGWN3IPv6 netip.Addr
 	// ESMCause, when non-zero, is the reason the assigned PDN type is narrower
 	// than requested (#50 IPv4-only / #51 IPv6-only allowed, TS 24.301 §6.5.1.3).
-	ESMCause        eps.ESMCause
-	PDUSessionID    uint8
-	Snssai          *Snssai
-	HPLMNSnssai     *Snssai
-	QoS             EPSBearerQoS
-	MTU             uint16
-	MappedFiveGSQoS []nas.PCOContainer
-	Dedicated       []DedicatedBearerContext
+	ESMCause         eps.ESMCause
+	PDUSessionID     uint8
+	Snssai           *Snssai
+	HPLMNSnssai      *Snssai
+	QoS              EPSBearerQoS
+	MTU              uint16
+	MappedFiveGSQoS  []nas.PCOContainer
+	Dedicated        []DedicatedBearerContext
+	ControlPlaneOnly bool
 }
 
 type EPSBearerModification struct {
@@ -185,7 +188,6 @@ type ApplyAction struct {
 	Forw bool
 	Buff bool
 	Nocp bool
-	Dupl bool
 }
 
 // ForwardingParameters describes how to forward matched packets.

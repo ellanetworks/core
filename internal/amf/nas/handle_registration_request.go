@@ -162,6 +162,14 @@ func handleRegistrationRequestMessage(ctx context.Context, amfInstance *amf.AMF,
 		return fmt.Errorf("registration Reject [Tracking area not allowed]")
 	}
 
+	if conn.RegistrationType5GS == fgs.RegistrationTypeEmergency {
+		logger.LogRegistrationAttempt(ctx, logger.AmfLog, metrics.RAT5G, ue.Conn().RadioID(), registrationTypeName(conn.RegistrationType5GS), amfInstance.IsRoamer(ctx, ue), logger.RegistrationRejected)
+
+		amf.SendRegistrationReject(ctx, ueConn, fgs.GMMCauseNoSuitableCellsInTrackingArea)
+
+		return fmt.Errorf("registration Reject [emergency registration not supported]")
+	}
+
 	// TS 24.501: the UE shall include the UE security capability IE,
 	// unless it performs a periodic registration updating procedure.
 	if req.UESecurityCapability == nil &&
@@ -235,12 +243,10 @@ func restartRegistrationOnFreshContext(ctx context.Context, amfInstance *amf.AMF
 		return
 	}
 
-	supi := ue.Supi()
+	fresh := amf.NewUeContextForSubscriberOf(ue)
 
 	ue.Deregister(ctx, models.ReleaseFor(models.ReleaseDeregistration))
 
-	fresh := amf.NewUeContext()
-	fresh.SetSupi(supi)
 	amfInstance.AttachUeConn(ctx, fresh, ueConn)
 
 	handleRegistrationRequest(ctx, amfInstance, fresh, req, plain, integrityVerified, arrivedPlain)

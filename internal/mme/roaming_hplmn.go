@@ -220,7 +220,7 @@ func (m *MME) applyHPLMNSubscription(ctx context.Context, ue *UeContext) {
 		return
 	}
 
-	if err := subscriptionRestriction(*v.Subscription); err != nil {
+	if err := subscriptionRestriction(*v.Subscription, ue.NBIoT()); err != nil {
 		var r *Rejection
 
 		cause := eps.EMMCauseNoSuitableCellsInTrackingArea

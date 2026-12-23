@@ -55,14 +55,19 @@ type flowReport struct {
 type UPF struct {
 	n3Link             link.Link
 	n6Link             *link.Link
+	n3Ifindex          int
+	n6Ifindex          int
+	mergingWarned      map[int]bool
 	instanceLinks      map[int]link.Link
 	se                 *engine.SessionEngine
 	smf                engine.SMFReportHandler
 	notificationReader *ringbuf.Reader
 	noNeighReader      *ringbuf.Reader
 	errorIndReader     *ringbuf.Reader
+	cpDeliveryReader   *ringbuf.Reader
 	raResponder        *RAResponder
 	bufferResponder    *BufferResponder
+	fragResponder      *FragmentationResponder
 
 	ctx context.Context
 
@@ -85,11 +90,11 @@ type UPF struct {
 	// Written once in Start, before this struct is returned.
 	attachedMode string
 
-	instanceMu          sync.Mutex
-	instances           []*networkInstanceState
-	datapathIfindex     map[int]bool
-	instanceWatchCancel context.CancelFunc
-	instanceWatchDone   chan struct{}
+	instanceMu      sync.Mutex
+	instances       []*networkInstanceState
+	datapathIfindex map[int]bool
+	linkWatchCancel context.CancelFunc
+	linkWatchDone   chan struct{}
 }
 
 // DatapathAttachMode is empty before the UPF is up.
@@ -230,10 +235,17 @@ func Start(ctx context.Context, smfHandler engine.SMFReportHandler, n3Interface 
 		return nil, fmt.Errorf("coud not start error indication reader: %s", err.Error())
 	}
 
+	cpDeliveryReader, err := ringbuf.NewReader(bpfObjects.CpDeliveryMap)
+	if err != nil {
+		return nil, fmt.Errorf("could not start control plane delivery reader: %w", err)
+	}
+
 	upf := &UPF{
 		attachedMode:       attachedMode,
 		n3Link:             n3Link,
 		n6Link:             n6Link,
+		n3Ifindex:          n3Iface.Index,
+		n6Ifindex:          n6Iface.Index,
 		instanceLinks:      make(map[int]link.Link, len(extraLinks)),
 		instances:          newNetworkInstanceStates(instances),
 		datapathIfindex:    map[int]bool{n3Iface.Index: true, n6Iface.Index: true},
@@ -242,6 +254,7 @@ func Start(ctx context.Context, smfHandler engine.SMFReportHandler, n3Interface 
 		notificationReader: notificationReader,
 		noNeighReader:      noNeighReader,
 		errorIndReader:     errorIndReader,
+		cpDeliveryReader:   cpDeliveryReader,
 		ctx:                ctx,
 	}
 
@@ -282,6 +295,25 @@ func Start(ctx context.Context, smfHandler engine.SMFReportHandler, n3Interface 
 		se.SetDownlinkBuffer(bufferResponder)
 	}
 
+	n3Ifindexes := []int{n3RoutingIface.Index}
+
+	if n3VRFDevice != "" {
+		if vrf, err := net.InterfaceByName(n3VRFDevice); err == nil {
+			n3Ifindexes = append(n3Ifindexes, vrf.Index)
+		}
+	}
+
+	fragResponder := NewFragmentationResponder(bpfObjects, se, bpfObjects.HasPdrUplink, n3Ifindexes...)
+	if err := fragResponder.Start(); err != nil {
+		logger.UpfLog.Warn("failed to start the GTP-U fragmentation responder, fragmented GTP-U will be dropped and oversized downlink packets will not be fragmented",
+			zap.Error(err))
+
+		_ = fragResponder.Close()
+	} else {
+		upf.fragResponder = fragResponder
+		se.SetDownlinkQueue(fragResponder)
+	}
+
 	if err := enslaveVethPairsToReferenceVRF(n3Interface.Name); err != nil {
 		upf.Close(ctx)
 
@@ -294,6 +326,8 @@ func Start(ctx context.Context, smfHandler engine.SMFReportHandler, n3Interface 
 
 	go upf.listenForErrorIndications() // #nosec: G118 -- lifecycle goroutine, not request-scoped
 
+	go upf.listenForControlPlaneDelivery() // #nosec: G118 -- lifecycle goroutine, not request-scoped
+
 	if masquerade {
 		upf.startGC(ctx)
 	}
@@ -304,7 +338,8 @@ func Start(ctx context.Context, smfHandler engine.SMFReportHandler, n3Interface 
 
 	upf.startCleanupReaper(ctx)
 
-	upf.startNetworkInstanceWatch(ctx)
+	upf.seedMerging()
+	upf.startLinkWatch(ctx)
 
 	return upf, nil
 }
@@ -312,7 +347,7 @@ func Start(ctx context.Context, smfHandler engine.SMFReportHandler, n3Interface 
 func (u *UPF) StopDatapath() error {
 	var errs []error
 
-	u.stopNetworkInstanceWatch()
+	u.stopLinkWatch()
 
 	u.instanceMu.Lock()
 
@@ -348,6 +383,12 @@ func (u *UPF) StopDatapath() error {
 		}
 	}
 
+	if u.fragResponder != nil {
+		if err := u.fragResponder.detach(); err != nil {
+			errs = append(errs, fmt.Errorf("detach the GTP-U reassembly program: %w", err))
+		}
+	}
+
 	if u.se != nil {
 		if err := u.se.WaitForDatapath(); err != nil {
 			errs = append(errs, fmt.Errorf("wait for running datapath programs: %w", err))
@@ -361,7 +402,7 @@ func (u *UPF) Close(ctx context.Context) {
 	u.stopGC()
 	u.stopFlowCollection()
 	u.stopCleanupReaper()
-	u.stopNetworkInstanceWatch()
+	u.stopLinkWatch()
 
 	// Resource cleanup: BPF detach, object close, perf reader close.
 	// These are kernel-level operations that are normally fast, but run
@@ -380,6 +421,12 @@ func (u *UPF) Close(ctx context.Context) {
 		if u.bufferResponder != nil {
 			if err := u.bufferResponder.Close(); err != nil {
 				logger.UpfLog.Warn("Failed to close downlink buffer responder", zap.Error(err))
+			}
+		}
+
+		if u.fragResponder != nil {
+			if err := u.fragResponder.Close(); err != nil {
+				logger.UpfLog.Warn("Failed to close GTP-U fragmentation responder", zap.Error(err))
 			}
 		}
 
@@ -425,6 +472,10 @@ func (u *UPF) Close(ctx context.Context) {
 
 		if err := u.errorIndReader.Close(); err != nil {
 			logger.UpfLog.Warn("Failed to close error indication reader", zap.Error(err))
+		}
+
+		if err := u.cpDeliveryReader.Close(); err != nil {
+			logger.UpfLog.Warn("Failed to close control plane delivery reader", zap.Error(err))
 		}
 	}()
 
@@ -472,19 +523,19 @@ func (u *UPF) UpdateFilters(ctx context.Context, policyID string, direction mode
 // programs. A link left on an old program keeps the previous global values.
 func (u *UPF) updateAttachedPrograms() error {
 	if u.n3Link != nil {
-		if err := u.n3Link.Update(u.se.BpfObjects.UpfEntryFunc); err != nil {
+		if err := u.updateInterfaceLink(u.n3Link, u.n3Ifindex); err != nil {
 			return err
 		}
 	}
 
 	if u.n6Link != nil {
-		if err := (*u.n6Link).Update(u.se.BpfObjects.UpfEntryFunc); err != nil {
+		if err := u.updateInterfaceLink(*u.n6Link, u.n6Ifindex); err != nil {
 			return err
 		}
 	}
 
-	for _, l := range u.instanceLinks {
-		if err := l.Update(u.se.BpfObjects.UpfEntryFunc); err != nil {
+	for index, l := range u.instanceLinks {
+		if err := u.updateInterfaceLink(l, index); err != nil {
 			return err
 		}
 	}
@@ -501,7 +552,22 @@ func (u *UPF) updateAttachedPrograms() error {
 		}
 	}
 
+	if u.fragResponder != nil {
+		if err := u.fragResponder.UpdateProgram(u.se.BpfObjects.UpfUplinkFunc); err != nil {
+			return err
+		}
+	}
+
 	return nil
+}
+
+func (u *UPF) updateInterfaceLink(l link.Link, ifindex int) error {
+	entry, _, err := u.se.BpfObjects.InterfaceEntry(ifindex)
+	if err != nil {
+		return err
+	}
+
+	return l.Update(entry)
 }
 
 func (u *UPF) ApplyDatapathSettings(settings DatapathSettings) error {
@@ -832,6 +898,14 @@ func (u *UPF) listenForErrorIndications() {
 		remote := models.FTEID{TEID: event.TEID, Addr: ebpf.In6AddrToIP(event.PeerAddr)}
 
 		if err := u.se.SendErrorIndicationReport(u.ctx, u.smf, remote); err != nil {
+			if errors.Is(err, engine.ErrNoSessionForRemoteFTEID) {
+				logger.UpfLog.Debug("Ignoring a GTP-U Error Indication that matches no session",
+					zap.String("gtpu_peer", remote.Addr.String()),
+					logger.TEID(remote.TEID))
+
+				continue
+			}
+
 			logger.UpfLog.Warn("Failed to report a received GTP-U Error Indication",
 				zap.String("gtpu_peer", remote.Addr.String()),
 				logger.TEID(remote.TEID), zap.Error(err))

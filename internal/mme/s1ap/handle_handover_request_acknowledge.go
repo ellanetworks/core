@@ -51,6 +51,8 @@ func handleHandoverRequestAcknowledge(ctx context.Context, m *mme.MME, radio *mm
 		return
 	}
 
+	m.SetHandoverTargetCEModeB(ue, ack.CEmodeBSupportIndicator != nil)
+
 	if !m.ClaimENBUES1APIDFor(ctx, radio.Conn, enbUEID, ue, "Handover Request Acknowledge reusing an allocated eNB-UE-S1AP-ID") {
 		logger.From(ctx, logger.MmeLog).Warn("Handover Request Acknowledge with an eNB-UE-S1AP-ID already allocated to another connection",
 			zap.Uint32("target_mme_ue_s1ap_id", uint32(mmeUEID)), logger.ENBUeS1apID(uint32(enbUEID)))

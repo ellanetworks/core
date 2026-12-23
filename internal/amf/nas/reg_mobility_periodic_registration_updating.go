@@ -34,13 +34,6 @@ func HandleMobilityAndPeriodicRegistrationUpdating(ctx context.Context, amfInsta
 		return
 	}
 
-	if ueConn.ICS() == amf.ICSNotStarted {
-		if err := ue.UpdateSecurityContext(); err != nil {
-			abortRegistration(ctx, amfInstance, ue, "update security context", err)
-			return
-		}
-	}
-
 	operatorInfo, err := amfInstance.OperatorInfo(ctx)
 	if err != nil {
 		abortRegistration(ctx, amfInstance, ue, "get operator info", err)
@@ -102,9 +95,7 @@ func continueMobilityRegistration(ctx context.Context, amfInstance *amf.AMF, ue 
 
 	amfInstance.ActivateTrace(ctx, ue)
 
-	if conn.RegistrationRequest.MICOIndication != nil {
-		logger.From(ctx, logger.AmfLog).Warn("Receive MICO Indication Not Supported", zap.Bool("raai", conn.RegistrationRequest.MICOIndication.RAAI))
-	}
+	amf.ApplyPowerSavingRequest(amfInstance, ue, conn.RegistrationRequest)
 
 	if conn.RegistrationRequest.RequestedDRXParameters != nil {
 		drx := conn.RegistrationRequest.RequestedDRXParameters.Value
@@ -122,6 +113,8 @@ func continueMobilityRegistration(ctx context.Context, amfInstance *amf.AMF, ue 
 	if !adoptArrivingSessions(ctx, amfInstance, ue, conn) {
 		return
 	}
+
+	ue.UpdateCIoT(conn.RegistrationRequest.UpdateType5GS)
 
 	if err := amfInstance.ConfirmRegistration(ctx, ue); err != nil {
 		logger.From(ctx, logger.AmfLog).Warn("failed to register the UE on registration update", zap.Error(err))
@@ -167,11 +160,23 @@ func continueMobilityRegistration(ctx context.Context, amfInstance *amf.AMF, ue 
 	if conn.RegistrationRequest.UplinkDataStatus != nil {
 		uplinkDataPsi := conn.RegistrationRequest.UplinkDataStatus.PSI
 		reactivationResult = new([16]bool)
+		limit, limited := ue.UserPlaneResourceLimit()
+		activated := 0
 
 		for idx, hasUplinkData := range uplinkDataPsi {
 			pduSessionID := uint8(idx)
 			if smContext, ok := ue.SmContextFindByPDUSessionID(pduSessionID); ok {
 				if hasUplinkData {
+					if limited && activated >= limit {
+						reactivationResult[pduSessionID] = true
+						errPduSessionID = append(errPduSessionID, pduSessionID)
+						errCause = append(errCause, uint8(fgs.GMMCauseInsufficientUserPlaneResources))
+
+						continue
+					}
+
+					activated++
+
 					if !n2Setup.ClaimSession(pduSessionID) {
 						logger.From(ctx, logger.AmfLog).Debug("skipping PDU session already set up on the NG-RAN node",
 							logger.PDUSessionID(pduSessionID))
@@ -210,7 +215,8 @@ func continueMobilityRegistration(ctx context.Context, amfInstance *amf.AMF, ue 
 
 	pduSessionStatus := syncPDUSessionStatus(ctx, amfInstance, ue, conn.RegistrationRequest)
 
-	ue.AllocateRegistrationArea(operatorInfo.Tais)
+	ue.AllocateRegistrationArea(amfInstance.RegistrationAreaFor(ue, operatorInfo.Tais))
+	amfInstance.NotifyRATChange(ue)
 
 	err = amfInstance.ReallocateGUTI(ctx, ue)
 	if err != nil {

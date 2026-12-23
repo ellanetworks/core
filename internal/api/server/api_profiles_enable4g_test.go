@@ -51,7 +51,7 @@ func TestEnable4GRejectsUnencodableSessionAmbr(t *testing.T) {
 		status, _, err := createPolicy(url, client, token, &CreatePolicyParams{
 			Name: "pol-" + profile, ProfileName: profile, SliceName: DefaultSliceName,
 			DataNetworkName: dn, SessionAmbrUplink: ambr, SessionAmbrDownlink: ambr,
-			Var5qi: 9, Arp: 1,
+			Var5qi: 9, Arp: 2,
 		})
 		if err != nil || status != http.StatusCreated {
 			t.Fatalf("seed policy at %s: status %d, err %v", ambr, status, err)

@@ -16,7 +16,8 @@ type InterfaceVlan struct {
 
 type N2Interface struct {
 	Addresses []string `json:"addresses"`
-	Port      int      `json:"port"`
+	NGAPPort  int      `json:"ngap_port"`
+	S1APPort  int      `json:"s1ap_port"`
 	Interface string   `json:"interface,omitempty"`
 }
 

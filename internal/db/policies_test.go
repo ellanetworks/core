@@ -385,6 +385,10 @@ func TestDefaultPolicyBinding(t *testing.T) {
 		t.Fatalf("default policy = %q, want %q", def.Name, db.InitialPolicyName)
 	}
 
+	if def.Arp != 9 {
+		t.Fatalf("default policy ARP = %d, want %d", def.Arp, db.InitialPolicyArp)
+	}
+
 	slice, err := database.GetNetworkSlice(ctx, db.InitialSliceName)
 	if err != nil {
 		t.Fatalf("get default slice: %s", err)

@@ -13,6 +13,7 @@ import (
 	"github.com/ellanetworks/core/internal/cluster/listener"
 	"github.com/ellanetworks/core/internal/db"
 	"github.com/ellanetworks/core/internal/logger"
+	"github.com/ellanetworks/core/internal/raft"
 	"go.uber.org/zap"
 )
 
@@ -103,7 +104,7 @@ func StartClusterHTTP(dbInstance *db.Database, ln *listener.Listener, tracingEna
 
 	clusterListenerForPeerLookup = ln
 
-	var handler http.Handler = newClusterMux(dbInstance)
+	handler := fenceRemovedPeers(newClusterMux(dbInstance))
 	if tracingEnabled {
 		handler = ClusterTracingMiddleware(handler)
 	}
@@ -134,6 +135,19 @@ func StartClusterHTTP(dbInstance *db.Database, ln *listener.Listener, tracingEna
 // that need peer identity (e.g. self-registration on POST /cluster/members).
 type peerNodeIDCtxKey struct{}
 
+type removedPeerCtxKey struct{}
+
+func fenceRemovedPeers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if removed, _ := r.Context().Value(removedPeerCtxKey{}).(bool); removed {
+			writeProposeForwardCodedError(r.Context(), w, http.StatusGone, "this node was removed from the cluster", raft.ForwardCodeRemoved, nil)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
 // peerNodeIDConnContext extracts the peer node-id from the cluster TLS
 // connection and stashes it in the request context. Returns the context
 // unchanged when the connection is not a cluster TLS connection (should
@@ -142,6 +156,10 @@ func peerNodeIDConnContext(ctx context.Context, c net.Conn) context.Context {
 	oc, ok := c.(*opaqueConn)
 	if !ok {
 		return ctx
+	}
+
+	if listener.Removed(oc.Conn) {
+		ctx = context.WithValue(ctx, removedPeerCtxKey{}, true)
 	}
 
 	if clusterListenerForPeerLookup == nil {

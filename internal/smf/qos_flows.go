@@ -333,6 +333,12 @@ func (s *SMF) planFlowsLocked(ctx context.Context, sc *SMContext) []RuleReport {
 
 	enforceable, failed := sc.enforceableRulesLocked()
 	failed = append(failed, unmoved...)
+
+	if sc.ControlPlaneOnly || (s.amf != nil && s.amf.NBIoT(sc.Supi)) {
+		failed = append(failed, enforceable...)
+		enforceable = nil
+	}
+
 	onDefault, enforceable := sc.splitDefaultRules(enforceable)
 	failed = append(failed, s.bindDefaultLocked(ctx, sc, onDefault)...)
 	want := bindRules(enforceable)

@@ -31,49 +31,16 @@ type UpdateIMSApplicationServerOptions struct {
 	PublicServiceIdentities []string `json:"publicServiceIdentities"`
 }
 
-type IMSHeaderMatch struct {
-	Header  string  `json:"header"`
-	Content *string `json:"content,omitempty"`
-}
-
-type IMSSessionDescription struct {
-	Line    string  `json:"line"`
-	Content *string `json:"content,omitempty"`
-}
-
-type IMSCondition struct {
-	Negated            bool                   `json:"negated,omitempty"`
-	RequestURI         *string                `json:"requestURI,omitempty"`
-	Method             *string                `json:"method,omitempty"`
-	RegistrationTypes  []string               `json:"registrationTypes,omitempty"`
-	SIPHeader          *IMSHeaderMatch        `json:"sipHeader,omitempty"`
-	SessionCase        *string                `json:"sessionCase,omitempty"`
-	SessionDescription *IMSSessionDescription `json:"sessionDescription,omitempty"`
-}
-
-type IMSConditionGroup struct {
-	Conditions []IMSCondition `json:"conditions"`
-}
-
-type IMSTrigger struct {
-	ConditionsMatch string              `json:"conditionsMatch"`
-	Groups          []IMSConditionGroup `json:"groups"`
-}
-
-type IMSInitialFilterCriterion struct {
-	Priority                int         `json:"priority"`
-	ApplicationServerName   string      `json:"applicationServerName"`
-	Trigger                 *IMSTrigger `json:"trigger,omitempty"`
-	ProfilePart             *string     `json:"profilePart,omitempty"`
-	DefaultHandling         *string     `json:"defaultHandling,omitempty"`
-	ServiceInfo             *string     `json:"serviceInfo,omitempty"`
-	IncludeRegisterRequest  bool        `json:"includeRegisterRequest"`
-	IncludeRegisterResponse bool        `json:"includeRegisterResponse"`
+type IMSServices struct {
+	MCPTT     *string `json:"mcptt,omitempty"`
+	SMSOverIP *string `json:"smsOverIP,omitempty"`
 }
 
 type IMSServiceProfile struct {
-	Name                  string                      `json:"name"`
-	InitialFilterCriteria []IMSInitialFilterCriterion `json:"initialFilterCriteria"`
+	Name                  string       `json:"name"`
+	InitialFilterCriteria string       `json:"initialFilterCriteria"`
+	ApplicationServers    []string     `json:"applicationServers"`
+	Services              *IMSServices `json:"services"`
 }
 
 type ListIMSServiceProfilesResponse struct {
@@ -81,12 +48,12 @@ type ListIMSServiceProfilesResponse struct {
 }
 
 type CreateIMSServiceProfileOptions struct {
-	Name                  string                      `json:"name"`
-	InitialFilterCriteria []IMSInitialFilterCriterion `json:"initialFilterCriteria"`
+	Name                  string `json:"name"`
+	InitialFilterCriteria string `json:"initialFilterCriteria"`
 }
 
 type UpdateIMSServiceProfileOptions struct {
-	InitialFilterCriteria []IMSInitialFilterCriterion `json:"initialFilterCriteria"`
+	InitialFilterCriteria string `json:"initialFilterCriteria"`
 }
 
 // ProfileIMSServiceProfiles names the IMS service profile of each implicit registration set of a profile's subscribers.
@@ -198,14 +165,9 @@ func (c *Client) GetIMSServiceProfile(ctx context.Context, name string) (*IMSSer
 }
 
 func (c *Client) CreateIMSServiceProfile(ctx context.Context, opts *CreateIMSServiceProfileOptions) (*IMSServiceProfile, error) {
-	payload := *opts
-	if payload.InitialFilterCriteria == nil {
-		payload.InitialFilterCriteria = []IMSInitialFilterCriterion{}
-	}
-
 	var sp IMSServiceProfile
 
-	if err := c.imsRequest(ctx, "POST", imsServiceProfilesPath, payload, &sp); err != nil {
+	if err := c.imsRequest(ctx, "POST", imsServiceProfilesPath, opts, &sp); err != nil {
 		return nil, err
 	}
 
@@ -213,12 +175,7 @@ func (c *Client) CreateIMSServiceProfile(ctx context.Context, opts *CreateIMSSer
 }
 
 func (c *Client) UpdateIMSServiceProfile(ctx context.Context, name string, opts *UpdateIMSServiceProfileOptions) error {
-	payload := *opts
-	if payload.InitialFilterCriteria == nil {
-		payload.InitialFilterCriteria = []IMSInitialFilterCriterion{}
-	}
-
-	return c.imsRequest(ctx, "PUT", imsServiceProfilesPath+"/"+url.PathEscape(name), payload, nil)
+	return c.imsRequest(ctx, "PUT", imsServiceProfilesPath+"/"+url.PathEscape(name), opts, nil)
 }
 
 func (c *Client) DeleteIMSServiceProfile(ctx context.Context, name string) error {

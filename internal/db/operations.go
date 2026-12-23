@@ -6,48 +6,36 @@
 // Typed-operation dispatch for replicated writes.
 //
 // Every replicated SQL write is an explicit typed operation: a unique name
-// plus a JSON-serialisable payload. On the leader, an operation dispatches
-// to its apply function against the leader's own state, then captures the
-// resulting changeset and proposes it through Raft. On a follower, the
-// operation (operation name + payload JSON) is forwarded to the leader's
-// /cluster/internal/propose endpoint; the follower never captures.
-//
-// This preserves the two invariants that make replication correct without
-// "usually works" caveats:
-//
-//  1. Only the leader captures changesets, and it captures against state
-//     that produced the captured values (auto-increment IDs, UPDATE
-//     before-images, UPSERT-resolved values, default-expression results).
-//  2. The forwarded wire (operation name + typed payload) is schema- and
-//     version-stable, not an opaque byte blob with an implicit schema
-//     contract.
+// plus a JSON-serialisable payload. The leader proposes the operation name
+// and payload as a command and every node runs the apply function. On a
+// follower, the operation (operation name + payload JSON) is forwarded to
+// the leader's /cluster/internal/propose endpoint.
 //
 // A registry maps operation name to (payload type, apply function) so the
 // leader's HTTP handler can re-hydrate a payload arriving from a follower
 // and invoke the same apply path a local caller would take.
 //
 // Each registration declares the minimum applied schema version it
-// requires (default 1 — the baseline). Three enforcement points:
+// requires (default 1 — the baseline). Two enforcement points:
 //
 //   - call-time: ChangesetOp.Invoke / intentOp.Invoke return
 //     ErrMigrationPending if applied < minSchema, surfaced as a
 //     retryable 503 by the API layer.
-//   - capture-time: leaderCaptureAndPropose stamps RequiredSchema on
-//     the captured bytesPayload so apply-time can verify on every node.
-//   - apply-time: ApplyCommand refuses to apply a changeset / intent
-//     command whose minSchema exceeds local applied schema; the existing
-//     FSM panic handler halts the node, matching the contract for any
-//     other apply failure.
+//   - apply-time: a command whose minSchema exceeds the local applied
+//     schema fails with ErrMigrationPending on every node.
 
 package db
 
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 
+	"github.com/ellanetworks/core/internal/ipam"
 	ellaraft "github.com/ellanetworks/core/internal/raft"
 	hraft "github.com/hashicorp/raft"
 	"go.opentelemetry.io/otel/attribute"
@@ -58,9 +46,12 @@ import (
 type OpOption func(*opMeta)
 
 type opMeta struct {
-	minSchema   int
-	topics      []Topic
-	leaderCheck func(db *Database, ctx context.Context, raw json.RawMessage) error
+	minSchema    int
+	topics       []Topic
+	commandApply func(db *Database, ctx context.Context, raw json.RawMessage) (any, error)
+	commandCheck func(raw json.RawMessage) error
+	payload      reflect.Type
+	unchanged    func(db *Database, ctx context.Context, raw json.RawMessage) (any, bool, error)
 }
 
 // RequireSchema declares the minimum applied schema version required
@@ -87,12 +78,12 @@ func AffectsTopic(topics ...Topic) OpOption {
 	}
 }
 
-func checkOnLeader[P any](check func(db *Database, ctx context.Context, p *P) error) OpOption {
+func skipWhenUnchanged[P any](check func(db *Database, ctx context.Context, p *P) (any, bool, error)) OpOption {
 	return func(m *opMeta) {
-		m.leaderCheck = func(db *Database, ctx context.Context, raw json.RawMessage) error {
+		m.unchanged = func(db *Database, ctx context.Context, raw json.RawMessage) (any, bool, error) {
 			var p P
 			if err := json.Unmarshal(raw, &p); err != nil {
-				return fmt.Errorf("unmarshal payload: %w", err)
+				return nil, false, err
 			}
 
 			return check(db, ctx, &p)
@@ -105,14 +96,19 @@ func checkOnLeader[P any](check func(db *Database, ctx context.Context, p *P) er
 type changesetOpHandler struct {
 	minSchema int
 	topics    []Topic
+	payload   reflect.Type
+	checkJSON func(raw json.RawMessage) error
 	applyJSON func(db *Database, ctx context.Context, raw json.RawMessage) (any, error)
+	unchanged func(db *Database, ctx context.Context, raw json.RawMessage) (any, bool, error)
 }
 
 type intentOpHandler struct {
-	minSchema   int
-	topics      []Topic
-	cmdType     ellaraft.CommandType
-	leaderCheck func(db *Database, ctx context.Context, raw json.RawMessage) error
+	minSchema    int
+	topics       []Topic
+	cmdType      ellaraft.CommandType
+	payload      reflect.Type
+	commandApply func(db *Database, ctx context.Context, raw json.RawMessage) (any, error)
+	commandCheck func(raw json.RawMessage) error
 }
 
 var (
@@ -158,14 +154,10 @@ func registerChangesetOpReturning[P any, R any](
 	changesetOps[name] = changesetOpHandler{
 		minSchema: meta.minSchema,
 		topics:    meta.topics,
-		applyJSON: func(db *Database, ctx context.Context, raw json.RawMessage) (any, error) {
-			var p P
-			if err := json.Unmarshal(raw, &p); err != nil {
-				return nil, fmt.Errorf("unmarshal %s payload: %w", name, err)
-			}
-
-			return apply(db, ctx, &p)
-		},
+		payload:   reflect.TypeFor[P](),
+		checkJSON: checkPayload[P],
+		applyJSON: decodeAndApply(apply),
+		unchanged: meta.unchanged,
 	}
 
 	return &ChangesetOp[P, R]{name: name, minSchema: meta.minSchema, apply: apply}
@@ -189,51 +181,22 @@ func registerIntentOpReturning[R any](name string, cmdType ellaraft.CommandType,
 		opt(&meta)
 	}
 
-	intentOps[name] = intentOpHandler{minSchema: meta.minSchema, topics: meta.topics, cmdType: cmdType, leaderCheck: meta.leaderCheck}
+	intentOps[name] = intentOpHandler{
+		minSchema:    meta.minSchema,
+		topics:       meta.topics,
+		cmdType:      cmdType,
+		payload:      meta.payload,
+		commandApply: meta.commandApply,
+		commandCheck: meta.commandCheck,
+	}
 
 	return intentOp[R]{name: name, minSchema: meta.minSchema, cmdType: cmdType}
-}
-
-// topicsForChangesetOp returns the topics declared by a registered
-// changeset op. Empty when the op was registered without
-// AffectsTopic — used by ApplyCommand to publish wakeups.
-func topicsForChangesetOp(name string) []Topic {
-	if h, ok := changesetOps[name]; ok {
-		return h.topics
-	}
-
-	return nil
-}
-
-// topicsForIntentCmd returns the topics declared by the intent op
-// matching the given CommandType.
-func topicsForIntentCmd(t ellaraft.CommandType) []Topic {
-	for _, h := range intentOps {
-		if h.cmdType == t {
-			return h.topics
-		}
-	}
-
-	return nil
 }
 
 type intentOp[R any] struct {
 	name      string
 	minSchema int
 	cmdType   ellaraft.CommandType
-}
-
-// intentMinSchemaForCmd returns the minSchema for an intent CommandType,
-// or 1 if not registered. CmdChangeset is gated by bytesPayload.RequiredSchema
-// instead and always returns 1 here.
-func intentMinSchemaForCmd(t ellaraft.CommandType) int {
-	for _, h := range intentOps {
-		if h.cmdType == t {
-			return h.minSchema
-		}
-	}
-
-	return 1
 }
 
 // narrowResult converts the dispatcher's `any` into the op's declared R.
@@ -271,36 +234,40 @@ func narrowResult[R any](opName string, raw any) (R, error) {
 	}
 }
 
+var observeInvoke func(op string, payload any)
+
 func (op *ChangesetOp[P, R]) Invoke(ctx context.Context, db *Database, payload *P) (R, error) {
 	var zero R
+
+	if observeInvoke != nil {
+		observeInvoke(op.name, payload)
+	}
 
 	if err := db.checkOpSchema(op.minSchema); err != nil {
 		return zero, err
 	}
 
-	if db.raftManager == nil {
-		result, err := db.applyLocalTx(context.WithoutCancel(ctx), op.name, func(ctx context.Context) (any, error) {
-			return op.apply(db, ctx, payload)
-		})
-		if err != nil {
-			return zero, err
-		}
+	return invokeCommand[R](ctx, db, op.name, payload)
+}
 
-		db.publishOpTopics(topicsForChangesetOp(op.name))
+func invokeCommand[R any](ctx context.Context, db *Database, name string, payload any) (R, error) {
+	var zero R
 
-		return narrowResult[R](op.name, result)
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return zero, fmt.Errorf("marshal %s payload: %w", name, err)
 	}
 
-	if err := db.holdForLeader(ctx); err != nil {
-		return zero, err
+	if db.raftManager != nil {
+		if err := db.holdForLeader(ctx); err != nil {
+			return zero, err
+		}
 	}
 
 	if db.IsLeader() {
-		result, err := db.leaderCaptureAndPropose(ctx, op.name, op.minSchema, func(ctx context.Context) (any, error) {
-			return op.apply(db, ctx, payload)
-		})
+		result, err := db.proposeCommand(ctx, name, raw)
 		if err == nil {
-			return narrowResult[R](op.name, result.Value)
+			return narrowResult[R](name, result.Value)
 		}
 
 		if !errors.Is(err, hraft.ErrNotLeader) {
@@ -308,30 +275,27 @@ func (op *ChangesetOp[P, R]) Invoke(ctx context.Context, db *Database, payload *
 		}
 	}
 
-	return op.invokeFollower(ctx, db, payload)
-}
-
-func (op *ChangesetOp[P, R]) invokeFollower(ctx context.Context, db *Database, payload *P) (R, error) {
-	var zero R
-
-	payloadJSON, err := json.Marshal(payload)
-	if err != nil {
-		return zero, fmt.Errorf("marshal %s payload: %w", op.name, err)
-	}
-
-	result, err := db.forwardOperation(ctx, op.name, payloadJSON)
+	result, err := db.forwardOperation(ctx, name, raw)
 	if err != nil {
 		return zero, err
 	}
 
-	return narrowResult[R](op.name, result.Value)
+	return narrowResult[R](name, result.Value)
 }
 
 func (op intentOp[R]) Invoke(ctx context.Context, db *Database, payload any) (R, error) {
 	var zero R
 
+	if observeInvoke != nil {
+		observeInvoke(op.name, payload)
+	}
+
 	if err := db.checkOpSchema(op.minSchema); err != nil {
 		return zero, err
+	}
+
+	if intentOps[op.name].commandApply != nil {
+		return invokeCommand[R](ctx, db, op.name, payload)
 	}
 
 	cmd, err := ellaraft.NewCommand(op.cmdType, payload)
@@ -340,7 +304,7 @@ func (op intentOp[R]) Invoke(ctx context.Context, db *Database, payload any) (R,
 	}
 
 	if db.raftManager == nil {
-		result, err := db.applyIntentStandalone(context.WithoutCancel(ctx), op.name, cmd)
+		result, err := db.applyIntentStandalone(context.WithoutCancel(ctx), cmd)
 		if err != nil {
 			return zero, err
 		}
@@ -377,19 +341,8 @@ func (op intentOp[R]) Invoke(ctx context.Context, db *Database, payload any) (R,
 	return narrowResult[R](op.name, result.Value)
 }
 
-func (db *Database) applyIntentStandalone(ctx context.Context, operation string, cmd *ellaraft.Command) (any, error) {
-	check := intentOps[operation].leaderCheck
-	if check == nil {
-		return db.ApplyCommand(ctx, cmd, 0, 0)
-	}
-
-	return db.applyLocalTx(ctx, operation, func(ctx context.Context) (any, error) {
-		if err := check(db, ctx, cmd.Payload); err != nil {
-			return nil, err
-		}
-
-		return db.ApplyCommand(ctx, cmd, 0, 0)
-	})
+func (db *Database) applyIntentStandalone(ctx context.Context, cmd *ellaraft.Command) (any, error) {
+	return db.ApplyCommand(ctx, cmd, 0, 0)
 }
 
 func (db *Database) leaderProposeIntent(ctx context.Context, operation string, cmd *ellaraft.Command) (_ *ellaraft.ProposeResult, err error) {
@@ -404,16 +357,6 @@ func (db *Database) leaderProposeIntent(ctx context.Context, operation string, c
 
 	db.lockPropose(ctx)
 	defer db.proposeMu.Unlock()
-
-	if check := intentOps[operation].leaderCheck; check != nil {
-		if err := db.tracedWriteBarrier(ctx); err != nil {
-			return nil, err
-		}
-
-		if err := check(db, ctx, cmd.Payload); err != nil {
-			return nil, err
-		}
-	}
 
 	return db.raftApply(ctx, data)
 }
@@ -479,32 +422,12 @@ func (db *Database) writeBarrier() error {
 	return classifyBarrierErr(db.raftManager.WriteBarrier(db.proposeTimeout))
 }
 
-func (db *Database) tracedWriteBarrier(ctx context.Context) (err error) {
-	_, span := tracer.Start(ctx, "db/write_barrier", trace.WithSpanKind(trace.SpanKindInternal))
-
-	defer func() { endSpan(span, err) }()
-
-	return db.writeBarrier()
-}
-
 func (db *Database) ReadBarrier() error {
 	if db.raftManager == nil || !db.raftManager.IsLeader() {
 		return nil
 	}
 
 	return db.writeBarrier()
-}
-
-// leaderCaptureAndPropose runs the capture→propose cycle on the leader.
-// proposeMu serialises captures so concurrent writers don't observe
-// the same pre-mutation state. minSchema is stamped on bytesPayload as
-// RequiredSchema for the apply-time gate on every node.
-func (db *Database) leaderCaptureAndPropose(ctx context.Context, operation string, minSchema int, applyFn func(context.Context) (any, error)) (_ *ellaraft.ProposeResult, err error) {
-	ctx, span := db.startProposeSpan(ctx, operation)
-
-	defer func() { endSpan(span, err) }()
-
-	return db.submitWrite(ctx, operation, minSchema, applyFn)
 }
 
 var forwardCodes = []struct {
@@ -524,6 +447,32 @@ var forwardCodes = []struct {
 	{ellaraft.ForwardCodeRoamingConflict, ErrRoamingConflict},
 	{ellaraft.ForwardCodeInUse, ErrInUse},
 	{ellaraft.ForwardCodeSubscriberLimit, ErrSubscriberLimit},
+	{ellaraft.ForwardCodeLastPassAdmin, ErrLastPasswordAdmin},
+	{ellaraft.ForwardCodeNoPassword, ErrNoPassword},
+	{ellaraft.ForwardCodeUserLimit, ErrUserLimit},
+	{ellaraft.ForwardCodeOIDCDisabled, ErrOIDCDisabled},
+	{ellaraft.ForwardCodeOIDCChanged, ErrOIDCChanged},
+	{ellaraft.ForwardCodeNotLinked, ErrNotLinked},
+	{ellaraft.ForwardCodeNoUser, ErrNoUser},
+	{ellaraft.ForwardCodeAmbiguousEmail, ErrAmbiguousEmail},
+	{ellaraft.ForwardCodeNoRole, ErrNoRole},
+	{ellaraft.ForwardCodeLinkedElsewhere, ErrLinkedElsewhere},
+	{ellaraft.ForwardCodeStateUsed, ErrStateUsed},
+	{ellaraft.ForwardCodeLinkRequired, ErrLinkRequired},
+	{ellaraft.ForwardCodeMSISDNInUse, ErrMSISDNInUse},
+	{ellaraft.ForwardCodePSIConflict, ErrPSIConflict},
+	{ellaraft.ForwardCodeIMSPeerConflict, ErrIMSPeerConflict},
+	{ellaraft.ForwardCodeIdentityBound, ErrNodeIdentityBound},
+	{ellaraft.ForwardCodePoolExhausted, ipam.ErrPoolExhausted},
+	{ellaraft.ForwardCodeNoRows, sql.ErrNoRows},
+	{ellaraft.ForwardCodeInvalidCommand, ErrInvalidCommand},
+	{ellaraft.ForwardCodeRetiredOp, ErrRetiredOperation},
+	{ellaraft.ForwardCodeEncryptionInit, ErrEncryptionInitialized},
+	{ellaraft.ForwardCodeStaleDataKey, ErrStaleDataKey},
+	{ellaraft.ForwardCodeKeysChanged, ErrKeysChanged},
+	{ellaraft.ForwardCodeKeyChange, ErrKeyChange},
+	{ellaraft.ForwardCodeEncryptionMigr, ErrEncryptionMigrating},
+	{ellaraft.ForwardCodeEmergencyDN, ErrEmergencyDataNetworkExists},
 }
 
 func sentinelForForwardCode(code string) error {
@@ -578,8 +527,8 @@ func (db *Database) forwardOperation(ctx context.Context, opName string, payload
 }
 
 // ApplyForwardedOperation is the leader-side handler for the
-// /cluster/internal/propose endpoint. Changeset ops capture+propose;
-// intent ops go straight to raft.Apply.
+// /cluster/internal/propose endpoint. Every op except MigrateShared is
+// proposed as a command; MigrateShared goes straight to raft.Apply.
 func (db *Database) ApplyForwardedOperation(ctx context.Context, opName string, payload json.RawMessage) (*ellaraft.ProposeResult, error) {
 	if db.raftManager == nil {
 		return nil, fmt.Errorf("cluster not enabled")
@@ -609,14 +558,24 @@ func (db *Database) applyForwardedChangesetOp(ctx context.Context, opName string
 		return nil, err
 	}
 
-	return db.leaderCaptureAndPropose(ctx, opName, h.minSchema, func(ctx context.Context) (any, error) {
-		return h.applyJSON(db, ctx, payload)
-	})
+	if err := h.checkJSON(payload); err != nil {
+		return nil, err
+	}
+
+	return db.proposeCommand(ctx, opName, payload)
 }
 
 func (db *Database) applyForwardedIntentOp(ctx context.Context, opName string, h intentOpHandler, payload json.RawMessage) (*ellaraft.ProposeResult, error) {
 	if err := db.checkOpSchema(h.minSchema); err != nil {
 		return nil, err
+	}
+
+	if h.commandApply != nil {
+		if err := h.commandCheck(payload); err != nil {
+			return nil, err
+		}
+
+		return db.proposeCommand(ctx, opName, payload)
 	}
 
 	return db.leaderProposeIntent(ctx, opName, &ellaraft.Command{Type: h.cmdType, Payload: payload})

@@ -6,7 +6,9 @@ package server_test
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/ellanetworks/core/internal/config"
@@ -909,6 +911,57 @@ func TestApiBGPPeerValidation(t *testing.T) {
 			t.Fatalf("expected status %d, got %d", http.StatusBadRequest, statusCode)
 		}
 	})
+}
+
+func TestApiBGPRejectsMappedImportPrefixes(t *testing.T) {
+	env, client, token := newAuthedTestEnv(t)
+	allowed := []BGPImportPrefixResult{
+		{Prefix: "0.0.0.0/0", MaxLength: 32},
+		{Prefix: "::/0", MaxLength: 128},
+	}
+
+	status, _, err := createBGPPeer(env.Server.URL, client, token, &CreateBGPPeerParams{
+		Address: "192.0.2.2", RemoteAS: 65001, ImportPrefixes: allowed,
+	})
+	if err != nil || status != http.StatusCreated {
+		t.Fatalf("create native import policy: status=%d err=%v", status, err)
+	}
+
+	status, peers, err := listBGPPeers(env.Server.URL, client, token)
+	if err != nil || status != http.StatusOK || len(peers.Result.Items) != 1 {
+		t.Fatalf("list peers: status=%d response=%+v err=%v", status, peers, err)
+	}
+
+	peerID := peers.Result.Items[0].ID
+
+	for _, cidr := range []string{"::ffff:0:0/96", "::ffff:192.0.2.99/128", "::ffff:c000:263/128", "::ffff:192.0.2.99/95", "::ffff:192.0.2.99/0"} {
+		t.Run(cidr, func(t *testing.T) {
+			entries := []BGPImportPrefixResult{{Prefix: cidr, MaxLength: 128}}
+
+			status, created, err := createBGPPeer(env.Server.URL, client, token, &CreateBGPPeerParams{
+				Address: "192.0.2.3", RemoteAS: 65001, ImportPrefixes: entries,
+			})
+			if err != nil || status != http.StatusBadRequest || !strings.Contains(created.Error, "IPv4-mapped IPv6") {
+				t.Fatalf("mapped create: status=%d response=%+v err=%v", status, created, err)
+			}
+
+			status, updated, err := updateBGPPeerByID(env.Server.URL, client, token, peerID, &UpdateBGPPeerTestParams{
+				Address: "192.0.2.2", RemoteAS: 65001, ImportPrefixes: entries,
+			})
+			if err != nil || status != http.StatusBadRequest || !strings.Contains(updated.Error, "IPv4-mapped IPv6") {
+				t.Fatalf("mapped update: status=%d response=%+v err=%v", status, updated, err)
+			}
+		})
+	}
+
+	status, peers, err = listBGPPeers(env.Server.URL, client, token)
+	if err != nil || status != http.StatusOK || len(peers.Result.Items) != 1 {
+		t.Fatalf("rejected policy created a peer: status=%d response=%+v err=%v", status, peers, err)
+	}
+
+	if !reflect.DeepEqual(peers.Result.Items[0].ImportPrefixes, allowed) {
+		t.Fatalf("rejected update changed import policy: %+v", peers.Result.Items[0].ImportPrefixes)
+	}
 }
 
 func TestApiBGPAdvertisedRoutesEndpoint(t *testing.T) {

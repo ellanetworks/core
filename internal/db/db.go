@@ -43,7 +43,10 @@ type Database struct {
 
 	restoreMu      sync.Mutex
 	proposeMu      sync.Mutex
-	groupCommit    groupCommitter
+	batcherMu      sync.Mutex
+	batcher        *commandBatcher
+	commandsPaused bool
+	local          localProposer
 	raftManager    *ellaraft.Manager
 	proposeTimeout time.Duration
 	maxSubscribers int
@@ -67,10 +70,12 @@ type Database struct {
 
 	readConnection *sql.DB
 	readConnector  *sqliteConnector
+	hashConnection *sql.DB
 
 	// appliedSchemaCache mirrors schema_version.version for the
 	// op-gate / apply-gate hot path. Updated by refreshAppliedSchema.
 	appliedSchemaCache atomic.Int64
+	appliedLeaderTime  atomic.Int64
 	amfPointer         atomic.Int32
 
 	// Field-injected so tests can stub them.
@@ -78,6 +83,16 @@ type Database struct {
 	probeMemberStatus func(ctx context.Context, nodeID string, raftAddr string) (ellaraft.PeerStatus, error)
 	raftMemberIDs     func() []string
 	raftServers       func() []ellaraft.Server
+	probeStateHash    func(ctx context.Context, nodeID string, raftAddr string) (ellaraft.StateHash, error)
+
+	stateHash stateHashRecord
+	diverged  divergedNodes
+
+	clusterKeys ClusterKeys
+	encryption  encryptionState
+	installs    atomic.Uint64
+
+	checkpointer *walCheckpointer
 }
 
 // conn returns the current *sql.DB handle.
@@ -129,7 +144,7 @@ const (
 	InitialPolicySessionAmbrUplink   = "200 Mbps"
 	InitialPolicySessionAmbrDownlink = "200 Mbps"
 	InitialPolicyVar5qi              = 9 // Default 5QI for non-GBR
-	InitialPolicyArp                 = 1 // Default ARP of 1
+	InitialPolicyArp                 = 9
 )
 
 func warnIfWorldReadable(path string) {
@@ -164,14 +179,13 @@ func openSQLitePool(ctx context.Context, databasePath string) (*sql.DB, *sqliteC
 		"&_busy_timeout=5000" +
 		"&_journal_mode=WAL" +
 		"&_synchronous=NORMAL" +
-		"&_foreign_keys=on" +
-		"&_stmt_cache_size=256"
+		"&_foreign_keys=on"
 
 	warnIfWorldReadable(databasePath)
 
 	var sqlConnection *sql.DB
 
-	connector := newSQLiteConnector(dsn)
+	connector := newCachingSQLiteConnector(dsn, stmtCacheSize)
 
 	err := osutil.WithTightUmask(func() error {
 		conn := sql.OpenDB(connector)
@@ -237,13 +251,35 @@ func (db *Database) openReaderPool(ctx context.Context) error {
 	db.readConnection = pool
 	db.readConnector = connector
 
+	if db.hashConnection == nil {
+		db.hashConnection = sql.OpenDB(connector)
+		db.hashConnection.SetMaxOpenConns(1)
+		db.hashConnection.SetMaxIdleConns(1)
+	}
+
 	return nil
 }
+
+var observeClose func(db *Database)
 
 // Close closes the database connection and shuts down the raft manager.
 // Both are always attempted and any errors are joined.
 func (db *Database) Close() error {
 	var raftErr, readErr, connErr error
+
+	if observeClose != nil {
+		observeClose(db)
+	}
+
+	db.batcherMu.Lock()
+	batcher := db.batcher
+	db.batcherMu.Unlock()
+
+	if batcher != nil {
+		batcher.close()
+	}
+
+	db.stopWALCheckpointer()
 
 	if db.raftManager != nil {
 		raftErr = db.raftManager.Shutdown()
@@ -251,6 +287,10 @@ func (db *Database) Close() error {
 
 	if db.readConnection != nil {
 		readErr = db.readConnection.Close()
+	}
+
+	if db.hashConnection != nil {
+		readErr = errors.Join(readErr, db.hashConnection.Close())
 	}
 
 	if c := db.conn(); c != nil {
@@ -315,6 +355,32 @@ func (db *Database) OnLeadership(hook ellaraft.LeaderHook) {
 	}
 
 	db.raftManager.OnLeadership(hook)
+}
+
+func (db *Database) AppliedIndex() uint64 {
+	if db.raftManager == nil {
+		return 0
+	}
+
+	return db.raftManager.AppliedIndex()
+}
+
+func (db *Database) DatapathRevision() uint64 {
+	applied := db.AppliedIndex()
+
+	if db.changefeed == nil {
+		return applied
+	}
+
+	return db.changefeed.Realized(applied)
+}
+
+func (db *Database) WaitApplied(ctx context.Context, index uint64) error {
+	if db.raftManager == nil {
+		return nil
+	}
+
+	return db.raftManager.WaitApplied(ctx, index)
 }
 
 // IsLeader returns true if this node is the current Raft leader.
@@ -392,14 +458,6 @@ func (db *Database) RefreshAMFPointer(ctx context.Context) error {
 		return nil
 	}
 
-	if !db.appliedSchemaAtLeast(ctx, clusterMemberIdentitySchema) {
-		if legacy, ok := pki.LegacyNodeID(db.raftManager.RaftID()); ok {
-			db.SetAMFPointer(legacy)
-		}
-
-		return nil
-	}
-
 	member, err := db.GetClusterMember(ctx, db.raftManager.RaftID())
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
@@ -464,7 +522,7 @@ func (db *Database) AutopilotState() *autopilot.State {
 		return nil
 	}
 
-	return db.raftManager.AutopilotState()
+	return db.diverged.overlay(db.raftManager.AutopilotState())
 }
 
 func (db *Database) DiscoveryPending() bool {
@@ -482,6 +540,7 @@ func (db *Database) adoptRaftManager(mgr *ellaraft.Manager) {
 	db.probeMemberStatus = mgr.ProbePeerStatus
 	db.raftMemberIDs = mgr.MemberIDs
 	db.raftServers = mgr.Servers
+	db.probeStateHash = mgr.ProbePeerStateHash
 }
 
 func (db *Database) SetBootstrap() {
@@ -639,6 +698,7 @@ func (db *Database) refreshAppliedSchema(ctx context.Context) error {
 	}
 
 	db.appliedSchemaCache.Store(int64(v))
+	db.encryption.invalidate()
 
 	return nil
 }
@@ -664,79 +724,6 @@ func (db *Database) checkOpSchema(minSchema int) error {
 
 	if applied < minSchema {
 		return ErrMigrationPending
-	}
-
-	return nil
-}
-
-// appliedSchemaAtLeast reports whether the applied schema has reached
-// minVersion, seeding the cache from schema_version when it is still cold.
-// Read paths use this to pick between statement variants; a read error
-// reports false, selecting the variant that compiles against either schema.
-func (db *Database) appliedSchemaAtLeast(ctx context.Context, minVersion int) bool {
-	applied := db.cachedAppliedSchema()
-	if applied == 0 {
-		v, err := readSchemaVersion(ctx, db.runner(ctx))
-		if err != nil {
-			return false
-		}
-
-		db.appliedSchemaCache.Store(int64(v))
-
-		applied = v
-	}
-
-	return applied >= minVersion
-}
-
-// assertAppliedSchema is the apply-time counterpart. Returns a plain
-// error so the FSM panic handler halts the node (matching the contract
-// for any other apply failure).
-func (db *Database) assertAppliedSchema(ctx context.Context, required int, label string) error {
-	if required <= 1 {
-		return nil
-	}
-
-	applied := db.cachedAppliedSchema()
-	if applied == 0 {
-		v, err := readSchemaVersion(ctx, db.runner(ctx))
-		if err != nil {
-			return fmt.Errorf("apply gate: read schema version: %w", err)
-		}
-
-		db.appliedSchemaCache.Store(int64(v))
-
-		applied = v
-	}
-
-	if required > applied {
-		return fmt.Errorf("apply gate: %s requires schema %d, local applied %d",
-			label, required, applied)
-	}
-
-	return nil
-}
-
-func (db *Database) assertCapturedSchema(ctx context.Context, captured int, label string) error {
-	if captured == 0 {
-		return nil
-	}
-
-	applied := db.cachedAppliedSchema()
-	if captured != applied {
-		v, err := db.CurrentSchemaVersion(ctx)
-		if err != nil {
-			return fmt.Errorf("apply gate: read schema version: %w", err)
-		}
-
-		db.appliedSchemaCache.Store(int64(v))
-
-		applied = v
-	}
-
-	if captured != applied {
-		return fmt.Errorf("apply gate: %s captured at schema %d, local applied %d",
-			label, captured, applied)
 	}
 
 	return nil
@@ -1207,6 +1194,28 @@ func (db *Database) RemoveServer(nodeID string) error {
 	return db.raftManager.RemoveServer(nodeID)
 }
 
+func (db *Database) DemoteVoter(nodeID string) error {
+	if db.raftManager == nil {
+		return fmt.Errorf("clustering not enabled")
+	}
+
+	return db.raftManager.DemoteVoter(nodeID)
+}
+
+func (db *Database) Removed() <-chan struct{} {
+	if db.raftManager == nil {
+		return nil
+	}
+
+	return db.raftManager.Removed()
+}
+
+func (db *Database) MarkRemoved(reason string) {
+	if db.raftManager != nil {
+		db.raftManager.MarkRemoved(reason)
+	}
+}
+
 // StartDiscovery performs cluster formation for HA mode.
 // Must be called after the HTTP server starts so peers can reach this
 // node's API.
@@ -1282,9 +1291,9 @@ func (db *Database) selfUpsertClusterMember(ctx context.Context, binaryVersion s
 // integer identity keeps that integer as its pointer.
 //
 // Runs inside applyUpsertClusterMember, so the read goes through
-// db.runner(ctx) — the pinned capture connection. Calling the public
+// db.runner(ctx) — the pinned apply connection. Calling the public
 // ListClusterMembers here would dispatch to the reader pool, which
-// cannot see the capture's uncommitted writes.
+// cannot see the apply's uncommitted writes.
 func (db *Database) resolveAMFPointer(ctx context.Context, nodeID string) (int, error) {
 	members, err := queryAll(ctx, db.runner(ctx), listClusterMembersSQL, scanClusterMember)
 	if err != nil {
@@ -1315,18 +1324,26 @@ func (db *Database) resolveAMFPointer(ctx context.Context, nodeID string) (int, 
 		}
 	}
 
-	return 0, fmt.Errorf("no AMF Pointer available: all %d values are allocated", MaxAMFPointer)
+	return 0, invalidCommand(fmt.Errorf("no AMF Pointer available: all %d values are allocated", MaxAMFPointer))
 }
 
 // NewDatabase opens (or creates) the SQLite database file at dbPath. The
 // parent directory is used for sibling artifacts (raft/, backup/restore
 // staging). A non-existent path is treated as a fresh install.
-func NewDatabase(ctx context.Context, dbPath string, raftCfg ellaraft.ClusterConfig, raftOpts ...ellaraft.ManagerOption) (*Database, error) {
+func NewDatabase(ctx context.Context, dbPath string, raftCfg ellaraft.ClusterConfig, opts ...Option) (*Database, error) {
 	dataDir := filepath.Dir(dbPath)
+	o := collectOptions(opts)
 
 	sqlConn, connector, err := openSQLitePool(ctx, dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
+	}
+
+	if raftCfg.Enabled {
+		if err := checkClusterUpgradePath(ctx, sqlConn); err != nil {
+			_ = sqlConn.Close()
+			return nil, err
+		}
 	}
 
 	if err := runMigrations(ctx, sqlConn, baselineVersion); err != nil {
@@ -1347,11 +1364,14 @@ func NewDatabase(ctx context.Context, dbPath string, raftCfg ellaraft.ClusterCon
 	db.clusterEnabled = raftCfg.Enabled
 	db.migrationCeiling = baselineVersion
 	db.changefeed = NewChangefeed()
+	db.clusterKeys = o.clusterKeys
 
 	if err := db.openReaderPool(ctx); err != nil {
 		_ = sqlConn.Close()
 		return nil, err
 	}
+
+	db.startWALCheckpointer()
 
 	if err := db.assertTableReplicationClassification(ctx); err != nil {
 		_ = db.Close()
@@ -1363,7 +1383,12 @@ func NewDatabase(ctx context.Context, dbPath string, raftCfg ellaraft.ClusterCon
 		return nil, fmt.Errorf("seed applied-schema cache: %w", err)
 	}
 
-	raftMgr, err := ellaraft.NewManager(ctx, raftCfg, db, dataDir, raftOpts...)
+	if err := db.loadAppliedLeaderTime(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+
+	raftMgr, err := ellaraft.NewManager(ctx, raftCfg, db, dataDir, o.raft...)
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("failed to start raft manager: %w", err)
@@ -1375,6 +1400,7 @@ func NewDatabase(ctx context.Context, dbPath string, raftCfg ellaraft.ClusterCon
 
 	if raftCfg.Enabled {
 		raftMgr.OnLeadership(db.runClusterCoordinator)
+		raftMgr.OnLeadership(db.runStateVerifier)
 	} else {
 		raftMgr.OnLeadership(db.runStandaloneInitializer)
 	}
@@ -1398,11 +1424,12 @@ func NewDatabase(ctx context.Context, dbPath string, raftCfg ellaraft.ClusterCon
 
 // NewDatabaseWithoutRaft opens a Database backed by SQLite with no Raft
 // manager attached. Writes are applied directly to the local database
-// instead of going through propose/capture/replicate, so there is no
-// leader election or bolt store startup cost. Intended for unit tests
+// instead of being replicated, so there is no leader election or bolt
+// store startup cost. Intended for unit tests
 // whose subject is not replication; production code must use NewDatabase.
-func NewDatabaseWithoutRaft(ctx context.Context, dbPath string) (*Database, error) {
+func NewDatabaseWithoutRaft(ctx context.Context, dbPath string, opts ...Option) (*Database, error) {
 	dataDir := filepath.Dir(dbPath)
+	o := collectOptions(opts)
 
 	sqlConn, connector, err := openSQLitePool(ctx, dbPath)
 	if err != nil {
@@ -1426,11 +1453,14 @@ func NewDatabaseWithoutRaft(ctx context.Context, dbPath string) (*Database, erro
 	db.dataDir = dataDir
 	db.migrationCeiling = 0
 	db.changefeed = NewChangefeed()
+	db.clusterKeys = o.clusterKeys
 
 	if err := db.openReaderPool(ctx); err != nil {
 		_ = sqlConn.Close()
 		return nil, err
 	}
+
+	db.startWALCheckpointer()
 
 	if err := db.assertTableReplicationClassification(ctx); err != nil {
 		_ = db.Close()
@@ -1440,6 +1470,11 @@ func NewDatabaseWithoutRaft(ctx context.Context, dbPath string) (*Database, erro
 	if err := db.refreshAppliedSchema(ctx); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("seed applied-schema cache: %w", err)
+	}
+
+	if err := db.loadAppliedLeaderTime(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
 	}
 
 	RegisterMetrics(db)
@@ -1498,7 +1533,7 @@ func (db *Database) WaitForInitialization(ctx context.Context, timeout time.Dura
 // before cluster discovery / leader election.
 //
 // Invariant: every singleton table in localOnlyTables (see
-// changeset_replication.go) MUST have its initializer registered here.
+// replication.go) MUST have its initializer registered here.
 // Forgetting to do so means a freshly-started node will crash when its
 // reader hits sql.ErrNoRows.
 func (db *Database) InitializeLocalSettings(ctx context.Context) error {
@@ -1529,6 +1564,7 @@ func (db *Database) Initialize(ctx context.Context) error {
 		name string
 		fn   func() error
 	}{
+		{"encryption", func() error { return db.initializeEncryption(ctx) }},
 		{"JWT secret", func() error { return db.InitializeJWTSecret(ctx) }},
 	}
 
@@ -1679,10 +1715,8 @@ func (db *Database) Initialize(ctx context.Context) error {
 			SessionAmbrDownlink: InitialPolicySessionAmbrDownlink,
 		}
 
-		if db.appliedSchemaAtLeast(ctx, sliceDataNetworkSchema) {
-			if err := db.CreateSliceDataNetwork(ctx, &SliceDataNetwork{SliceID: slice.ID, DataNetworkID: dataNetwork.ID, NAT: NATDefaultEnabled}); err != nil {
-				return fmt.Errorf("failed to serve the default data network on the default slice: %v", err)
-			}
+		if err := db.CreateSliceDataNetwork(ctx, &SliceDataNetwork{SliceID: slice.ID, DataNetworkID: dataNetwork.ID, NAT: NATDefaultEnabled}); err != nil {
+			return fmt.Errorf("failed to serve the default data network on the default slice: %v", err)
 		}
 
 		if err := db.CreatePolicy(ctx, initialPolicy); err != nil {

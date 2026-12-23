@@ -212,8 +212,8 @@ frag_needed_ipv4(struct packet_context *ctx, __be16 mtu)
 	recompute_icmp_csum(new_icmp, sizeof(struct icmphdr) + ICMP_QUOTE_LEN);
 	if (pkt_size != icmp_pkt_size) {
 		adj_size = icmp_pkt_size - pkt_size;
-		int ret = ctx_adjust_tail(ctx->ctx_buff, adj_size);
-		if (ret < 0) {
+		int tail_ret = ctx_adjust_tail(ctx->ctx_buff, adj_size);
+		if (tail_ret < 0) {
 			upf_printk("upf: could not adjust tail by: %d",
 				   adj_size);
 			upf_printk("upf: pkt_size: %d", pkt_size);

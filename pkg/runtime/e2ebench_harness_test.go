@@ -698,3 +698,5 @@ func runE2E(b *testing.B, sc benchScenario) {
 		})
 	}
 }
+
+func (*benchUPF) InjectUplink(uint32, uint8, bool, []byte) error { return nil }

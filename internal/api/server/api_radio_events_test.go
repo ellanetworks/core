@@ -16,15 +16,16 @@ import (
 )
 
 type RadioEvent struct {
-	ID          int    `json:"id"`
-	Timestamp   string `json:"timestamp"`
-	Protocol    string `json:"protocol"`
-	MessageType string `json:"message_type"`
-	Direction   string `json:"direction"`
-	Radio       string `json:"radio"`
-	RadioRef    string `json:"radio_ref"`
-	Address     string `json:"address"`
-	Details     string `json:"details"`
+	ID           int    `json:"id"`
+	Timestamp    string `json:"timestamp"`
+	Protocol     string `json:"protocol"`
+	MessageType  string `json:"message_type"`
+	Direction    string `json:"direction"`
+	Radio        string `json:"radio"`
+	RadioRef     string `json:"radio_ref"`
+	Address      string `json:"address"`
+	Details      string `json:"details"`
+	SubscriberID string `json:"subscriber_id"`
 }
 
 type ListRadioEventResponseResult struct {
@@ -375,6 +376,7 @@ func TestListRadioEventsFilters(t *testing.T) {
 			RadioRef:      "gNB:001-01:00000a@24",
 			Details:       "Event 1",
 			Raw:           []byte("data1"),
+			IMSI:          "001010000000001",
 		},
 		{
 			Timestamp:     tsMillis("2024-10-01T11:00:00Z"),
@@ -387,6 +389,7 @@ func TestListRadioEventsFilters(t *testing.T) {
 			RadioRef:      "gNB:001-01:00000a@24",
 			Details:       "Event 2",
 			Raw:           []byte("data2"),
+			IMSI:          "001010000000001",
 		},
 		{
 			Timestamp:     tsMillis("2024-10-01T12:00:00Z"),
@@ -411,6 +414,7 @@ func TestListRadioEventsFilters(t *testing.T) {
 			RadioRef:      "gNB:001-01:00000b@24",
 			Details:       "Event 4",
 			Raw:           []byte("data4"),
+			IMSI:          "001010000000002",
 		},
 	}
 
@@ -495,6 +499,30 @@ func TestListRadioEventsFilters(t *testing.T) {
 			expectedStatus: http.StatusOK,
 		},
 		{
+			name:           "Filter by subscriber",
+			filters:        map[string]string{"subscriber_id": "001010000000001"},
+			expectedCount:  2,
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name:           "Filter by subscriber and message_type",
+			filters:        map[string]string{"subscriber_id": "001010000000002", "message_type": "InitialUEMessage"},
+			expectedCount:  1,
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name:           "Filter by subscriber without events",
+			filters:        map[string]string{"subscriber_id": "001010000000003"},
+			expectedCount:  0,
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name:           "Invalid subscriber_id",
+			filters:        map[string]string{"subscriber_id": "imsi-001010000000001"},
+			expectedStatus: http.StatusBadRequest,
+			expectedError:  "invalid subscriber_id: invalid IMSI length: 20 (must be 6 to 15 digits)",
+		},
+		{
 			name:           "Invalid direction",
 			filters:        map[string]string{"direction": "invalid"},
 			expectedStatus: http.StatusBadRequest,
@@ -528,6 +556,14 @@ func TestListRadioEventsFilters(t *testing.T) {
 			if tt.expectedStatus == http.StatusOK {
 				if len(response.Result.Items) != tt.expectedCount {
 					t.Fatalf("expected %d radio events, got %d", tt.expectedCount, len(response.Result.Items))
+				}
+
+				if want, ok := tt.filters["subscriber_id"]; ok {
+					for _, item := range response.Result.Items {
+						if item.SubscriberID != want {
+							t.Fatalf("event %d has subscriber_id %q, want %q", item.ID, item.SubscriberID, want)
+						}
+					}
 				}
 			} else {
 				if response.Error != tt.expectedError {
@@ -640,4 +676,71 @@ func TestListRadioEventsPagination(t *testing.T) {
 			t.Fatalf("expected total_count 15, got %d", response.Result.TotalCount)
 		}
 	})
+}
+
+func TestRadioEventDetailsRequireNetworkManager(t *testing.T) {
+	env, client, token := newAuthedTestEnv(t)
+
+	raw := []byte("radio_event_raw_bytes")
+
+	err := env.DB.InsertRadioEvent(context.Background(), &dbwriter.RadioEvent{
+		Timestamp:   tsMillis("2024-10-01T10:00:00Z"),
+		Protocol:    "NGAP",
+		MessageType: "test_event",
+		Direction:   "inbound",
+		Raw:         raw,
+	})
+	if err != nil {
+		t.Fatalf("couldn't insert radio event: %s", err)
+	}
+
+	roClient := newTestClient(env.Server)
+
+	roToken, err := createUserAndLogin(env.Server.URL, token, "events-ro@ellanetworks.com", RoleReadOnly, roClient)
+	if err != nil {
+		t.Fatalf("create read-only user: %s", err)
+	}
+
+	nmClient := newTestClient(env.Server)
+
+	nmToken, err := createUserAndLogin(env.Server.URL, token, "events-nm@ellanetworks.com", RoleNetworkManager, nmClient)
+	if err != nil {
+		t.Fatalf("create network manager user: %s", err)
+	}
+
+	status, list, err := apiDo[map[string]any](roClient, "GET", env.Server.URL+"/api/v1/ran/events?page=1&per_page=10", roToken, nil)
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("read-only list: status %d, err %v", status, err)
+	}
+
+	items, _ := (*list)["result"].(map[string]any)["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("read-only list: got %d items, want 1", len(items))
+	}
+
+	if _, ok := items[0].(map[string]any)["raw"]; ok {
+		t.Fatal("list response includes raw message bytes")
+	}
+
+	for _, tc := range []struct {
+		name   string
+		client *http.Client
+		token  string
+		want   int
+	}{
+		{"read only", roClient, roToken, http.StatusForbidden},
+		{"network manager", nmClient, nmToken, http.StatusOK},
+		{"admin", client, token, http.StatusOK},
+	} {
+		statusCode, res, err := getRadioEvent(env.Server.URL, tc.client, tc.token, 1)
+		if err != nil {
+			t.Fatalf("%s get radio event: %s", tc.name, err)
+		}
+
+		_ = res.Body.Close()
+
+		if statusCode != tc.want {
+			t.Fatalf("%s get radio event: status %d, want %d", tc.name, statusCode, tc.want)
+		}
+	}
 }

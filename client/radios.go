@@ -83,16 +83,25 @@ type UpdateRadioEventsRetentionPolicyOptions struct {
 	Days int `json:"days"`
 }
 
+type RadioEventSettings struct {
+	Enabled bool `json:"enabled"`
+}
+
+type UpdateRadioEventSettingsOptions struct {
+	Enabled bool `json:"enabled"`
+}
+
 type RadioEvent struct {
-	ID          int    `json:"id"`
-	Timestamp   string `json:"timestamp"`
-	Protocol    string `json:"protocol"`
-	MessageType string `json:"message_type"`
-	Direction   string `json:"direction"`
-	Radio       string `json:"radio"`
-	Address     string `json:"address"`
-	Raw         string `json:"raw"`
-	Details     string `json:"details"`
+	ID             int    `json:"id"`
+	Timestamp      string `json:"timestamp"`
+	Protocol       string `json:"protocol"`
+	MessageType    string `json:"message_type"`
+	Direction      string `json:"direction"`
+	Radio          string `json:"radio"`
+	SubscriberID   string `json:"subscriber_id,omitempty"`
+	RoamingPartner string `json:"roaming_partner,omitempty"`
+	Address        string `json:"address"`
+	Details        string `json:"details"`
 }
 
 type ListRadioEventsResponse struct {
@@ -103,14 +112,15 @@ type ListRadioEventsResponse struct {
 }
 
 type ListRadioEventsParams struct {
-	Page        int    `json:"page"`
-	PerPage     int    `json:"per_page"`
-	Protocol    string `json:"protocol"`
-	Direction   string `json:"direction"`
-	Radio       string `json:"radio"`
-	MessageType string `json:"message_type"`
-	Start       string `json:"start"`
-	End         string `json:"end"`
+	Page         int    `json:"page"`
+	PerPage      int    `json:"per_page"`
+	Protocol     string `json:"protocol"`
+	Direction    string `json:"direction"`
+	Radio        string `json:"radio"`
+	MessageType  string `json:"message_type"`
+	SubscriberID string `json:"subscriber_id"`
+	Start        string `json:"start"`
+	End          string `json:"end"`
 }
 
 type RadioEventContent struct {
@@ -202,6 +212,10 @@ func (c *Client) ListRadioEvents(ctx context.Context, p *ListRadioEventsParams) 
 		query.Set("message_type", p.MessageType)
 	}
 
+	if p.SubscriberID != "" {
+		query.Set("subscriber_id", p.SubscriberID)
+	}
+
 	if p.Start != "" {
 		query.Set("start", p.Start)
 	}
@@ -289,6 +303,42 @@ func (c *Client) UpdateRadioEventRetentionPolicy(ctx context.Context, opts *Upda
 	}
 
 	return nil
+}
+
+func (c *Client) GetRadioEventSettings(ctx context.Context) (*RadioEventSettings, error) {
+	resp, err := c.Requester.Do(ctx, &RequestOptions{
+		Type:   SyncRequest,
+		Method: "GET",
+		Path:   "api/v1/ran/events/settings",
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var settings RadioEventSettings
+
+	if err := resp.DecodeResult(&settings); err != nil {
+		return nil, err
+	}
+
+	return &settings, nil
+}
+
+func (c *Client) UpdateRadioEventSettings(ctx context.Context, opts *UpdateRadioEventSettingsOptions) error {
+	var body bytes.Buffer
+
+	if err := json.NewEncoder(&body).Encode(opts); err != nil {
+		return err
+	}
+
+	_, err := c.Requester.Do(ctx, &RequestOptions{
+		Type:   SyncRequest,
+		Method: "PUT",
+		Path:   "api/v1/ran/events/settings",
+		Body:   &body,
+	})
+
+	return err
 }
 
 func (c *Client) GetRadioEvent(ctx context.Context, id int) (*RadioEventContent, error) {
