@@ -65,7 +65,7 @@ func TestFlowReportsNameTheRoamingPartner(t *testing.T) {
 
 	createOwnSubscriber(t, env, client, token)
 
-	now := time.Now().UnixMilli()
+	now := time.Now().Add(-time.Second).UnixMilli()
 
 	for _, imsi := range []string{rowRoamerIMSI, rowLocalIMSI} {
 		fr := &dbwriter.FlowReport{SubscriberID: imsi, SourceIP: "10.45.0.1", DestinationIP: "8.8.8.8", Protocol: 17, StartTime: now, EndTime: now}
