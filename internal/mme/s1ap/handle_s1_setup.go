@@ -119,6 +119,10 @@ func handleS1Setup(ctx context.Context, m *mme.MME, conn *sctp.SCTPConn, value [
 	_ = m.SendToRadio(ctx, conn, mme.S1APProcedureS1SetupResponse, outBytes)
 
 	m.RadioLog(ctx, conn).Info("Radio setup complete", logger.RAT(metrics.RAT4G))
+
+	if radio := m.RadioForConn(conn); radio != nil {
+		m.SynchronizeWarnings(ctx, radio)
+	}
 }
 
 // buildS1SetupFailure carries the cause and per-IE diagnostics the rejection

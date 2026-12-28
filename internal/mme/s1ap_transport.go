@@ -63,7 +63,8 @@ func s1apStreamForProcedure(p S1APProcedure) (uint16, error) {
 		S1APProcedureErrorIndication,
 		S1APProcedureENBConfigUpdateAck, S1APProcedureENBConfigUpdateFailure,
 		S1APProcedureMMEConfigUpdate,
-		S1APProcedureMMEConfigurationTransfer:
+		S1APProcedureMMEConfigurationTransfer,
+		S1APProcedureWriteReplaceWarningRequest, S1APProcedureKillRequest:
 		return S1apStreamNonUE, nil
 	case S1APProcedureInitialContextSetupRequest, S1APProcedureUEContextReleaseCommand,
 		S1APProcedureUEContextModRequest,

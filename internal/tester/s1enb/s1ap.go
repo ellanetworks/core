@@ -444,6 +444,8 @@ func messageName(cat Category, code s1ap.ProcedureCode) string {
 		s1ap.ProcReset:                "Reset",
 		s1ap.ProcERABSetup:            "E-RABSetup",
 		s1ap.ProcERABRelease:          "E-RABRelease",
+		s1ap.ProcWriteReplaceWarning:  "WriteReplaceWarning",
+		s1ap.ProcKill:                 "Kill",
 
 		s1ap.ProcUEContextModification:             "UEContextModification",
 		s1ap.ProcDownlinkUEAssociatedLPPaTransport: "DownlinkUEAssociatedLPPaTransport",

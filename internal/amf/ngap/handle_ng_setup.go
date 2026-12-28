@@ -119,6 +119,8 @@ func HandleNGSetupRequest(ctx context.Context, amfInstance *amf.AMF, ran *amf.Ra
 	ran.SendToRadio(ctx, amf.NGAPProcedureNGSetupResponse, outBytes)
 
 	ran.Log(ctx).Info("Radio setup complete", logger.RAT(metrics.RAT5G))
+
+	amfInstance.SynchronizeWarnings(ctx, ran)
 }
 
 // sendNGSetupFailure answers with an NG SETUP FAILURE carrying cause and, where

@@ -59,6 +59,7 @@ var migrations = []migration{
 	{33, "add emergency calls: data_networks.emergency, on at most one data network; reserve ARP 1 for emergency sessions, moving policies with ARP 1 to 2", migrateV33},
 	{34, "add cluster_removed_nodes: the nodes removed from the cluster, so peers can tell a removed node it was removed", migrateV34},
 	{35, "add imsi and ran_ue_id columns to network_logs: radio events tagged with the subscriber, backfilled per UE connection", migrateV35},
+	{36, "add warning_messages: the public warnings Ella Core broadcasts through its radios", migrateV36},
 }
 
 // baselineVersion is the highest migration that runs locally during

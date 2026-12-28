@@ -66,6 +66,7 @@ var replicatedTables = []string{
 	EncryptionRootWrapsTableName,
 	EncryptionKeyringTableName,
 	EncryptionTermsTableName,
+	WarningMessagesTableName,
 	"schema_version",
 }
 

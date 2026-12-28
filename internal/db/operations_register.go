@@ -292,3 +292,8 @@ var (
 	opDeleteExpiredSessions  = registerIntentOpReturning[int]("DeleteExpiredSessions", ellaraft.CmdDeleteExpiredSessions, asCommand((*Database).applyDeleteExpiredSessions))
 	opMigrateShared          = registerIntentOp("MigrateShared", ellaraft.CmdMigrateShared)
 )
+
+var (
+	opCreateWarningMessage = registerChangesetOpReturning[WarningMessage, uint16]("CreateWarningMessage", (*Database).applyCreateWarningMessage, AffectsTopic(TopicWarningMessages), RequireSchema(warningMessagesSchema))
+	opCancelWarningMessage = registerChangesetOp("CancelWarningMessage", (*Database).applyCancelWarningMessage, AffectsTopic(TopicWarningMessages), RequireSchema(warningMessagesSchema))
+)

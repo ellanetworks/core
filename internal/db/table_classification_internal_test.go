@@ -66,6 +66,7 @@ var (
 		"user_identities",
 		"users",
 		"visitors",
+		"warning_messages",
 	}
 
 	pinnedLocalOnlyTables = []string{

@@ -22,6 +22,8 @@ const (
 	NGAPProcedureAMFStatusIndication               NGAPProcedure = "AMFStatusIndication"
 	NGAPProcedureAMFConfigurationUpdate            NGAPProcedure = "AMFConfigurationUpdate"
 	NGAPProcedureDownlinkRANConfigurationTransfer  NGAPProcedure = "DownlinkRANConfigurationTransfer"
+	NGAPProcedureWriteReplaceWarningRequest        NGAPProcedure = "WriteReplaceWarningRequest"
+	NGAPProcedurePWSCancelRequest                  NGAPProcedure = "PWSCancelRequest"
 
 	// UE-associated NGAP procedures
 	NGAPProcedureInitialContextSetupRequest        NGAPProcedure = "InitialContextSetupRequest"
@@ -52,7 +54,8 @@ func GetSCTPStreamID(msgType NGAPProcedure) (uint16, error) {
 		NGAPProcedureErrorIndication, NGAPProcedureRANConfigurationUpdateAcknowledge,
 		NGAPProcedureRANConfigurationUpdateFailure, NGAPProcedureAMFStatusIndication,
 		NGAPProcedureAMFConfigurationUpdate,
-		NGAPProcedureDownlinkRANConfigurationTransfer:
+		NGAPProcedureDownlinkRANConfigurationTransfer,
+		NGAPProcedureWriteReplaceWarningRequest, NGAPProcedurePWSCancelRequest:
 		return 0, nil
 
 	case NGAPProcedureInitialContextSetupRequest, NGAPProcedureUEContextReleaseCommand,
