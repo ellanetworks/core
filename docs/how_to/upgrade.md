@@ -23,8 +23,10 @@ Create a backup with [Backup and Restore](backup_and_restore.md#backup).
 
     === "Snap"
 
+        Replace `1.25` with the target release:
+
         ```shell
-        sudo snap refresh ella-core
+        sudo snap refresh ella-core --channel=1.25/stable
         ```
 
     === "Binary"
@@ -84,10 +86,10 @@ Create a backup with [Backup and Restore](backup_and_restore.md#backup).
 
         1. Open the **Cluster** page on any healthy node other than the one you are about to upgrade.
         2. Click **Drain** next to the node. Wait until its **Drain State** is `drained`.
-        3. On that host, refresh the snap:
+        3. On that host, refresh the snap, replacing `1.25` with the target release:
 
             ```shell
-            sudo snap refresh ella-core
+            sudo snap refresh ella-core --channel=1.25/stable
             ```
 
         4. On the **Cluster** page, wait for the node to return to **Healthy**.
