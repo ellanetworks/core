@@ -16,6 +16,7 @@ const EVENTS_PATH = "/api/v1/ran/events";
 const SETTINGS_PATH = "/api/v1/ran/events/settings";
 const NGAP_ONLY_MESSAGE = "AMFStatusIndication";
 const S1AP_ONLY_MESSAGE = "S1SetupRequest";
+const SUBSCRIBER = "001010000000001";
 
 const seedApi = ({
   events = [radioEvent(1)],
@@ -26,6 +27,16 @@ const seedApi = ({
   );
   api.get("/api/v1/ran/events/retention", () => ({ days: 30 }));
   api.get(SETTINGS_PATH, () => ({ enabled: true }));
+  api.get("/api/v1/subscribers", () => ({
+    items: [SUBSCRIBER].map((imsi) => ({
+      imsi,
+      profile_name: "default",
+      status: {},
+    })),
+    page: 1,
+    per_page: 100,
+    total_count: 1,
+  }));
   api.get("/api/v1/ran/radios", () => ({
     items: [
       {
@@ -140,6 +151,7 @@ describe("RadioEvents filters", () => {
     const params = lastEventParams();
 
     expect(params).not.toHaveProperty("radio");
+    expect(params).not.toHaveProperty("subscriber_id");
     expect(params).not.toHaveProperty("protocol");
     expect(params).not.toHaveProperty("direction");
     expect(params).not.toHaveProperty("message_type");
@@ -196,6 +208,68 @@ describe("RadioEvents filters", () => {
     await waitForEventRequests(1);
 
     expect(lastEventParams().radio).toBe("gNB:001-01:000002@24");
+  });
+
+  it("sends the selected subscriber", async () => {
+    const user = userEvent.setup();
+    await renderEvents();
+    await waitForEventRequests(1);
+
+    await selectOption(user, "Subscriber", SUBSCRIBER);
+
+    await waitFor(() =>
+      expect(lastEventParams().subscriber_id).toBe(SUBSCRIBER),
+    );
+  });
+
+  it("seeds the subscriber filter from the URL", async () => {
+    await renderEvents(`/radios/events?subscriber_id=${SUBSCRIBER}`);
+    await waitForEventRequests(1);
+
+    expect(lastEventParams().subscriber_id).toBe(SUBSCRIBER);
+  });
+
+  it("links a roamer's event to the roamer page", async () => {
+    const roamer = "999700000000001";
+    api.get(EVENTS_PATH, () =>
+      radioEventPage([
+        { ...radioEvent(1), subscriber_id: roamer, roaming_partner: "Partner" },
+      ]),
+    );
+    await renderEvents();
+
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: roamer })).toHaveAttribute(
+        "href",
+        `/subscribers/roamers/${roamer}`,
+      ),
+    );
+    expect(api.requests("/api/v1/roamers")).toHaveLength(0);
+  });
+
+  it("filters by a typed IMSI that is not provisioned", async () => {
+    const user = userEvent.setup();
+    const removed = "001010000000099";
+    await renderEvents();
+    await waitForEventRequests(1);
+
+    await user.type(
+      screen.getByRole("combobox", { name: "Subscriber" }),
+      removed,
+    );
+    await user.click(await screen.findByRole("option", { name: removed }));
+
+    await waitFor(() => expect(lastEventParams().subscriber_id).toBe(removed));
+  });
+
+  it("links a tagged event to its subscriber", async () => {
+    api.get(EVENTS_PATH, () =>
+      radioEventPage([{ ...radioEvent(1), subscriber_id: SUBSCRIBER }]),
+    );
+    await renderEvents();
+
+    const link = await screen.findByRole("link", { name: SUBSCRIBER });
+    expect(link).toHaveAttribute("href", `/subscribers/${SUBSCRIBER}`);
   });
 });
 
@@ -521,6 +595,26 @@ describe("RadioEvents event panel", () => {
 
     expect(await panelTitle()).toHaveTextContent("PathSwitchRequest");
     expect(await panelIsOpen()).toBe(true);
+  });
+
+  it("links a roamer in the panel of an event named in the URL", async () => {
+    const roamer = "999700000000001";
+    seedApi({
+      events: [
+        { ...radioEvent(7), subscriber_id: roamer, roaming_partner: "Partner" },
+      ],
+    });
+    seedDecodedEvent(7);
+    await renderEvents("/radios/events?event=7");
+    await panelTitle();
+
+    const panel = within(await screen.findByTestId("event-panel"));
+    await waitFor(() =>
+      expect(panel.getByRole("link", { name: roamer })).toHaveAttribute(
+        "href",
+        `/subscribers/roamers/${roamer}`,
+      ),
+    );
   });
 
   it("leaves the panel shut when the URL names no event", async () => {

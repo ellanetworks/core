@@ -114,6 +114,8 @@ func sendAuthRequest(ctx context.Context, m *mme.MME, ue *mme.UeContext, ueConn 
 			return
 		}
 
+		ue.MarkSubscriberKnown()
+
 		c := ueConn
 		c.AuthVector = vec
 

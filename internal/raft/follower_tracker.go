@@ -34,6 +34,18 @@ func newFollowerTracker(r *raft.Raft) *followerTracker {
 }
 
 func (ft *followerTracker) start(localID raft.ServerID) (stop func()) {
+	ch := make(chan raft.Observation, 64)
+	observer := raft.NewObserver(ch, false, func(o *raft.Observation) bool {
+		switch o.Data.(type) {
+		case raft.FailedHeartbeatObservation, raft.ResumedHeartbeatObservation, raft.PeerObservation:
+			return true
+		default:
+			return false
+		}
+	})
+
+	ft.r.RegisterObserver(observer)
+
 	peers := make(map[raft.ServerID]*followerState)
 
 	future := ft.r.GetConfiguration()
@@ -55,18 +67,6 @@ func (ft *followerTracker) start(localID raft.ServerID) (stop func()) {
 	ft.mu.Lock()
 	ft.peers = peers
 	ft.mu.Unlock()
-
-	ch := make(chan raft.Observation, 64)
-	observer := raft.NewObserver(ch, false, func(o *raft.Observation) bool {
-		switch o.Data.(type) {
-		case raft.FailedHeartbeatObservation, raft.ResumedHeartbeatObservation, raft.PeerObservation:
-			return true
-		default:
-			return false
-		}
-	})
-
-	ft.r.RegisterObserver(observer)
 
 	stopCh := make(chan struct{})
 	stopped := make(chan struct{})

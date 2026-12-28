@@ -149,6 +149,19 @@ describe("Subscriber status", () => {
     expect(await row("Systems")).toHaveTextContent("—");
     expect(await row("Connection")).toHaveTextContent("—");
   });
+
+  it("links to the subscriber's network events", async () => {
+    seedSubscriber();
+    renderDetail();
+
+    const link = await screen.findByRole("link", {
+      name: /View network events/,
+    });
+    expect(link).toHaveAttribute(
+      "href",
+      `/radios/events?subscriber_id=${IMSI}`,
+    );
+  });
 });
 
 describe("Subscriber IMS", () => {

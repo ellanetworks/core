@@ -336,6 +336,7 @@ func ueIdentityIndex(imsi string) uint16 {
 // are snapshotted under the lock so the blocking writes happen without holding it.
 func (m *MME) pageRadios(ctx context.Context, ue *UeContext, b []byte) {
 	area := ue.RegistrationArea()
+	ctx = withPagedUE(ctx, ue)
 
 	m.mu.RLock()
 	conns := make([]S1APWriter, 0, m.reg.CountConnected())

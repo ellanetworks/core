@@ -75,6 +75,8 @@ func HandleServiceRequest(ctx context.Context, m *mme.MME, conn mme.S1APWriter, 
 		return
 	}
 
+	c.OpenedBy(ctx)
+
 	c.CEModeBSupported = msg.CEmodeBSupportIndicator != nil
 	c.CEModeBReported = true
 	c.NBIoT = m.NBIoTTAI(msg.TAI)

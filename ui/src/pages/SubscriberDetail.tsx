@@ -198,6 +198,7 @@ const SubscriberDetail: React.FC = () => {
               >
                 <SubscriberConnectionCard
                   status={mergeRegistrations(subscriber.registrations)}
+                  eventsFor={subscriber.imsi}
                 />
               </Box>
             </Box>

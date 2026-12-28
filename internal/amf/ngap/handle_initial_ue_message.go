@@ -31,6 +31,7 @@ func HandleInitialUEMessage(ctx context.Context, amfInstance *amf.AMF, ran *amf.
 		return
 	}
 
+	ueConn.OpenedBy(ctx)
 	ueConn.Log(ctx).Debug("Added Ran UE to the pool")
 
 	reportDiagnostics(ctx, ran, ngap.ProcInitialUEMessage, ngap.TriggeringInitiatingMessage,

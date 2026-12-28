@@ -38,7 +38,6 @@ type Seed = {
   usagePerDay?: UsageResult;
   imsis?: string[];
   stats?: (params: URLSearchParams) => FlowReportStatsResponse;
-  roamers?: { imsi: string; partner: string }[];
 };
 
 const seedApi = ({
@@ -48,7 +47,6 @@ const seedApi = ({
   usagePerDay = usageBySubscriber({ "2026-08-01": 4_000 }),
   imsis = [IMSI_A, IMSI_B],
   stats,
-  roamers = [],
 }: Seed = {}) => {
   api.get(USAGE_PATH, ({ params }) =>
     params.get("group_by") === "day" ? usagePerDay : usageBySub,
@@ -68,10 +66,6 @@ const seedApi = ({
       profile_name: "default",
       status: {},
     }));
-    return { items, page: 1, per_page: 100, total_count: items.length };
-  });
-  api.get("/api/v1/roamers", () => {
-    const items = roamers.map((r) => ({ ...r, status: {} }));
     return { items, page: 1, per_page: 100, total_count: items.length };
   });
 };
@@ -798,9 +792,11 @@ describe("Traffic flow log roamers", () => {
     seedApi({
       flows: [
         flowReport(1),
-        flowReport(2, { subscriber_id: "208930000000001" }),
+        flowReport(2, {
+          subscriber_id: "208930000000001",
+          roaming_partner: "Partner A",
+        }),
       ],
-      roamers: [{ imsi: "208930000000001", partner: "Partner A" }],
     });
 
     await renderTraffic();
@@ -810,9 +806,7 @@ describe("Traffic flow log roamers", () => {
       "href",
       "/subscribers/roamers/208930000000001",
     );
-    expect(api.lastRequest("/api/v1/roamers")?.params.get("per_page")).toBe(
-      "100",
-    );
+    expect(api.requests("/api/v1/roamers")).toHaveLength(0);
   });
 });
 

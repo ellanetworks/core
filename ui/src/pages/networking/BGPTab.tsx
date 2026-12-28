@@ -46,7 +46,6 @@ import {
   type BGPLearnedRoute,
   type BGPImportPrefix,
 } from "@/queries/bgp";
-import { listRoamerPartners } from "@/queries/roamers";
 import { useSliceDataNetworks } from "@/hooks/useSliceDataNetworks";
 import CreateBGPPeerModal from "@/components/CreateBGPPeerModal";
 import EditBGPPeerModal from "@/components/EditBGPPeerModal";
@@ -57,6 +56,7 @@ import QueryState from "@/components/QueryState";
 import ListPageHeader from "@/components/ListPageHeader";
 import { useNetworkingContext } from "./types";
 import { PRODUCT } from "@/utils/product";
+import { subscriberPath } from "@/utils/subscriberPath";
 
 const natNote = (natDataNetworks: string[]) =>
   natDataNetworks.length > 0
@@ -266,13 +266,6 @@ export default function BGPTab() {
     retry: false,
   });
 
-  const { data: roamerPartners } = useQuery<Record<string, string>>({
-    queryKey: ["roamerPartners"],
-    queryFn: () => listRoamerPartners(accessToken || ""),
-    enabled: !!accessToken,
-    refetchInterval: 30000,
-  });
-
   const advertisedRows: (BGPAdvertisedRoute & { id: string })[] = useMemo(
     () =>
       (advertisedQuery.data?.routes ?? []).map((r, i) => ({
@@ -301,7 +294,7 @@ export default function BGPTab() {
             }}
           >
             <Link
-              to={`/subscribers/${roamerPartners?.[imsi] === undefined ? "" : "roamers/"}${imsi}`}
+              to={subscriberPath(imsi, !!params.row.roamingPartner)}
               style={{ textDecoration: "none" }}
               onClick={(e: React.MouseEvent) => e.stopPropagation()}
             >

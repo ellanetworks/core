@@ -4,6 +4,7 @@
 import React from "react";
 import {
   Box,
+  Button,
   Card,
   CardContent,
   Chip,
@@ -22,6 +23,7 @@ import { radioDisplayName, radioPath } from "@/queries/radios";
 
 interface SubscriberConnectionCardProps {
   status: SubscriberDetailStatus;
+  eventsFor?: string;
 }
 
 export const InfoRow: React.FC<{
@@ -176,6 +178,7 @@ const SecurityAlgorithmsValue: React.FC<{
 
 const SubscriberConnectionCard: React.FC<SubscriberConnectionCardProps> = ({
   status,
+  eventsFor,
 }) => {
   const systems = status.systems ?? [];
 
@@ -185,9 +188,31 @@ const SubscriberConnectionCard: React.FC<SubscriberConnectionCardProps> = ({
       sx={{ height: "100%", display: "flex", flexDirection: "column" }}
     >
       <CardContent sx={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <Typography variant="h6" sx={{ mb: 1.5 }}>
-          Status
-        </Typography>
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 2,
+            mb: 1.5,
+          }}
+        >
+          <Typography variant="h6">Status</Typography>
+          {eventsFor && (
+            <Button
+              component={RouterLink}
+              to={`/radios/events?subscriber_id=${encodeURIComponent(eventsFor)}`}
+              size="small"
+              sx={{
+                color: (theme) => theme.palette.link,
+                textDecoration: "underline",
+                "&:hover": { textDecoration: "underline" },
+              }}
+            >
+              View network events →
+            </Button>
+          )}
+        </Box>
         <InfoRow
           label="Registration"
           value={<StateChip registered={status.registered} />}

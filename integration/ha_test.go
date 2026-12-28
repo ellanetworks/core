@@ -1021,6 +1021,11 @@ func TestIntegrationHAQuorumRecovery(t *testing.T) {
 		t.Fatalf("recovered cluster not ready: %v", err)
 	}
 
+	err = waitForAllNodesReady(ctx, recoveredClients)
+	if err != nil {
+		t.Fatalf("recovered nodes not ready: %v", err)
+	}
+
 	_, recoveredLeader, err := findLeader(ctx, recoveredClients)
 	if err != nil {
 		t.Fatalf("no leader in recovered cluster: %v", err)

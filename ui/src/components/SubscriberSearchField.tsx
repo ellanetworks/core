@@ -16,6 +16,7 @@ interface SubscriberSearchFieldProps {
   onBlur?: () => void;
   dataNetwork?: string;
   enabled?: boolean;
+  acceptTypedIMSI?: boolean;
   label?: string;
   placeholder?: string;
   size?: "small" | "medium";
@@ -25,12 +26,15 @@ interface SubscriberSearchFieldProps {
   sx?: SxProps<Theme>;
 }
 
+const TYPED_IMSI = /^\d{6,15}$/;
+
 const SubscriberSearchField: React.FC<SubscriberSearchFieldProps> = ({
   value,
   onChange,
   onBlur,
   dataNetwork,
   enabled = true,
+  acceptTypedIMSI = false,
   label = "Subscriber",
   placeholder,
   size,
@@ -50,10 +54,17 @@ const SubscriberSearchField: React.FC<SubscriberSearchFieldProps> = ({
     placeholderData: (prev) => prev,
   });
 
+  const typed = inputValue.trim();
+
   const options = useMemo(() => {
     const found = query.data ?? [];
-    return value && !found.includes(value) ? [value, ...found] : found;
-  }, [query.data, value]);
+    const extra = [value];
+    if (acceptTypedIMSI && TYPED_IMSI.test(typed)) extra.push(typed);
+    const missing = extra.filter(
+      (imsi, i) => imsi && !found.includes(imsi) && extra.indexOf(imsi) === i,
+    );
+    return [...missing, ...found];
+  }, [query.data, value, acceptTypedIMSI, typed]);
 
   return (
     <>

@@ -110,6 +110,7 @@ type ENB struct {
 	enbIDKind ENBIDKind
 	name      string
 	plmn      s1ap.PLMNIdentity
+	snID      [3]byte
 	bplmns    s1ap.BPLMNs
 	tac       uint16
 	n3Addr    net.IP // eNB S1-U endpoint reported in bearer setup
@@ -185,6 +186,11 @@ func Start(opts *StartOpts) (*ENB, error) {
 		return nil, err
 	}
 
+	snID, err := nas.PLMN{MCC: opts.MCC, MNC: opts.MNC}.Octets()
+	if err != nil {
+		return nil, fmt.Errorf("s1enb: invalid MCC/MNC %q/%q: %w", opts.MCC, opts.MNC, err)
+	}
+
 	tac, err := parseTAC(opts.TAC)
 	if err != nil {
 		return nil, err
@@ -230,6 +236,7 @@ func Start(opts *StartOpts) (*ENB, error) {
 		enbIDKind:         opts.ENBIDKind,
 		name:              opts.Name,
 		plmn:              plmn,
+		snID:              snID,
 		bplmns:            bplmns,
 		selected:          make(map[int64]s1ap.PLMNIdentity),
 		tac:               tac,

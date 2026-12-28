@@ -6,6 +6,7 @@ import { apiFetch, apiFetchVoid } from "@/queries/utils";
 export type FlowReport = {
   id: number;
   subscriber_id: string;
+  roaming_partner?: string;
   source_ip: string;
   destination_ip: string;
   source_port: number;

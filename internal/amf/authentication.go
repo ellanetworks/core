@@ -36,6 +36,7 @@ func (amf *AMF) AuthenticateAtAUSF(ctx context.Context, ue *UeContext, conn *UeC
 	}
 
 	conn.holdAuthentication(ctx, heldAuthentication{ausf: amf.Ausf, authCtxID: authCtx.AuthCtxID})
+	ue.setClaimedSupi(authCtx.SUPI)
 
 	return authCtx, nil
 }

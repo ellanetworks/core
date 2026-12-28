@@ -505,3 +505,15 @@ func deregisterRoamer(ctx context.Context, dbInstance *db.Database, imsi string)
 
 	return err
 }
+
+func roamingPartnersOf[T any](ctx context.Context, dbInstance *db.Database, items []T, imsi func(T) string) (map[string]string, error) {
+	imsis := make([]string, 0, len(items))
+
+	for _, item := range items {
+		if v := imsi(item); v != "" {
+			imsis = append(imsis, v)
+		}
+	}
+
+	return dbInstance.VisitorPartnerNames(ctx, imsis)
+}

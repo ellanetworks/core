@@ -179,14 +179,13 @@ func openSQLitePool(ctx context.Context, databasePath string) (*sql.DB, *sqliteC
 		"&_busy_timeout=5000" +
 		"&_journal_mode=WAL" +
 		"&_synchronous=NORMAL" +
-		"&_foreign_keys=on" +
-		"&_stmt_cache_size=256"
+		"&_foreign_keys=on"
 
 	warnIfWorldReadable(databasePath)
 
 	var sqlConnection *sql.DB
 
-	connector := newSQLiteConnector(dsn)
+	connector := newCachingSQLiteConnector(dsn, stmtCacheSize)
 
 	err := osutil.WithTightUmask(func() error {
 		conn := sql.OpenDB(connector)

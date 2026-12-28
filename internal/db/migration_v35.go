@@ -10,22 +10,17 @@ import (
 )
 
 func migrateV35(ctx context.Context, tx *sql.Tx) error {
-	stmt := fmt.Sprintf(`CREATE TABLE %s (
-		id                 TEXT PRIMARY KEY,
-		messageIdentifier  INTEGER NOT NULL CHECK (messageIdentifier BETWEEN 4352 AND 6399),
-		serialNumber       INTEGER NOT NULL CHECK (serialNumber BETWEEN 0 AND 65535),
-		text               TEXT NOT NULL,
-		emergencyUserAlert BOOLEAN NOT NULL,
-		popup              BOOLEAN NOT NULL,
-		repetitionPeriod   INTEGER NOT NULL CHECK (repetitionPeriod BETWEEN 0 AND 131071),
-		numberOfBroadcasts INTEGER NOT NULL CHECK (numberOfBroadcasts BETWEEN 0 AND 65535),
-		trackingAreas      TEXT NOT NULL,
-		createdAt          INTEGER NOT NULL,
-		cancelledAt        INTEGER
-	)`, WarningMessagesTableName)
+	stmts := []string{
+		fmt.Sprintf("ALTER TABLE %s ADD COLUMN imsi TEXT", RadioEventsTableName),
+		fmt.Sprintf("ALTER TABLE %s ADD COLUMN ran_ue_id INTEGER", RadioEventsTableName),
+		fmt.Sprintf("CREATE INDEX idx_network_logs_imsi ON %s (imsi, id)", RadioEventsTableName),
+		fmt.Sprintf("CREATE INDEX idx_network_logs_untagged ON %s (radio_ref, ran_ue_id, timestamp) WHERE imsi IS NULL AND ran_ue_id IS NOT NULL", RadioEventsTableName),
+	}
 
-	if _, err := tx.ExecContext(ctx, stmt); err != nil {
-		return fmt.Errorf("add warning messages: %w", err)
+	for _, stmt := range stmts {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("add subscriber to network_logs: %w", err)
+		}
 	}
 
 	return nil

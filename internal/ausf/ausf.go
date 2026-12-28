@@ -40,6 +40,7 @@ type (
 // UEAuthenticationCtx is returned by Authenticate to the AMF.
 type UEAuthenticationCtx struct {
 	AuthCtxID string
+	SUPI      etsi.SUPI
 	Av5gAka
 }
 
@@ -201,6 +202,7 @@ func (a *AUSF) Authenticate(ctx context.Context, supiOrSuci string, plmn models.
 
 	return &UEAuthenticationCtx{
 		AuthCtxID: id,
+		SUPI:      heav.SUPI,
 		Av5gAka: Av5gAka{
 			Rand:      heav.RAND,
 			HxresStar: hxresStar,

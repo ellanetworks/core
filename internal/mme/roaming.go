@@ -19,6 +19,7 @@ import (
 	"github.com/ellanetworks/core/internal/models"
 	"github.com/ellanetworks/core/internal/roaming"
 	"github.com/ellanetworks/core/internal/udm"
+	"github.com/ellanetworks/core/nas"
 	"github.com/ellanetworks/core/nas/eps"
 	"go.uber.org/zap"
 )
@@ -275,9 +276,9 @@ func (m *MME) checkVisitorCapacity(ctx context.Context, imsi string) error {
 func (m *MME) AuthenticationVector(ctx context.Context, ue *UeContext, serving models.PlmnID, resync *Resync) (*udm.EPSAV, error) {
 	v, visitor := ue.Visitor()
 	if !visitor {
-		plmn, err := EncodePLMN(serving)
+		plmn, err := nas.PLMN{MCC: serving.Mcc, MNC: serving.Mnc}.Octets()
 		if err != nil {
-			return nil, fmt.Errorf("encode serving PLMN: %w", err)
+			return nil, fmt.Errorf("encode serving network identity: %w", err)
 		}
 
 		var auts, rand string

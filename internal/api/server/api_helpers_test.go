@@ -135,8 +135,9 @@ func buildTestEnvWith(testdb *db.Database, hssInstance server.IMSSubscribers, im
 	cfg := config.Config{
 		Interfaces: config.Interfaces{
 			N2: config.N2Interface{
-				Address: "12.12.12.12",
-				Port:    2152,
+				Address:  "12.12.12.12",
+				NGAPPort: 2152,
+				S1APPort: 36412,
 			},
 			N3: config.N3Interface{
 				Address: "13.13.13.13",

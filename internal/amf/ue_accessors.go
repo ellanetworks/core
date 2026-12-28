@@ -48,11 +48,21 @@ func (ue *UeContext) Suci() string {
 
 func (ue *UeContext) SetSUCI(suci *fgs.SUCI) {
 	ue.mu.Lock()
-	defer ue.mu.Unlock()
+	changed := ue.eventSupiLocked().IsIMSI()
+
+	if changed {
+		ue.claimed = etsi.SUPI{}
+		ue.identityPending = true
+	}
 
 	ue.suci = suci.String()
 	if suci.Format == fgs.SUPIFormatIMSI {
 		ue.plmnID = PlmnIDStringToModels(suci.PLMN.MCC + suci.PLMN.MNC)
+	}
+	ue.mu.Unlock()
+
+	if changed {
+		ue.Conn().identityChanged()
 	}
 }
 
@@ -267,6 +277,11 @@ func (ue *UeContext) NIA() nas.IntegrityAlgorithm {
 func (ue *UeContext) SetSupi(supi etsi.SUPI) {
 	ue.mu.Lock()
 	ue.supi = supi
+	ue.identityPending = false
+
+	if ue.claimed != supi {
+		ue.claimed = etsi.SUPI{}
+	}
 	ue.mu.Unlock()
 
 	ue.active.Load().bindSupi(supi)

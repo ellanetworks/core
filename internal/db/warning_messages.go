@@ -18,7 +18,7 @@ import (
 
 const WarningMessagesTableName = "warning_messages"
 
-const warningMessagesSchema = 35
+const warningMessagesSchema = 36
 
 const warningMessageColumns = "id, messageIdentifier, serialNumber, text, emergencyUserAlert, popup, repetitionPeriod, numberOfBroadcasts, trackingAreas, createdAt, cancelledAt"
 

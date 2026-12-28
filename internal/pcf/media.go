@@ -137,7 +137,7 @@ func componentQoS(c rx.MediaComponent, svc serviceContext) (uint8, models.Arp, b
 		return emergencyMediaQoS(c)
 	}
 
-	if svc.service(c) == mcpttICSI {
+	if isMCPTT(svc.service(c)) {
 		if qci, arp, ok := mcpttQoS(c, svc.mcptt); ok {
 			return qci, arp, true
 		}

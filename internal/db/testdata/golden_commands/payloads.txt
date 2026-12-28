@@ -25,7 +25,7 @@ op AllocateIPv6Lease schema 31
   sessionId int
   nodeId pki.NodeID
   leaseId string
-op CancelWarningMessage schema 35
+op CancelWarningMessage schema 36
   id string
   cancelled_at int64
 op ChangeKeys schema 32
@@ -321,7 +321,7 @@ op CreateUser schema 31
   RoleID int
   HashedPassword string
   HasIdentity bool
-op CreateWarningMessage schema 35
+op CreateWarningMessage schema 36
   id string
   message_identifier uint16
   serial_number uint16

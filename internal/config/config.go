@@ -212,7 +212,7 @@ type ConfigYAML struct {
 type N2Interface struct {
 	Name     string
 	Address  string
-	Port     int
+	NGAPPort int
 	S1APPort int
 }
 
@@ -555,7 +555,7 @@ func Validate(filePath string) (Config, error) {
 		return Config{}, errors.New("interfaces.n2.ngap-port and interfaces.n2.s1ap-port must differ")
 	}
 
-	config.Interfaces.N2.Port = ngapPort
+	config.Interfaces.N2.NGAPPort = ngapPort
 	config.Interfaces.N2.S1APPort = s1apPort
 
 	if c.Interfaces.API.Name != "" {

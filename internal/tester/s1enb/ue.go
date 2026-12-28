@@ -86,7 +86,7 @@ type UE struct {
 
 func (e *ENB) NewUE(imsi string, k, opc [16]byte) *UE {
 	ue := &UE{
-		IMSI: imsi, K: k, OPc: opc, plmn: append([]byte(nil), e.plmn[:]...),
+		IMSI: imsi, K: k, OPc: opc, plmn: append([]byte(nil), e.snID[:]...),
 		netCapEEA: 0xf0, netCapEIA: 0x70, pdnType: eps.PDNTypeIPv4, pti: 1,
 		netCapUEA: 0xc0, netCapUIA: 0x40,
 		msNetCap:   &eps.MSNetworkCapability{GEAExtended: 0x18, Rest: []byte{0x65, 0xb1, 0x3e}},

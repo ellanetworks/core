@@ -44,8 +44,14 @@ func (ue *UE) SelectPLMN(mcc, mnc string) error {
 		return fmt.Errorf("s1enb: PLMN %s/%s is not broadcast by eNB %#x", mcc, mnc, ue.enb.enbID)
 	}
 
+	snID, err := nas.PLMN{MCC: mcc, MNC: mnc}.Octets()
+	if err != nil {
+		return err
+	}
+
 	ue.selectedPLMN = &plmn
-	ue.plmn = append([]byte(nil), plmn[:]...)
+
+	ue.plmn = append([]byte(nil), snID[:]...)
 
 	return nil
 }

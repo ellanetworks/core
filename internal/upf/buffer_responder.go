@@ -141,7 +141,7 @@ func (b *BufferResponder) Start() error {
 
 	copy(b.dstMAC[:], xdpIface.HardwareAddr)
 
-	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW, int(htons(unix.ETH_P_ALL)))
+	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW, 0)
 	if err != nil {
 		return fmt.Errorf("AF_PACKET socket: %w", err)
 	}

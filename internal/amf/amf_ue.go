@@ -60,12 +60,14 @@ type UeContext struct {
 
 	networkDeregistration *models.SessionReleaseRequest
 
-	plmnID  models.PlmnID
-	suci    string
-	supi    etsi.SUPI
-	imei    etsi.IMEI // PEI carrying the IMEI/IMEISV (TS 23.501 §5.9.3)
-	tmsi    etsi.TMSI
-	oldTmsi etsi.TMSI
+	plmnID          models.PlmnID
+	suci            string
+	supi            etsi.SUPI
+	claimed         etsi.SUPI
+	identityPending bool
+	imei            etsi.IMEI // PEI carrying the IMEI/IMEISV (TS 23.501 §5.9.3)
+	tmsi            etsi.TMSI
+	oldTmsi         etsi.TMSI
 
 	Location models.UserLocation
 	Tai      models.Tai

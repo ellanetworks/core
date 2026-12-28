@@ -2,12 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import { describe, it, expect, vi, afterEach } from "vitest";
-import {
-  deregisterRoamer,
-  listRoamerPartners,
-  listRoamers,
-  listRoamersByRadio,
-} from "./roamers";
+import { deregisterRoamer, listRoamers, listRoamersByRadio } from "./roamers";
 
 const PER_PAGE = 100;
 
@@ -78,28 +73,6 @@ describe("listRoamersByRadio", () => {
     expect(url.searchParams.get("radio")).toBe("gnb 01");
     expect(url.searchParams.get("page")).toBe("2");
     expect(url.searchParams.get("per_page")).toBe("10");
-  });
-});
-
-describe("listRoamerPartners", () => {
-  it("maps every roamer to its partner", async () => {
-    const pages = stubRoster(150);
-
-    const partners = await listRoamerPartners("t0k");
-
-    expect(Object.keys(partners)).toHaveLength(150);
-    expect(partners["900000"]).toBe("Partner A");
-    expect(pages).toEqual([1, 2]);
-    expect(requestedURL().pathname).toBe("/api/v1/roamers");
-  });
-
-  it("stops at 1000 roamers", async () => {
-    const pages = stubRoster(1500);
-
-    const partners = await listRoamerPartners("t0k");
-
-    expect(Object.keys(partners)).toHaveLength(1000);
-    expect(pages).toHaveLength(10);
   });
 });
 

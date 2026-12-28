@@ -6,7 +6,7 @@ version = 1
 [[annotations]]
 path = [
   "**/*.yaml", "**/*.yml", "**/*.json", "**/*.toml", "**/*.md", "**/*.txt",
-  "**/*.sh", "**/*.sql", "**/*.proto", "**/*.tmpl", "**/*.html", "**/*.css",
+  "**/*.sh", "**/*.tf", "**/*.sql", "**/*.proto", "**/*.tmpl", "**/*.html", "**/*.css",
   "go.mod", "go.sum", "**/go.mod", "**/go.sum", "**/Dockerfile", "Dockerfile", "Dockerfile.ubi",
   ".gitignore", ".dockerignore", "**/.gitignore", "**/.prettierignore",
   "**/*.tpl", "**/.helmignore",
@@ -87,6 +87,7 @@ path = [
   "integration/compose/pki/README", "integration/compose/pki/*.pem",
   "integration/compose/*/provision.js",
   "integration/network_test.py",
+  "perf/vm/bench.py",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Ella Networks Inc."

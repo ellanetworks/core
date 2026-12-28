@@ -139,6 +139,7 @@ export async function deleteBGPPeer(
 
 export type BGPAdvertisedRoute = {
   subscriber: string;
+  roamingPartner?: string;
   prefix: string;
   nextHop: string;
 };

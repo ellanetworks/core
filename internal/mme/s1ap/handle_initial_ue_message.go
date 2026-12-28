@@ -50,6 +50,8 @@ func HandleInitialUEMessage(ctx context.Context, m *mme.MME, radio *mme.Radio, v
 		return
 	}
 
+	c.OpenedBy(ctx)
+
 	c.ServingTAI = msg.TAI
 	c.SetRRCEstablishmentCause(msg.RRCEstablishmentCause)
 	c.CEModeBSupported = msg.CEmodeBSupportIndicator != nil

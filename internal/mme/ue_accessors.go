@@ -42,6 +42,7 @@ func (ue *UeContext) Supi() etsi.SUPI {
 func (ue *UeContext) SetSupi(supi etsi.SUPI) {
 	ue.mu.Lock()
 	ue.supi = supi
+	ue.eventKnown = supi.IsIMSI()
 	ue.mu.Unlock()
 
 	ue.active.Load().bindSupi(supi)

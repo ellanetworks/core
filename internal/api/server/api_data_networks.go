@@ -65,10 +65,11 @@ type DataNetwork struct {
 }
 
 type IPAllocationItem struct {
-	Address   string `json:"address"`
-	IMSI      string `json:"imsi"`
-	Type      string `json:"type"`
-	SessionID *int   `json:"session_id"`
+	Address        string `json:"address"`
+	IMSI           string `json:"imsi"`
+	RoamingPartner string `json:"roaming_partner,omitempty"`
+	Type           string `json:"type"`
+	SessionID      *int   `json:"session_id"`
 }
 
 type ListIPAllocationsResponse struct {
@@ -270,13 +271,20 @@ func ListIPv4Allocations(dbInstance *db.Database) http.Handler {
 			return
 		}
 
+		partners, err := roamingPartnersOf(r.Context(), dbInstance, leases, func(l db.IPLease) string { return l.IMSI })
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to retrieve roamers", err, logger.APILog)
+			return
+		}
+
 		items := make([]IPAllocationItem, 0, len(leases))
 		for _, lease := range leases {
 			items = append(items, IPAllocationItem{
-				Address:   lease.Address().String(),
-				IMSI:      lease.IMSI,
-				Type:      lease.Type,
-				SessionID: lease.SessionID,
+				Address:        lease.Address().String(),
+				IMSI:           lease.IMSI,
+				RoamingPartner: partners[lease.IMSI],
+				Type:           lease.Type,
+				SessionID:      lease.SessionID,
 			})
 		}
 
@@ -328,13 +336,20 @@ func ListIPv6Allocations(dbInstance *db.Database) http.Handler {
 			return
 		}
 
+		partners, err := roamingPartnersOf(r.Context(), dbInstance, leases, func(l db.IPLease) string { return l.IMSI })
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to retrieve roamers", err, logger.APILog)
+			return
+		}
+
 		items := make([]IPAllocationItem, 0, len(leases))
 		for _, lease := range leases {
 			items = append(items, IPAllocationItem{
-				Address:   lease.Address().String(),
-				IMSI:      lease.IMSI,
-				Type:      lease.Type,
-				SessionID: lease.SessionID,
+				Address:        lease.Address().String(),
+				IMSI:           lease.IMSI,
+				RoamingPartner: partners[lease.IMSI],
+				Type:           lease.Type,
+				SessionID:      lease.SessionID,
 			})
 		}
 
