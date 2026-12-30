@@ -31,8 +31,8 @@ github.com/eapache/channels v1.1.0 h1:F1taHcn7/F0i8DYqKXJnyhJcVpp2kgFcNePxXtnyu4
 github.com/eapache/channels v1.1.0/go.mod h1:jMm2qB5Ubtg9zLd+inMZd2/NUvXgzmWXsDaLyQIGfH0=
 github.com/eapache/queue v1.1.0 h1:YOEu7KNc61ntiQlcEeUIoDTJ2o8mQznoNvUhiigpIqc=
 github.com/eapache/queue v1.1.0/go.mod h1:6eCeP0CKFpHLu8blIFXhExK/dRa7WDZfr6jVFPTqq+I=
-github.com/ellanetworks/ims v0.0.3 h1:ybvBB9cfSMOEIeHdEh6/XeiWg3+cJ325M9CZt3orpsc=
-github.com/ellanetworks/ims v0.0.3/go.mod h1:2OqMw76XgMv6gL3mAtAn+U9bQVSdqkb4aPAPUEouS5Y=
+github.com/ellanetworks/ims v0.0.4 h1:EvOiMUFKl24r5qtL6uD7FljU0+KqlTv17Jo92Qt2EIo=
+github.com/ellanetworks/ims v0.0.4/go.mod h1:HsFje/a2Hi+nPvta/YDvIsOCVjT23gP79C1aTj8EYgM=
 github.com/ellanetworks/ims/sip v0.0.0-20261127181719-3b730020fd3b h1:A4G/rl47OGuRDMA/FJV15UXo/XbRrs0CZOZtBfNp1R4=
 github.com/ellanetworks/ims/sip v0.0.0-20261127181719-3b730020fd3b/go.mod h1:XBOQHkGalJW+S2G4fjJRVF5fR5HGuwZUcjY95v5AqHw=
 github.com/fatih/color v1.13.0/go.mod h1:kLAiJbzzSOZDVNGyDpeOxJ47H46qBXwg5ILebYFFOfk=
