@@ -14,7 +14,7 @@ require (
 	github.com/ellanetworks/core/per v0.0.0-00010101000000-000000000000
 	github.com/ellanetworks/core/s1ap v0.0.0-00010101000000-000000000000
 	github.com/ellanetworks/core/sctp v0.0.0-20261125133852-58ad1bec9fd9
-	github.com/ellanetworks/ims v0.0.3
+	github.com/ellanetworks/ims v0.0.4
 	github.com/ellanetworks/ims/sip v0.0.0-20261127181719-3b730020fd3b
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/golang-jwt/jwt/v5 v5.4.0
